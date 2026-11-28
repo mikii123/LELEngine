@@ -1,0 +1,134 @@
+## Editor scripts (custom inspectors, editor windows, menu items)
+
+- Public API in `LELEngine.Editor/Extensions`: `Editor` + `[CustomEditor]`, `EditorWindow`, `[MenuItem]`,
+  `EditorGUILayout`, `Undo`, `Selection`; the internal host is `EditorExtensions` (`EditorApplication.Extensions`).
+- `Undo.RecordObject(ScriptableObject asset, name)` (2026-11-27, Unity's RecordObject on an asset; a game's editor
+  window that adds and removes the elements of its assets): before an editor script changes an asset, the edit tracker
+  takes its state (`EditorExtensions.RecordAsset` -> `EditTracker.Begin`, as the inspector's asset edits), and when no
+  ImGui item is active any more the step is one `AssetStateRecord` and the file is written (assets save as their edits
+  end; a script calls nothing to save). Called again before each change of the same asset it costs nothing. Verified in
+  a batch editor through a script (an element added: the file has it; undo: gone from the loaded asset and the file;
+  redo: back).
+  The editor's own main window class is `MainWindow` (the name `EditorWindow` belongs to the public API).
+- Scripts in any `Editor` folder under `Assets` build into `Game.Editor.dll` through a second generated project
+  (`<Name>.Editor.csproj`, ProjectReference to `<Name>.csproj`, which excludes `Assets\**\Editor\**` and
+  `Assets\**\Tests\**`; Tests folders are the third project, see `notes/automation/unit-tests.md`). Each project has its own obj
+  folder (`Library/obj/<project>/`). Player builds compile only the game project.
+- `Game.Editor.dll` loads into the same collectible `GameLoadContext` as `Game.dll`. Everything holding a type of it must
+  be dropped in `EditorExtensions.OnDomainUnloading` (called from `EditorApplication.ClearTypeCaches`).
+- Editor script components (2026-11-19, the user's ask for a generator that is "editor only": "there is the editor
+  scripts' assembly: make it there, and make the build simply ignore such components in the scene"). A `Behaviour` in an
+  Editor folder is a component like any other in the editor: `ScriptDomain.LoadDomain` registers `Game.Editor.dll` in
+  `TypeRegistry` (unregistered in `UnloadDomain`; before, it was left out on purpose: "components there could not exist
+  in a player"), so Add Component lists it, scenes and prefabs store it ("Type, Game.Editor") with its serializable
+  classes, and it survives saving, reopening and script reloads. Without the assembly (its build failed) it loads as a
+  `MissingComponent` with its data kept, as any missing script. Game builds leave such components out
+  (`Building/EditorScriptComponents.Strip`, on documents as generic data, by the assembly name in the stored type):
+  `GameBuilder.ConvertDocument` strips every scene and prefab it writes (log: "Scenes\Main.scene: 1 editor script
+  component left out"; those on objects and those added to prefab instances), and `BuildDependencies.AddDependencies`
+  strips before it collects types and references, so `CheckTypes` no longer reports them and what only they reference is
+  not shipped. Not stripped: an instance's modifications of an editor component inside a prefab (they find no target and
+  do nothing), editor types stored elsewhere (a ScriptableObject asset, a game component's polymorphic field: reported
+  by `CheckTypes` as before). In the editor's play mode the component is there (it is the editor).
+  Verified with scratchpad `edonly/test.ps1` of session 0ec30c68 (scratch project: an editor component with a list of a
+  serializable class, a prefab reference and a scene object reference, on a scene object and inside a prefab): data kept
+  over save + reopen and over a script reload; batch `-build` left one out of the scene and one out of the prefab, no
+  built file holds the type's name, no Game.Editor.dll in the build, the player ran 40 frames and exited 0 with a clean
+  log. `GameLoadContext` must
+  not keep its own list of the assemblies it loaded: that kept the old context alive (leak warning after every
+  reload); it resolves Game.dll for Game.Editor.dll through its `Assemblies`.
+- Batch mode (since 2026-10-22) builds the editor project too when the project has editor scripts, loads both
+  assemblies into one `ScriptDomain.GameLoadContext` (plain `Assembly.Load(byte[])` gives each its own anonymous
+  context, so Game.Editor.dll could not resolve Game.dll) and lets `-executeMethod` find types of Game.Editor.dll
+  (`BatchMode.editorScripts`; not registered in `TypeRegistry`). Since 2026-10-26 `-executeMethod` and `-listen` run
+  inside a whole editor without UI (`BatchEditor`, see `notes/automation/editor-automation.md`): editor windows, menus and
+  `EditorAutomation` work there; a plain `-build` keeps the light path.
+- Whether the built scripts are current (editor start, batch mode; `ScriptDomain.IsAssemblyCurrent`): a successful
+  build records the scripts it compiled next to its assemblies (`Game.dll.sources`, `Game.Editor.dll.sources`: a
+  SHA-256 of every .cs under Assets with its size and modification time, and since 2026-11-23 of the module version ids
+  of the engine, editor and test framework assemblies (a game built against another engine threw MissingMethodException
+  where the engine's API had changed: New Frontier's tests after the move to the graphics device), taken when the build
+  starts), and the build is
+  current while the scripts give the same value and the generated projects are older than it (2026-10-25). Before, only
+  the newest script time counted, so a deleted, renamed or moved script left the old types loaded ("Scripts are up to
+  date"). A build without the record (older engines, an IDE build) is built again once. Running editors also rebuild
+  on the file watcher's events; `dotnet build` itself drops deleted files (the SDK hashes its Compile items).
+- Editor start with scripts newer than their build (2026-11-09, the user's report: components added since the last run
+  logged as missing): they are built before the scene opens (`ScriptDomain.BeginStartup` starts the build,
+  `StartupBuildRunning`, `FinishStartup` loads the result; log "compiling them before the scene opens"), so the scene
+  opens with the new types. Before, the old Game.dll loaded, the scene read the new components as missing, and the
+  build's reload followed. The editor's window keeps drawing meanwhile (see `notes/editor/editor-start.md`); batch mode waits
+  (`Initialize`, `WaitForStartupBuild`). A failed build loads the old assembly as before (errors in the console, no
+  second build until an edit).
+- Windows with an `InspectorContext` of their own (Timeline, Animation, Input Manager) release it in
+  `OnDomainUnloading`: the context keeps the scene it last drew with, and a Timeline opened and closed once held the
+  unloaded scene, and with it the old scripts, through every reload ("still referenced ... timelineWindow.context.Scene").
+  Reproduced and verified with scratchpad `storm/timelineleak.ps1` (CLI `open Timeline`, `close Timeline`, then a reload).
+- The inspector forgets what it showed at a reload (`InspectorPanel.ClearTypeCaches`: `Shown` and the shown objects,
+  2026-11-27, the user's report: "still referenced ... inspector (InspectorPanel).Shown (GameObject 'Player')", every
+  component of the unloaded scene alive). `Shown` is set by each draw of the inspector and kept until the next one, and
+  no draw came during the unload check: a maximized Scene or Game view draws alone (`DrawUI` returns before the
+  panels), a minimized window draws nothing. The next draw finds the object again (the selection, a lock's ids). Built,
+  not reproduced (it needs the GUI editor with a maximized view at the reload).
+- Screenshots' own renderers (`WindowCapture`: a Scene / Game view captured at a size renders with a renderer of its own)
+  are released at a reload (`EditorApplication.ClearTypeCaches` -> `WindowCapture.ReleaseViews`, 2026-11-09): their
+  `LumenScene.lastMaterials` kept the unloaded scene's materials, and with them the old scripts. Verified: a sized
+  `screenshot Scene` then play -> "Previous script assembly unloaded".
+- Leak report: a context that survives its unload check (`ScriptDomain.VerifyUnload`, 40 GC passes in the
+  background) is traced on the main thread (`ScriptDomain.Update` -> `LeakTracer`, `LELEngine.Editor/Scripting`):
+  breadth-first from the static fields of the engine and the assemblies referencing it (closed generic base classes
+  of their types included, so per-type pools like `EventBase<T>.pool` are seen), the editor instance and the
+  runtime's hooks (AppContext events / data store, AppDomain, AssemblyLoadContext events, TimerQueue, thread pool
+  queues, Console, the main thread), stopping at objects, types, members and delegates of the old assembly; a reverse
+  walk gives every root its own shortest path. One warning entry (`ConsoleLog.Add`, all lines colored), e.g.
+  `UIRuntime.frameDocuments[0] (UIDocument on 'Async').gameObject (GameObject 'Async').components[1] -> AsyncProbe`.
+  Not visible to it: thread stacks (a script's running thread), GC handles, native callbacks, libraries' statics (not
+  read: their static constructors could fail when run early); the warning then says so. ~60 ms on the probe project.
+- The GC's own roots (2026-11-09, the user's ask after the tracer kept finding nothing: "make the leak's debug info tell
+  you more"): `LeakRoots` (`LELEngine.Editor/Scripting`, package `Microsoft.Diagnostics.Runtime` = ClrMD 4.2, the editor
+  only, approved by the user) takes a snapshot of the editor's own process the moment the unload check gives up
+  (`DataTarget.CreateSnapshotAndAttach`, PssCaptureSnapshot: ~0.3 s with no frame drawn, the copy then read on the worker
+  thread; the main thread's trace waits for the snapshot, as its walk would hold the old objects on the main stack in the
+  copy) and searches it with ClrMD's `GCRoot` from every root to the objects of the old scripts' types (by their loader
+  allocator handle, so List<OldType> and OldType[] count) and to the old loader allocator object (held by their `Type`s,
+  methods, delegates). Second warning, one line per place: `stack of thread N (started in X), in Y.Method`, strong / pinned
+  / ref-counted (COM) / dependent handles, the finalizer queue, or a static field named from the slot of the runtime's
+  statics array (`StaticNames`: `ClrStaticField.GetAddress` of every loaded type), e.g. `static LightBuffer.giLights ->
+  Dictionary<Light, LightBuffer+GIState>._entries -> ...Entry[][5] -> Light on 'Flash 6'.gameObject -> ... -> SpaceStorm
+  on 'Space Storm'`. Left out: weak handles (ClrMD lists kinds it does not know, the runtime's weak interior pointers
+  (kind 10), as roots) and roots the old loader allocator holds itself (the old scripts' own statics). Then the check goes
+  on (GC passes every 250 ms for 10 s, every 2 s for 40 more) and logs `unloaded after all, N s after the reload` when
+  the hold was only for a while. ~1.6 s for the search on New Frontier.
+- Found with it (2026-11-09): `LightBuffer` kept the last frames' lights in its static GI tracking (`giLights` /
+  `giSeen`, swapped each frame) and `shining`, so a light lit in the edit scene held that scene and the old scripts after
+  a reload until two frames rendered in play mode, which took over the 4 s check (New Frontier's storm preview: the
+  flash lights). `Light.OnDisable` / `OnDestroy` now call `LightBuffer.Forget` (out of the lists at once, the reach kept in
+  `giGone` for the next frame's GI change), and `candidates` is cleared after use. Verified with scratchpad
+  `storm/selectleak.ps1` (`-AllFlashes`, `-SetTime 0.754693`, `-Click -Button 'Next Strike'`: all three leaked, now
+  "unloaded (4-5 GC passes)"); the report itself checked by switching the fix off for one run.
+- Found with it (2026-11-26, the user's log: the previous scripts still held after a script reload): static buffers
+  that kept their last use's results. `Physics2D.hitBuffer` / `colliderBuffer` (the queries that return one result or
+  an array of their own: `Raycast`, `RaycastAll`, `RaycastNonAlloc`, `OverlapPoint(All)`, `OverlapCircleAll`,
+  `OverlapBoxAll`, the shape casts) are emptied as soon as a query has read them (`TakeFirst`, `TakeAll`), and
+  `VolumetricRuntime.dynamicSlots` after the march has set the dynamic lights: they held a trigger collider and a
+  point light of the unloaded scene. A static buffer of a query or a pass is emptied after use, never left for the
+  next call to overwrite. Built only; the reload not repeated.
+- The same day, again: `Renderer.staleTargets` (the scratch list of target-texture cameras to free) was emptied only
+  before use, inside a block that runs while any target camera is known: the last one freed (a preview camera of the
+  unloaded scene) stayed in it for good. Emptied after use now, and `InvalidateSceneCaches` (scene replaced, editor
+  reload) releases the target renderers at once (`ReleaseTargetRenderers`, also `Dispose`'s): they are keyed by the
+  old scene's cameras, and an idle editor draws no frame that would free them. Built only.
+- The report's names were off by one array slot (same day): ClrMD 4.2's `ClrReference.Offset` counts from after the
+  method table pointer (measured: element 0 of an object[] at 8, a static's slot at the array's address + 8 + the
+  offset; scratchpad `clrmdprobe` of that session). `StaticField` first looked up the array's address + the offset,
+  the slot before, and named the neighbouring static (`static BuilderWindow.ScreenshotFolder -> List<RaycastHit2D>`, a
+  string field, for `Physics2D.hitBuffer`); `Edge` printed element i as [i - 1] (element 0 as `[]`). Both use the
+  measured base now; the example paths above were printed before the fix.
+- Open windows are saved (type, ImGui id, serialized fields) before a reload, before play mode and as they change
+  (`Library/EditorWindows.txt`), and restored on the next frame. Their capture runs before the scene unloads, since
+  references to scene objects are only written for objects of the current scene.
+- User callbacks run guarded: an exception is logged once per message, `ImGuiP.ErrorRecoveryTryToRecoverState`
+  (with ImGui's own assert, log and tooltip switched off) closes the scopes left open, and an unbalanced
+  Begin/Push is reported as an error.
+- Test hook: `menuitem=N;Tools/Item|M;Window/Other` runs `[MenuItem]`s at frames N, M (with `touchscript=` for a
+  reload, `playframe=`/`stopframe=` for play mode and `buildgame=` for a player build).

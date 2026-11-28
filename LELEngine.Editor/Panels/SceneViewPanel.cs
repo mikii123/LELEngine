@@ -120,7 +120,7 @@ namespace LELEngine.Editor
 		// looking did neither: the user found panning and turning inconsistent. The cursor is never captured (hidden with
 		// relative motion): GLFW's warps came in as jumps, and remote desktops and tablets send absolute positions, which a
 		// captured cursor turns into motion towards one side only (see ImGuiController.CapturedMouseDelta's history in
-		// the engine's CLAUDE.md, "Camera drags").
+		// notes/editor/scene-view-navigation.md, "Camera drags").
 		private enum CameraDrag
 		{
 			None,

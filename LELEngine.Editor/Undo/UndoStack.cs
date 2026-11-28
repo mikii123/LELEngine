@@ -631,7 +631,7 @@ namespace LELEngine.Editor
 			savesWaiting.Clear();
 		}
 
-		/// <summary>Writes an asset's file: most assets save as soon as an edit of them ends (see "When things are written" in CLAUDE.md for those that wait).</summary>
+		/// <summary>Writes an asset's file: most assets save as soon as an edit of them ends (see notes/assets/when-things-are-written.md for those that wait).</summary>
 		public static void SaveAsset(object asset)
 		{
 			try

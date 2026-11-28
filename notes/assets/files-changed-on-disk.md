@@ -1,0 +1,80 @@
+## Files changed on disk: what reloads in the editor (2026-10-31)
+
+- The user's ask: every kind of file changed outside the editor must come back in by itself. Audited and verified in
+  a live editor (scratchpad `MergeProbe`, `ReloadProbe.Setup` / `SetupMore` / `Report` via CLI `exec`, files
+  edited by PowerShell). The asset watcher (debounced 0.5 s) runs `RefreshAssetsIfChanged` -> `AssetDatabase.Refresh`
+  (also drops the meta cache: import settings are read again), then each cache below; the settings watcher runs
+  `RefreshSettingsIfChanged`; `ScriptDomain` has its own watcher.
+- Changes on disk import when the editor is in front (2026-11-18, the user's ask: reverting files one by one in git or
+  an IDE broke the editor, which imported every step: builds of half-reverted scripts, scene reloads and merges of half
+  the change). `EditorApplication.ImportsPaused` (asked once a frame, `EditorFocus.IsInFront`: on Windows the foreground
+  window belongs to the editor's process, so the Audio Studio, the UI Builder and its own dialogs count; elsewhere the
+  main window's focus): the watchers only note changes, and `RefreshAssetsIfChanged`, `RefreshSettingsIfChanged`,
+  `ReloadSceneIfChangedOnDisk`, the start of a script build (`ScriptDomain.Update(startBuilds)`) and the inspector's
+  prefab preview wait. Back in front everything imports together ("[Editor] Back in front: importing the files changed
+  meanwhile"), as Unity's Auto Refresh. Waiting changes are not busy work (`IsBusy`, CLI `wait idle`).
+  Verified with scratchpad `bgimport/test.ps1` of session 0ec30c68 (scratch project, another process's window put in
+  front): in the background a new script written three times (the middle one does not compile) and the scene's camera
+  renamed on disk: nothing for 4 s; in front: one build without errors and one scene reload; in front a change imports
+  at once; in the background `refresh` imports at once.
+- Automated and batch runs wait too (2026-11-19, the user's correction: they imported in the background, so an agent's
+  edits one file after another each started a build that the next edit made useless). They are never in front: a
+  command is the automation coming back to the editor. Every CLI command but `quit`, `help` and `refresh` first calls
+  `EditorApplication.ImportPendingChanges` ("[Editor] A command came: importing the files changed meanwhile"), and
+  `refresh` / Assets > Refresh / `EditorAutomation.RefreshAssets` call `ImportChangesNow` (also compares the scripts on
+  disk with the last build, `ScriptDomain.BuildChangedNow(checkFiles)`: a file written a moment ago). Either starts an
+  import on request (`importingOnRequest`): the editor imports as in front until nothing is left (`ImportWorkLeft`:
+  changes noted, a build running or waiting, the open scene's reload; `IsBusy` counts the scene's waiting reload too), so
+  a command followed by `wait idle` sees every change loaded. Test hooks that write files (`touchscript=`,
+  `replacetext=`) call `RequestImport` (the next frame imports). The command runs at once, not after the import: wait
+  for `Busy no` before reading what changed. `pauseimports=` is gone.
+- Scripts changed while a build runs (2026-11-19, same correction): the build is not loaded ("[Scripts] Scripts changed
+  while they compiled: that build is dropped, the next one compiles every change"; `ScriptDomain.buildOld`, checked
+  against `startedSources` = `SourceStamp(project, true)` when the build started; the watcher's late word about a file
+  the build already has clears `sourcesChanged`), so the scripts reload once. It is not killed: measured on a 300-file
+  scratch project, `dotnet build` killed 1.2 / 2 / 3 s in still wrote obj/Game.dll 1.0-5.8 s later, with
+  `-m:1 -nodeReuse:false` as well (the compiler server, VBCSCompiler, compiles on after its client dies);
+  `UseSharedCompilation=false` would stop that but costs 3-4 s per build. And a compile that ends after a script was
+  written leaves obj/ newer than that script, so MSBuild (dates only) skipped the next compile and the old code loaded
+  as the new one: this was already so before (an edit during a build could leave old code loaded, silently), and showed
+  as soon as builds were dropped. `StartBuild` now deletes the obj/ assemblies (`ScriptBuilder.IntermediateAssemblies`)
+  when the scripts changed since the last build and none is newer than them (`CompiledLooksNewer`; also a file put back
+  with an older date), and for Rebuild Scripts (`RequestBuild(true)`), so the compile runs.
+  Verified with scratchpad `bgimport/test2.ps1` (fresh project, 300 scripts, builds ~3 s, an automated editor only
+  watched through its stdout): a checkout of 300 scripts + the scene in the background imported nothing for 4 s, one
+  command gave one build, one domain reload and one scene reload; three writes (one broken) the same, loading the last;
+  a second write 0.3 / 0.8 / 1.5 / 2.2 s after a build started: that build dropped, one reload, the last version loaded
+  each time (before the forced compile: the 0.8 s case loaded the first version); 3.5 s (after the build ended): two
+  builds, as it should. Hooks: `touchscript=` + `replacetext=` with no command: one script reload, one scene reload.
+  Batch `-listen`: nothing in 5 s, `status` imported, the new version loaded.
+- Already worked: `ProjectSettings/Project.json` (`ReloadSettingsFile`, every field), `ProjectSettings.asset`
+  (`ProjectSettings.Use`), models (`ImportChangedModels`), prefabs (`PrefabCache.ReloadChanged`, instances rebuilt),
+  ScriptableObjects (`ScriptableObjectAssets.ReloadChanged`), .uss / .uxml (`UIAssets.ReloadChanged`), audio clips and
+  the audio project, game / editor / test scripts (domain reload), the open scene (see `notes/assets/scene-changed-on-disk.md`).
+- Did not, now do (all in place: the loaded objects keep their identity, so scenes, components and windows holding
+  them follow; one console line "[Editor] Reloaded (changed on disk): ..." from `EditorApplication.ReloadChangedAssets`):
+  - shaders and their includes: `ShaderProgram` keeps the files it read (`ReadStages(..., files)`: the .shader and
+    every include) and their stamp; `SourceChanged` / `Reload()` read the file again into the same object
+    (properties, render state via `ShaderRenderState.CopyFrom`, instancing support), delete the GL program and start
+    a new build, and reload the keyword variants and the instanced variant in place (a failed instanced variant may
+    link now). `InternalStorage.ReloadChangedShaders` then gives the loaded materials of those shaders the properties
+    they gained (`ResetToShaderDefaults(false)`). A shader that does not build logs "[Editor] ... does not build" with
+    its log (the old program is gone: the objects draw nothing until the file is fixed, then they come back).
+  - materials: `InternalStorage` stamps material files when loaded / registered / saved (`Material.Save` ->
+    `MaterialWritten`), `ReloadChangedMaterials` -> `Material.ApplyBytes` (built-in engine materials skipped).
+  - images: `TextureAssets.Entry.Sources` (the image files of the asset: one, six faces or volume slices, plus the meta
+    file) with their stamp; `ReloadChanged` -> `Reimport` (import settings changed in the meta file too; same shape:
+    the texture object is kept). UI images (`LoadForUI`, png / svg of UI documents) keep stamps too and read the file
+    again into the same `Texture2D` (they ignore import settings).
+  - physics materials 2D, VFX graphs, animation clips, animator controllers: `AssetFileStamps` (new, internal: the
+    stamps of one cache, `Note` on load / save, `Forget`, `Moved`, `ReloadChanged(loaded, apply, tag)`), applied with
+    `Documents.ReadObject` into the object / `ApplyBytes` (which bump `Version` and raise `Changed`: VFX programs
+    recompile, animators re-bind).
+- Not covered: fonts (.ttf, `UIAssets` fonts have no stamps), a prefab open in prefab mode changed on disk.
+- A domain reload drops the clip / controller caches (a report after a script change reads them fresh: Version 1);
+  check in-place reloads in a round without script changes.
+- Verified (live editor, Release build): texture 64 -> 32 -> 16 -> 4 px (material's and component's references, the
+  UI image too), maxSize in the meta 8 -> 2, material color, shader property added (material got it) and the fragment
+  output changed (screenshots: magenta, cyan; GPU-driven instanced variant), a syntax error logged and recovered,
+  ScriptableObject, physics material, clip length / controller duration / graph zoom (Version 2 / 2 / 3), model
+  bounds, prefab field, gravity in ProjectSettings.asset, StartScene in Project.json, an editor script edit.
