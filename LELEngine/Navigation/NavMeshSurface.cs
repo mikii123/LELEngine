@@ -37,7 +37,8 @@ namespace LELEngine.Navigation
 	{
 		#region PublicFields
 
-		[Tooltip("Agents with this type id walk on this surface.")]
+		[Tooltip("Agents of this type walk on this surface (Project Settings > Navigation).")]
+		[NavAgentType]
 		public int agentTypeId;
 
 		public CollectObjects collectObjects = CollectObjects.All;
@@ -212,9 +213,10 @@ namespace LELEngine.Navigation
 						custom.CollectNavMeshSources(this, sources);
 					}
 
-					if (!ignoreModifiers && component is NavMeshModifierVolume volume && component.enabled)
+					if (!ignoreModifiers && component is NavMeshModifierVolume volume && component.enabled && volume.AffectsAgentType(agentTypeId)
+					    && volume.TryGetLocalVolume(worldToLocal, out NavMeshAreaVolume marked))
 					{
-						volumes.Add(volume.ToLocalVolume(worldToLocal));
+						volumes.Add(marked);
 					}
 
 					// Obstacles only bakes see (in Volume mode: those reaching into the volume).
@@ -414,7 +416,8 @@ namespace LELEngine.Navigation
 		[Tooltip("The modifier also applies to the children of this object.")]
 		public bool applyToChildren = true;
 
-		[Tooltip("Agent type the modifier affects; -1 for all.")]
+		[Tooltip("The agent type the modifier affects (Project Settings > Navigation), or every agent type.")]
+		[NavAgentType("All Agent Types")]
 		public int affectedAgentTypeId = -1;
 
 		#endregion
@@ -430,9 +433,10 @@ namespace LELEngine.Navigation
 	}
 
 	/// <summary>
-	///     A box or an upright cylinder whose walkable cells get an area (water, mud, danger zones, a costly approach round
-	///     a station), yaw-aligned with the object. Only bakes read it. A scene's Physics Colliders bake takes its outline
-	///     through the plane whatever its height.
+	///     A box, cylinder or capsule (<see cref="NavMeshVolumeShape" />, turning and scaling with its object) whose walkable
+	///     cells get an area (water, mud, danger zones, a costly approach round a station). Only bakes read it, for every
+	///     agent type or one. A scene's Physics Colliders bake takes its outline seen along the plane's normal, through the
+	///     plane whatever its height.
 	/// </summary>
 	[ExecuteAlways]
 	[InspectorColor(InspectorColorKind.Navigation)]
@@ -440,58 +444,92 @@ namespace LELEngine.Navigation
 	{
 		#region PublicFields
 
-		[Tooltip("Box, or Capsule: an upright cylinder of Radius and the box's height.")]
-		public NavMeshObstacleShape shape = NavMeshObstacleShape.Box;
+		[Tooltip("Box; Cylinder: along the object's Y axis, flat ends; Capsule: along the object's X axis, round ends.")]
+		public NavMeshVolumeShape shape = NavMeshVolumeShape.Box;
 
+		[Tooltip("Center of the shape in the object's local space.")]
 		public Vector3 center;
+
+		[Tooltip("Box size in local space.")]
+		[ShowIf(nameof(shape), NavMeshVolumeShape.Box)]
 		public Vector3 size = Vector3.One;
 
-		[Tooltip("Cylinder radius in local space (the larger of the object's X and Z scales).")]
+		[Tooltip("Radius in local space (Cylinder: scaled by the larger of the object's X and Z scales; Capsule: of its Y and Z).")]
+		[HideIf(nameof(shape), NavMeshVolumeShape.Box)]
 		public float radius = 0.5f;
 
+		[Tooltip("Cylinder height along the object's Y axis, in local space.")]
+		[ShowIf(nameof(shape), NavMeshVolumeShape.Cylinder)]
+		public float height = 2f;
+
+		[Tooltip("Capsule length along the object's X axis, the round ends included, in local space (at least twice the radius: a sphere).")]
+		[ShowIf(nameof(shape), NavMeshVolumeShape.Capsule)]
+		public float length = 2f;
+
+		[Tooltip("The area its walkable cells get.")]
 		[NavArea] public int area = NavMeshArea.Walkable;
+
+		[Tooltip("The agent type whose navmesh it marks (Project Settings > Navigation), or every agent type.")]
+		[NavAgentType("All Agent Types")]
+		public int affectedAgentTypeId = -1;
+
+		/// <summary>The enabled modifier volumes of every loaded scene (edit mode too: the scene view draws them).</summary>
+		public static IReadOnlyList<NavMeshModifierVolume> All => all;
+
+		#endregion
+
+		#region PrivateFields
+
+		private static readonly List<NavMeshModifierVolume> all = new List<NavMeshModifierVolume>();
+
+		#endregion
+
+		#region UnityMethods
+
+		public override void OnEnable()
+		{
+			if (!all.Contains(this))
+			{
+				all.Add(this);
+			}
+		}
+
+		public override void OnDisable()
+		{
+			all.Remove(this);
+		}
+
+		protected internal override void ReleaseResources()
+		{
+			all.Remove(this);
+		}
+
+		#endregion
+
+		#region PublicMethods
+
+		/// <summary>True when it marks the navmesh of <paramref name="agentTypeId" />.</summary>
+		public bool AffectsAgentType(int agentTypeId)
+		{
+			return affectedAgentTypeId < 0 || affectedAgentTypeId == agentTypeId;
+		}
 
 		#endregion
 
 		#region InternalMethods
 
-		internal NavMeshAreaVolume ToLocalVolume(in Matrix4 worldToLocal)
+		/// <summary>Its outline and height range in a surface's space (exact: an area is not widened). False when it has no area.</summary>
+		internal bool TryGetLocalVolume(in Matrix4 worldToLocal, out NavMeshAreaVolume volume)
 		{
-			Matrix4 m = transform.LocalToWorld * worldToLocal;
-			if (shape == NavMeshObstacleShape.Capsule)
+			volume = default;
+			if (transform == null
+			    || !NavMeshVolumeGeometry.Footprint(transform, shape, center, size, radius, height, length, worldToLocal, 0f, 0.05f, out Vector2[] polygon, out float low, out float high))
 			{
-				Vector3 scale = transform.lossyScale;
-				float r = Math.Abs(radius) * Math.Max(Math.Abs(scale.X), Math.Abs(scale.Z));
-				Vector3 c = Vector3.TransformPosition(center, m);
-				float halfHeight = Math.Abs(size.Y * scale.Y) * 0.5f;
-				Vector2[] circle = NavMeshShapes.Rounded(new List<Vector2> { new Vector2(c.X, c.Z) }, r, r * 0.002f);
-				return new NavMeshAreaVolume { Polygon = circle, MinY = c.Y - halfHeight, MaxY = c.Y + halfHeight, Area = area };
+				return false;
 			}
 
-			Vector3 half = size * 0.5f;
-			var polygon = new Vector2[4];
-			float minY = float.MaxValue;
-			float maxY = float.MinValue;
-			Vector3[] corners =
-			{
-				center + new Vector3(-half.X, 0f, -half.Z), center + new Vector3(half.X, 0f, -half.Z),
-				center + new Vector3(half.X, 0f, half.Z), center + new Vector3(-half.X, 0f, half.Z)
-			};
-			for (int i = 0; i < 4; i++)
-			{
-				Vector3 p = Vector3.TransformPosition(corners[i], m);
-				polygon[i] = new Vector2(p.X, p.Z);
-			}
-
-			for (int i = 0; i < 8; i++)
-			{
-				Vector3 corner = center + new Vector3((i & 1) != 0 ? half.X : -half.X, (i & 2) != 0 ? half.Y : -half.Y, (i & 4) != 0 ? half.Z : -half.Z);
-				float y = Vector3.TransformPosition(corner, m).Y;
-				minY = Math.Min(minY, y);
-				maxY = Math.Max(maxY, y);
-			}
-
-			return new NavMeshAreaVolume { Polygon = polygon, MinY = minY, MaxY = maxY, Area = area };
+			volume = new NavMeshAreaVolume { Polygon = polygon, MinY = low, MaxY = high, Area = area };
+			return true;
 		}
 
 		#endregion

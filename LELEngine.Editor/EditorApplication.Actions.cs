@@ -470,6 +470,9 @@ namespace LELEngine.Editor
 			{
 				NavMeshBakeObstacle obstacle = go.AddComponent<NavMeshBakeObstacle>();
 				obstacle.size = new Vector3(10f, 4f, 10f);
+				obstacle.radius = 5f;
+				obstacle.height = 4f;
+				obstacle.length = 20f;
 			}, createParent)));
 			all.Add(new EditorAction("GameObject/Navigation/NavMesh Bounds Volume", () => CreateObject("NavMesh Bounds Volume", go => go.AddComponent<NavMeshBoundsVolume>(), createParent)));
 			all.Add(new EditorAction("GameObject/Physics 2D/Dynamic Box (Rigidbody2D + BoxCollider2D)", () => CreateModelObject("Box 2D", DefaultScene.CubeModel, go =>

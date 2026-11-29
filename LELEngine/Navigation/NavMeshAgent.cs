@@ -41,7 +41,8 @@ namespace LELEngine.Navigation
 	{
 		#region PublicFields
 
-		[Tooltip("Surfaces baked for this agent type are walkable.")]
+		[Tooltip("Surfaces baked for this agent type are walkable (Project Settings > Navigation).")]
+		[NavAgentType]
 		public int agentTypeId;
 
 		[Tooltip("Height of the transform's pivot above the navmesh.")]

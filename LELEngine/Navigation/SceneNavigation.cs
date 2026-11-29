@@ -189,7 +189,7 @@ namespace LELEngine.Navigation
 			}
 
 			CollectBakeObstacles(scene, settings, agentType.Id, build, worldToSurface, plane, volumes, ref min, ref max);
-			CollectModifierVolumes(scene, worldToSurface, plane, Math.Max(10f, build.AgentHeight * 4f), volumes);
+			CollectModifierVolumes(scene, agentType.Id, worldToSurface, plane, Math.Max(10f, build.AgentHeight * 4f), volumes);
 			foreach (NavMeshAreaVolume volume in volumes)
 			{
 				if (volume.Obstacle)
@@ -638,13 +638,13 @@ namespace LELEngine.Navigation
 		}
 
 		/// <summary>Area volumes; on the simulation plane their outline marks the plane whatever their height.</summary>
-		private static void CollectModifierVolumes(Scene scene, in Matrix4 worldToSurface, bool plane, float depth, List<NavMeshAreaVolume> volumes)
+		private static void CollectModifierVolumes(Scene scene, int agentTypeId, in Matrix4 worldToSurface, bool plane, float depth, List<NavMeshAreaVolume> volumes)
 		{
 			foreach (NavMeshModifierVolume volume in scene.FindObjectsOfType<NavMeshModifierVolume>())
 			{
-				if (volume.enabled && volume.gameObject.activeInHierarchy)
+				if (volume.enabled && volume.gameObject.activeInHierarchy && volume.AffectsAgentType(agentTypeId)
+				    && volume.TryGetLocalVolume(worldToSurface, out NavMeshAreaVolume local))
 				{
-					NavMeshAreaVolume local = volume.ToLocalVolume(worldToSurface);
 					if (plane)
 					{
 						local.MinY = -depth;

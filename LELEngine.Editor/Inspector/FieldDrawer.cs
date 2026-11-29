@@ -1094,6 +1094,11 @@ namespace LELEngine.Editor
 				changed = DrawNavArea(ref value, mixed);
 				context.Track(changed);
 			}
+			else if (type == typeof(int) && info?.GetCustomAttribute<Navigation.NavAgentTypeAttribute>(false) is { } agentType)
+			{
+				changed = DrawNavAgentType(ref value, mixed, agentType.AnyLabel);
+				context.Track(changed);
+			}
 			else if (type.IsPrimitive && type != typeof(char))
 			{
 				int i = Convert.ToInt32(value);
@@ -1271,6 +1276,65 @@ namespace LELEngine.Editor
 				}
 
 				EditorGui.EndCombo();
+			}
+
+			return changed;
+		}
+
+		/// <summary>
+		///     An agent type id ([NavAgentType] int) by name: the project's agent types (Project Settings > Navigation), -1
+		///     under the attribute's label when it allows it, an unknown id ("Agent 7") when it is the value.
+		/// </summary>
+		private static bool DrawNavAgentType(ref object value, bool mixed, string anyLabel)
+		{
+			int current = Convert.ToInt32(value);
+			Navigation.NavigationSettings settings = ProjectSettings.Current.Navigation ?? new Navigation.NavigationSettings();
+			string Label(int id) => id < 0 && anyLabel != null ? anyLabel : settings.NameOf(id);
+			bool changed = false;
+			int picked = current;
+			if (EditorGui.BeginCombo("##v", mixed ? EditorGui.MixedValue : Label(current)))
+			{
+				void Choice(int id)
+				{
+					if (EditorGui.Selectable(Label(id) + "##agent" + id, !mixed && id == current) && (mixed || id != current))
+					{
+						picked = id;
+						changed = true;
+					}
+				}
+
+				if (anyLabel != null)
+				{
+					Choice(-1);
+				}
+
+				bool known = current < 0 && anyLabel != null;
+				foreach (Navigation.NavMeshAgentType type in settings.AgentTypes ?? new List<Navigation.NavMeshAgentType>())
+				{
+					if (type != null)
+					{
+						Choice(type.Id);
+						known |= type.Id == current;
+					}
+				}
+
+				if (!known && !mixed)
+				{
+					Choice(current);
+				}
+
+				ImGui.Separator();
+				if (EditorGui.Selectable("Add Agent Type..."))
+				{
+					EditorApplication.Instance?.ShowNavigationWindow();
+				}
+
+				EditorGui.EndCombo();
+			}
+
+			if (changed)
+			{
+				value = picked;
 			}
 
 			return changed;

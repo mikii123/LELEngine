@@ -398,6 +398,8 @@ namespace LELEngine.Editor
 
 			if (!ShowNavigation)
 			{
+				// The selection's navigation volumes still show their shapes (all of them do with the navmesh).
+				Navigation.NavMeshDebug.DrawVolumesOf(selected);
 				return;
 			}
 

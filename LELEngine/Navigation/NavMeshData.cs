@@ -40,6 +40,22 @@ namespace LELEngine.Navigation
 	}
 
 	/// <summary>
+	///     An int field holding an agent type id: the inspector picks it by name from the project's agent types (Project
+	///     Settings > Navigation). With <see cref="AnyLabel" /> -1 is offered too, under that label ("All Agent Types").
+	/// </summary>
+	[AttributeUsage(AttributeTargets.Field)]
+	public sealed class NavAgentTypeAttribute : Attribute
+	{
+		/// <summary>The label of -1, or null when -1 is not a choice.</summary>
+		public readonly string AnyLabel;
+
+		public NavAgentTypeAttribute(string anyLabel = null)
+		{
+			AnyLabel = anyLabel;
+		}
+	}
+
+	/// <summary>
 	///     Voxelization and agent parameters a surface is baked with (Unity's agent type settings). Distances in
 	///     world units of the surface's local space.
 	/// </summary>

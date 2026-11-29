@@ -5,12 +5,13 @@ using LELEngine.Mathematics;
 namespace LELEngine.Navigation
 {
 	/// <summary>
-	///     An obstacle only navmesh bakes see: its box or cylinder is cut out of the navmesh, with the agent's radius kept
-	///     off it as off solid geometry, and nothing else happens. No collider, no carving while the game runs, no cost
-	///     at all outside a bake: for places agents should keep away from that physics does not block (the space in
-	///     front of a gate, a lane kept clear). A scene's bake (<see cref="SceneNavigation" />) and a
-	///     <see cref="NavMeshSurface" /> both read it; with the Physics Colliders geometry its footprint cuts the
-	///     simulation plane whatever its height.
+	///     An obstacle only navmesh bakes see: its box, cylinder or capsule (<see cref="NavMeshVolumeShape" />) is cut out
+	///     of the navmesh, with the agent's radius kept off it as off solid geometry, and nothing else happens. No collider,
+	///     no carving while the game runs, no cost at all outside a bake: for places agents should keep away from that
+	///     physics does not block (the space in front of a gate, a lane kept clear). A scene's bake
+	///     (<see cref="SceneNavigation" />) and a <see cref="NavMeshSurface" /> both read it; with the Physics Colliders
+	///     geometry its outline seen along the simulation plane's normal cuts the plane whatever its height. The shape turns
+	///     and scales with the object.
 	/// </summary>
 	[ExecuteAlways]
 	[InspectorColor(InspectorColorKind.Navigation)]
@@ -18,21 +19,30 @@ namespace LELEngine.Navigation
 	{
 		#region PublicFields
 
-		public NavMeshObstacleShape shape = NavMeshObstacleShape.Box;
+		[Tooltip("Box; Cylinder: along the object's Y axis, flat ends; Capsule: along the object's X axis, round ends.")]
+		public NavMeshVolumeShape shape = NavMeshVolumeShape.Box;
 
 		[Tooltip("Center of the shape in the object's local space.")]
 		public Vector3 center;
 
 		[Tooltip("Box size in local space.")]
+		[ShowIf(nameof(shape), NavMeshVolumeShape.Box)]
 		public Vector3 size = Vector3.One;
 
-		[Tooltip("Cylinder radius in local space (Capsule: an upright cylinder).")]
+		[Tooltip("Radius in local space (Cylinder: scaled by the larger of the object's X and Z scales; Capsule: of its Y and Z).")]
+		[HideIf(nameof(shape), NavMeshVolumeShape.Box)]
 		public float radius = 0.5f;
 
-		[Tooltip("Cylinder height in local space.")]
+		[Tooltip("Cylinder height along the object's Y axis, in local space.")]
+		[ShowIf(nameof(shape), NavMeshVolumeShape.Cylinder)]
 		public float height = 2f;
 
-		[Tooltip("The agent type it is cut out for (Project Settings > Navigation); -1: every agent type.")]
+		[Tooltip("Capsule length along the object's X axis, the round ends included, in local space (at least twice the radius: a sphere).")]
+		[ShowIf(nameof(shape), NavMeshVolumeShape.Capsule)]
+		public float length = 2f;
+
+		[Tooltip("The agent type it is cut out for (Project Settings > Navigation), or every agent type.")]
+		[NavAgentType("All Agent Types")]
 		public int affectedAgentTypeId = -1;
 
 		/// <summary>The enabled bake obstacles of every loaded scene (edit mode too: the scene view draws them).</summary>
@@ -66,7 +76,7 @@ namespace LELEngine.Navigation
 			all.Remove(this);
 		}
 
-		/// <summary>Added in the editor: the shape fits the object's mesh, if it has one.</summary>
+		/// <summary>Added in the editor: the shapes fit the object's mesh, if it has one.</summary>
 		public override void Reset()
 		{
 			Mesh mesh = GetComponent<MeshRenderer>()?.Mesh;
@@ -81,6 +91,7 @@ namespace LELEngine.Navigation
 			size = max - min;
 			radius = Math.Max(size.X, size.Z) * 0.5f;
 			height = size.Y;
+			length = size.X;
 		}
 
 		#endregion
@@ -91,15 +102,6 @@ namespace LELEngine.Navigation
 		public bool Affects(int agentTypeId)
 		{
 			return affectedAgentTypeId < 0 || affectedAgentTypeId == agentTypeId;
-		}
-
-		/// <summary>World radius and half height of the cylinder (at least as tall as it is wide, as a NavMesh Obstacle's).</summary>
-		public void GetWorldCylinder(out Vector3 worldCenter, out float worldRadius, out float halfHeight)
-		{
-			Vector3 scale = transform.lossyScale;
-			worldCenter = transform.TransformPoint(center);
-			worldRadius = Math.Abs(radius) * Math.Max(Math.Abs(scale.X), Math.Abs(scale.Z));
-			halfHeight = Math.Max(Math.Abs(height * scale.Y), worldRadius * 2f) * 0.5f;
 		}
 
 		#endregion
@@ -114,47 +116,8 @@ namespace LELEngine.Navigation
 		internal bool GetFootprint(in Matrix4 worldToSurface, float margin, float tolerance, bool throughPlane, float minY, float maxY, out NavMeshAreaVolume volume)
 		{
 			volume = default;
-			if (transform == null)
-			{
-				return false;
-			}
-
-			var points = new List<Vector2>(8);
-			float low = float.MaxValue;
-			float high = float.MinValue;
-			float rounding = margin;
-			if (shape == NavMeshObstacleShape.Box)
-			{
-				Matrix4 toSurface = transform.LocalToWorld * worldToSurface;
-				Vector3 half = size * 0.5f;
-				for (int i = 0; i < 8; i++)
-				{
-					Vector3 corner = center + new Vector3((i & 1) != 0 ? half.X : -half.X, (i & 2) != 0 ? half.Y : -half.Y, (i & 4) != 0 ? half.Z : -half.Z);
-					Vector3 p = Vector3.TransformPosition(corner, toSurface);
-					points.Add(new Vector2(p.X, p.Z));
-					low = Math.Min(low, p.Y);
-					high = Math.Max(high, p.Y);
-				}
-			}
-			else
-			{
-				GetWorldCylinder(out Vector3 worldCenter, out float worldRadius, out float halfHeight);
-				Vector3 up = transform.up * (halfHeight - worldRadius > 0f ? halfHeight - worldRadius : 0f);
-				foreach (Vector3 end in new[] { worldCenter - up, worldCenter + up })
-				{
-					Vector3 p = Vector3.TransformPosition(end, worldToSurface);
-					points.Add(new Vector2(p.X, p.Z));
-				}
-
-				Vector3 c = Vector3.TransformPosition(worldCenter, worldToSurface);
-				low = c.Y - halfHeight;
-				high = c.Y + halfHeight;
-				rounding += worldRadius;
-			}
-
-			List<Vector2> hull = NavMeshShapes.ConvexHull(points);
-			Vector2[] polygon = NavMeshShapes.Rounded(hull, rounding, tolerance);
-			if (polygon.Length < 3)
+			if (transform == null
+			    || !NavMeshVolumeGeometry.Footprint(transform, shape, center, size, radius, height, length, worldToSurface, margin, tolerance, out Vector2[] polygon, out float low, out float high))
 			{
 				return false;
 			}

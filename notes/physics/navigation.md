@@ -55,6 +55,53 @@
   Not checked: the Navigation window by hand in the GUI editor (built and drawn through the CLI's actions only), a
   scene on the XY plane, Render Meshes bakes beyond the code shared with `NavMeshSurface`.
 
+## Bake obstacle shapes, agent types picked by name (2026-11-29)
+
+- The user: the bake obstacle's "Capsule" was a cylinder, not a capsule; add a horizontal capsule; and check every
+  setting, they did not work for the cylinder. What was wrong: the cylinder was made at least as tall as it was wide
+  (a `NavMeshObstacle`'s rule), its footprint was the segment between its ends' middles rounded by its radius (a
+  stadium: round where a cylinder turned on its side has square corners), the Scene view drew it upright whatever the
+  object's rotation, and the inspector showed every field for every shape (Size did nothing for it, Radius / Height
+  nothing for the box).
+- `NavMeshBakeObstacle.shape` and `NavMeshModifierVolume.shape` are a `NavMeshVolumeShape`
+  (`Navigation/NavMeshVolumeShape.cs`): Cylinder (0: along the object's Y, Radius scaled by the larger of X / Z, Height
+  by Y, flat ends), Box (1), Capsule (2, new: along the object's X, Radius scaled by the larger of Y / Z, Length by X
+  with the round ends included; shorter than twice the radius it is a sphere). Each turns and scales with its object.
+  Both components share the geometry (`NavMeshVolumeGeometry`: `Cylinder`, `Capsule`, `Footprint`): the box's eight
+  corners; the cylinder's two end circles (segments from the tolerance, 16..128, on a circle 1/cos(pi/n) larger so
+  the polygon holds it) seen along the surface's up (upright a circle, lying down a rectangle); the capsule the
+  segment between its ends' middles rounded by its radius (exact turned any way). An obstacle widens the outline by
+  the voxels' cover, a modifier volume's area is exact. The inspector shows only the shape's settings (`[ShowIf]` /
+  `[HideIf]`); the Scene view draws each as it stands (`NavMeshDebug.DrawShape`: turned cylinder rings, the capsule's
+  outline in its two planes): bake obstacles orange, modifier volumes in their area's colour (new: they drew nothing;
+  `NavMeshModifierVolume.All`), and with the navmesh hidden still the selected object's volumes
+  (`NavMeshDebug.DrawVolumesOf`). GameObject > Navigation > NavMesh Bake Obstacle sets Radius 5, Height 4, Length 20
+  beside the box's 10 x 4 x 10. The modifier volume's cylinder took its height from Size Y, and its box was only its
+  bottom face's four corners: under an object turned on its side (a gate's root lying on its side) that face stood
+  upright, a line seen from above, and the box marked nothing (the user: "the modifier volume's box does not work at
+  all"); now the outline of all eight corners. It has an Affected Agent Type now (scene bakes and
+  `NavMeshSurface` skip it for the others; `TryGetLocalVolume` replaces `ToLocalVolume`).
+- Saved data: enums are read by name, so a file's "Capsule" of the old enum (a cylinder) would read as the new
+  horizontal capsule. A game had one modifier volume saved (a station's cylinder): its file was changed to "Cylinder"
+  with Height = its old Size Y, and its types table. `NavMeshObstacle` keeps Unity's "Capsule" for its upright
+  cylinder (carving while the game runs; not changed).
+- `[NavAgentType]` / `[NavAgentType("All Agent Types")]` (`Navigation/NavMeshData.cs`, drawn by
+  `FieldDrawer.DrawNavAgentType`): an int agent type id picked by name from the project's agent types (with -1 under the
+  label when given; an id the project lacks shows as "Agent 7"; Add Agent Type... opens Window > Navigation). On
+  `NavMeshAgent.agentTypeId`, `NavMeshSurface.agentTypeId`, the affected agent type of `NavMeshModifier` and
+  `NavMeshBakeObstacle`.
+- Verified: a game's test (`SceneNavigationTests.BakeObstaclesCutTheirShapeAsEverySettingSays`: a box turned a quarter
+  round Y, an upright cylinder with its center off the object's and the object scaled, a cylinder lying down with
+  square corners, a capsule along X (walkable where a box's corner would be), a capsule turned along Z, an obstacle for
+  the large agent only: 24 points on / off the small agent's navmesh as each setting says;
+  `ModifierVolumesMarkTheirShapeAsEverySettingSays`: the same shapes marking an area, a volume for the large agent
+  only, a box under a parent turned on its side, 18 points); in a game's level, baked in memory by a temporary probe: a
+  box under its stargate's root (turned on its side), a box of size 1 scaled 30 by its transform (Not Walkable: cut) and
+  one turned 45 degrees round Y, each marking just its outline; the inspector captured in a batch editor for each shape (only its settings shown) and a
+  modifier's "All Agent Types"; the game's station volume read as Cylinder 160 x 20 and its level baked again (polygons
+  2,011 / 565 against 2,009 / 564 before). A radius-10 agent's navmesh lies 1.67 over the plane, so the tests sample
+  within 3. Not checked: the Scene view's drawing (no view of it captured), the GUI editor by hand.
+
 ## NavMesh Bounds Volume: a reach set by hand that grows with the level (2026-11-29)
 
 - The ask: a level's navmesh stopped short of a gate made of renderers only (no collider, so Auto Bounds never saw

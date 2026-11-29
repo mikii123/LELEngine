@@ -29,14 +29,66 @@ namespace LELEngine.Navigation
 
 		#region PublicMethods
 
-		/// <summary>Everything: surfaces, agents, obstacles (the bake obstacles too), bounds volumes.</summary>
+		/// <summary>Everything: surfaces, agents, obstacles (the bake obstacles too), modifier and bounds volumes.</summary>
 		public static void DrawAll()
 		{
 			DrawSurfaces();
 			DrawAgents();
 			DrawObstacles();
 			DrawBakeObstacles();
+			DrawModifierVolumes();
 			DrawBoundsVolumes();
+		}
+
+		/// <summary>The volumes on one object (its bake obstacles, modifier and bounds volumes): the selection's, while the navmesh is not drawn.</summary>
+		public static void DrawVolumesOf(GameObject go)
+		{
+			if (go == null)
+			{
+				return;
+			}
+
+			foreach (Behaviour component in go.Components)
+			{
+				if (!component.enabled)
+				{
+					continue;
+				}
+
+				switch (component)
+				{
+					case NavMeshBakeObstacle obstacle:
+						DrawBakeObstacle(obstacle);
+						break;
+					case NavMeshModifierVolume volume:
+						DrawModifierVolume(volume);
+						break;
+					case NavMeshBoundsVolume bounds:
+						DrawBoundsVolume(bounds);
+						break;
+				}
+			}
+		}
+
+		/// <summary>The enabled modifier volumes of the loaded scenes, as their shapes stand, in their area's colour.</summary>
+		public static void DrawModifierVolumes()
+		{
+			foreach (NavMeshModifierVolume volume in NavMeshModifierVolume.All)
+			{
+				DrawModifierVolume(volume);
+			}
+		}
+
+		public static void DrawModifierVolume(NavMeshModifierVolume volume)
+		{
+			if (volume == null || volume.transform == null || !volume.gameObject.activeInHierarchy)
+			{
+				return;
+			}
+
+			Color4 color = volume.area == NavMeshArea.Walkable ? BoundaryColor : volume.area == NavMeshArea.NotWalkable ? ObstacleColor : AreaColor(volume.area);
+			color.A = 0.9f;
+			DrawShape(volume.transform, volume.shape, volume.center, volume.size, volume.radius, volume.height, volume.length, color);
 		}
 
 		/// <summary>The enabled bounds volumes of the loaded scenes, as their boxes stand.</summary>
@@ -77,17 +129,75 @@ namespace LELEngine.Navigation
 				return;
 			}
 
-			Transform t = obstacle.transform;
-			if (obstacle.shape == NavMeshObstacleShape.Capsule)
+			DrawShape(obstacle.transform, obstacle.shape, obstacle.center, obstacle.size, obstacle.radius, obstacle.height, obstacle.length, BakeObstacleColor);
+		}
+
+		/// <summary>A navigation volume's shape as it stands: a turned box, a cylinder's rings and sides, a capsule's outline in the two planes along it.</summary>
+		private static void DrawShape(Transform t, NavMeshVolumeShape shape, in Vector3 center, in Vector3 size, float radius, float height, float length, in Color4 color)
+		{
+			switch (shape)
 			{
-				obstacle.GetWorldCylinder(out Vector3 center, out float radius, out float halfHeight);
-				DebugDraw.Cylinder(center - new Vector3(0f, halfHeight, 0f), radius, halfHeight * 2f, BakeObstacleColor);
+				case NavMeshVolumeShape.Cylinder:
+				{
+					NavMeshVolumeGeometry.Cylinder(t, center, radius, height, out Vector3 middle, out Vector3 halfAxis, out Vector3 across1, out Vector3 across2, out float r);
+					Ring(middle - halfAxis, across1, across2, r, color);
+					Ring(middle + halfAxis, across1, across2, r, color);
+					foreach (Vector3 side in new[] { across1, -across1, across2, -across2 })
+					{
+						DebugDraw.Line(middle - halfAxis + side * r, middle + halfAxis + side * r, color);
+					}
+
+					break;
+				}
+				case NavMeshVolumeShape.Capsule:
+				{
+					NavMeshVolumeGeometry.Capsule(t, center, radius, length, out Vector3 end1, out Vector3 end2, out float r);
+					Vector3 axis = t.right;
+					foreach (Vector3 side in new[] { t.up, t.forward })
+					{
+						DebugDraw.Line(end1 + side * r, end2 + side * r, color);
+						DebugDraw.Line(end1 - side * r, end2 - side * r, color);
+						Arc(end1, side, -axis, r, color);
+						Arc(end2, side, axis, r, color);
+					}
+
+					Ring(end1, t.up, t.forward, r, color);
+					Ring(end2, t.up, t.forward, r, color);
+					break;
+				}
+				default:
+				{
+					Vector3 scale = t.lossyScale;
+					Vector3 half = new Vector3(Math.Abs(size.X * scale.X), Math.Abs(size.Y * scale.Y), Math.Abs(size.Z * scale.Z)) * 0.5f;
+					DebugDraw.WireBox(t.TransformPoint(center), half, t.rotation, color);
+					break;
+				}
 			}
-			else
+		}
+
+		/// <summary>A circle round <paramref name="center" /> in the plane of two unit directions.</summary>
+		private static void Ring(in Vector3 center, in Vector3 u, in Vector3 v, float radius, in Color4 color, int segments = 24)
+		{
+			Vector3 previous = center + u * radius;
+			for (int i = 1; i <= segments; i++)
 			{
-				Vector3 scale = t.lossyScale;
-				Vector3 half = new Vector3(Math.Abs(obstacle.size.X * scale.X), Math.Abs(obstacle.size.Y * scale.Y), Math.Abs(obstacle.size.Z * scale.Z)) * 0.5f;
-				DebugDraw.WireBox(t.TransformPoint(obstacle.center), half, t.rotation, BakeObstacleColor);
+				float angle = i * MathF.PI * 2f / segments;
+				Vector3 point = center + (u * MathF.Cos(angle) + v * MathF.Sin(angle)) * radius;
+				DebugDraw.Line(previous, point, color);
+				previous = point;
+			}
+		}
+
+		/// <summary>Half a circle round <paramref name="center" /> from +<paramref name="side" /> over <paramref name="outward" /> to -<paramref name="side" />.</summary>
+		private static void Arc(in Vector3 center, in Vector3 side, in Vector3 outward, float radius, in Color4 color, int segments = 12)
+		{
+			Vector3 previous = center + side * radius;
+			for (int i = 1; i <= segments; i++)
+			{
+				float angle = i * MathF.PI / segments;
+				Vector3 point = center + (side * MathF.Cos(angle) + outward * MathF.Sin(angle)) * radius;
+				DebugDraw.Line(previous, point, color);
+				previous = point;
 			}
 		}
 
