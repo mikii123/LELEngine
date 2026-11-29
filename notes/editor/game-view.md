@@ -3,7 +3,8 @@
 - The user's ask: the Game view's toolbar as low as the Scene view's, and a toggle there for a debug overlay showing the
   game's statistics with simple performance graphs. The row (`GameViewPanel.DrawToolbar`) has the Scene view's frame
   padding (4, 1) and margins: `checkbox:Maximize On Play`, `checkbox:Debug Overlay` (`GameViewPanel.ShowOverlay`, the
-  editor preferences' toggle "Game/Debug Overlay"). The row is 16 px high (23 before); the image starts at y 42 of the
+  editor preferences' toggle "Game/Debug Overlay"; at the row's right end since 2026-11-29, the user's ask: its width
+  from the frame height, the inner spacing and its label, never over Maximize On Play). The row is 16 px high (23 before); the image starts at y 42 of the
   window (58). What follows the row is an item on every path (`ImGui.Dummy(viewSize)` without a renderer or scene): the
   cursor moved alone is ImGui's assert.
 - `GameViewOverlay` (`LELEngine.Editor/Panels`) draws a panel in the image's top right corner with the window's draw list

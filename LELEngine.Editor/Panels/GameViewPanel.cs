@@ -360,7 +360,7 @@ namespace LELEngine.Editor
 
 		/// <summary>
 		///     The row above the game's image (its height is not the game's), as low as the Scene view's (2026-11-20, the user's
-		///     ask: its frame padding and margins): Maximize On Play and Debug Overlay (<see cref="ShowOverlay" />).
+		///     ask: its frame padding and margins): Maximize On Play at the left, Debug Overlay (<see cref="ShowOverlay" />) at the right.
 		/// </summary>
 		private void DrawToolbar()
 		{
@@ -377,7 +377,11 @@ namespace LELEngine.Editor
 				EditorGui.SetTooltip("While the game plays, the Game window fills the editor; stopping brings the windows back.");
 			}
 
+			// Debug Overlay at the row's right end (the user's ask, 2026-11-29), never over Maximize On Play.
 			ImGui.SameLine(0, 10);
+			float overlayWidth = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize("Debug Overlay").X;
+			float right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - overlayWidth - 4f;
+			ImGui.SetCursorPosX(MathF.Max(ImGui.GetCursorPosX(), right));
 			bool showOverlay = ShowOverlay;
 			if (EditorGui.Checkbox("Debug Overlay", ref showOverlay))
 			{
