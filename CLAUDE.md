@@ -38,7 +38,8 @@
   selected object's own components only, each only while it is enabled and expanded in the inspector
   (`EditorApplication.IsExpandedInInspector`); a folded component draws nothing, and neither do children or other
   objects. Every new gizmo checks it, built-in drawers and editor scripts' `OnSceneGUI` alike (`SceneViewPanel.DrawGizmos`).
-  Overlays of the scene's state (the navmesh) are not gizmos (`notes/physics/gizmos-2d.md`).
+  Overlays of the scene's state (the navmesh) are not gizmos. The Scene view's Nav checkbox off hides all of the
+  navigation, its components' gizmos too (`notes/physics/gizmos-2d.md`).
 
 ## Building and running on this machine
 

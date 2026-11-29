@@ -14,7 +14,9 @@
   their own), and the navigation components (`NavMeshDebug.DrawComponent`: agents while the crowd moves them,
   obstacles, bake obstacles, modifier and bounds volumes, a surface's bounds) for the selection's enabled, expanded
   components. With Show Navigation the view draws only the navmesh itself (`NavMeshDebug.DrawSurfaces`), an overlay of
-  the scene's state, not a gizmo; before, it drew every agent, obstacle and volume in the scene. A game's in-game debug
+  the scene's state, not a gizmo; before, it drew every agent, obstacle and volume in the scene. The Scene view's Nav
+  checkbox off draws nothing of the navigation at all, its components' gizmos neither (the user, same day: "it should
+  switch the navigation off completely, the gizmos in the scene too"). A game's in-game debug
   (`NavMesh.DrawDebug`) still draws everything (`NavMeshDebug.DrawAll`: no inspector there). Not checked: folding by
   hand in the GUI editor (batch editors cannot click a header).
 - Everything draws on the view window's ImGui draw list, not `DebugDraw`: `DebugDraw` is depth tested (outlines hid inside

@@ -396,6 +396,16 @@ namespace LELEngine.Editor
 				DirectionalLightInspector.DrawGizmos(editor, selected);
 				CameraShakeInspector.DrawGizmos(editor, selected);
 				editor.Extensions.DrawSceneGUI(selected);
+			}
+
+			// Nav off: nothing of the navigation at all, neither the navmesh nor its components' gizmos.
+			if (!ShowNavigation)
+			{
+				return;
+			}
+
+			if (selected != null)
+			{
 				foreach (Behaviour component in selected.Components)
 				{
 					if (!component.IsDestroyed && component.enabled && editor.IsExpandedInInspector(component))
@@ -403,11 +413,6 @@ namespace LELEngine.Editor
 						Navigation.NavMeshDebug.DrawComponent(component);
 					}
 				}
-			}
-
-			if (!ShowNavigation)
-			{
-				return;
 			}
 
 			// The scene's navmeshes as its settings name them now (a bake, an undo, the asset read again): an overlay, not
@@ -656,7 +661,9 @@ namespace LELEngine.Editor
 
 			if (ImGui.IsItemHovered())
 			{
-				EditorGui.SetTooltip("Show the navmesh, agents and obstacles.");
+				EditorGui.SetTooltip("Show the navigation: the navmesh, and the gizmos of the selected object's navigation components\n" +
+					"(agents, obstacles, bake obstacles, modifier and bounds volumes, surfaces) while they are expanded.\n" +
+					"Off: nothing of it is drawn.");
 			}
 
 			ImGui.SameLine();
