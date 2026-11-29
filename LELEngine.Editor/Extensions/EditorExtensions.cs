@@ -474,7 +474,10 @@ namespace LELEngine.Editor
 			return EditorGUILayout.End();
 		}
 
-		/// <summary>Scene view gizmos of the selected object's custom editors (<see cref="Editor.OnSceneGUI" />).</summary>
+		/// <summary>
+		///     Scene view gizmos of the selected object's custom editors (<see cref="Editor.OnSceneGUI" />), each only while
+		///     its component is expanded in the inspector (a folded component draws nothing).
+		/// </summary>
 		public void DrawSceneGUI(GameObject selected)
 		{
 			if (assembly == null || selected == null)
@@ -484,6 +487,11 @@ namespace LELEngine.Editor
 
 			foreach (Behaviour component in selected.Components.ToArray())
 			{
+				if (!editor.IsExpandedInInspector(component))
+				{
+					continue;
+				}
+
 				Editor custom = GetEditor(component);
 				if (custom != null)
 				{

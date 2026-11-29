@@ -385,31 +385,35 @@ namespace LELEngine.Editor
 		/// <summary>World-space gizmos drawn into the view through <see cref="Rendering.DebugDraw" />.</summary>
 		private void DrawGizmos()
 		{
+			// Gizmos are the selected object's own, each only while its component is enabled and expanded in the inspector
+			// (the user's rule, as in Unity: a folded component draws nothing).
 			GameObject selected = SelectedInScene();
 			if (selected != null)
 			{
-				VFX.VisualEffectInspector.DrawGizmos(selected);
+				VFX.VisualEffectInspector.DrawGizmos(editor, selected);
 				VolumetricObjectInspector.DrawGizmos(editor, selected);
 				LightInspector.DrawGizmos(editor, selected);
 				DirectionalLightInspector.DrawGizmos(editor, selected);
 				CameraShakeInspector.DrawGizmos(editor, selected);
 				editor.Extensions.DrawSceneGUI(selected);
+				foreach (Behaviour component in selected.Components)
+				{
+					if (!component.IsDestroyed && component.enabled && editor.IsExpandedInInspector(component))
+					{
+						Navigation.NavMeshDebug.DrawComponent(component);
+					}
+				}
 			}
 
 			if (!ShowNavigation)
 			{
-				// The selection's navigation volumes still show their shapes (all of them do with the navmesh).
-				Navigation.NavMeshDebug.DrawVolumesOf(selected);
 				return;
 			}
 
-			// The scene's navmeshes as its settings name them now (a bake, an undo, the asset read again).
+			// The scene's navmeshes as its settings name them now (a bake, an undo, the asset read again): an overlay, not
+			// a component's gizmo.
 			Navigation.SceneNavigation.Sync(editor.Scene);
-			Navigation.NavMeshDebug.DrawAll();
-			if (selected != null)
-			{
-				Navigation.NavMeshDebug.DrawSurfaceBounds(selected.GetComponent<Navigation.NavMeshSurface>());
-			}
+			Navigation.NavMeshDebug.DrawSurfaces();
 		}
 
 		/// <summary>The selected object when this view shows its scene.</summary>

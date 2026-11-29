@@ -6,6 +6,17 @@
   Disabled components draw nothing. `InspectorPanel.IsExpanded` / `EditorApplication.IsExpandedInInspector`: the
   panel records each header's state by component id as it draws it (not during a `WindowCapture`, whose fresh ImGui context
   starts every header open), so the answer survives a hidden or closed inspector; never drawn = expanded.
+- The same rule for every gizmo (2026-11-29, the user: "a folded component in the inspector must not draw its gizmo;
+  fix it everywhere", after the navigation volumes drew for the whole scene, folded or not). Checked in
+  `SceneViewPanel.DrawGizmos`: lights, directional lights, volumetric objects, camera shake sources (already did),
+  visual effects' bounds (`VisualEffectInspector.DrawGizmos` now takes the editor and checks it), editor scripts'
+  `OnSceneGUI` (`EditorExtensions.DrawSceneGUI` skips folded components: a game's custom editors need no check of
+  their own), and the navigation components (`NavMeshDebug.DrawComponent`: agents while the crowd moves them,
+  obstacles, bake obstacles, modifier and bounds volumes, a surface's bounds) for the selection's enabled, expanded
+  components. With Show Navigation the view draws only the navmesh itself (`NavMeshDebug.DrawSurfaces`), an overlay of
+  the scene's state, not a gizmo; before, it drew every agent, obstacle and volume in the scene. A game's in-game debug
+  (`NavMesh.DrawDebug`) still draws everything (`NavMeshDebug.DrawAll`: no inspector there). Not checked: folding by
+  hand in the GUI editor (batch editors cannot click a header).
 - Everything draws on the view window's ImGui draw list, not `DebugDraw`: `DebugDraw` is depth tested (outlines hid inside
   meshes) and only reaches the screen with a new render. `DrawCapture` calls `Draw` too, so layout captures show them.
 - Outlines are what the physics builds, not the scaled field values: keep them in step with the colliders' `BuildShapes`

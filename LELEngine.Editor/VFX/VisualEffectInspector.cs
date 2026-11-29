@@ -96,8 +96,8 @@ namespace LELEngine.Editor.VFX
 			return changed;
 		}
 
-		/// <summary>Scene view gizmo: the bounds of the effect's systems.</summary>
-		public static void DrawGizmos(GameObject selected)
+		/// <summary>Scene view gizmo: the bounds of the systems of each expanded effect on the selected object.</summary>
+		public static void DrawGizmos(EditorApplication editor, GameObject selected)
 		{
 			if (selected == null)
 			{
@@ -106,6 +106,11 @@ namespace LELEngine.Editor.VFX
 
 			foreach (VisualEffect effect in selected.GetComponents<VisualEffect>())
 			{
+				if (effect.IsDestroyed || !effect.enabled || !editor.IsExpandedInInspector(effect))
+				{
+					continue;
+				}
+
 				Vector3 min;
 				Vector3 max;
 				if (effect.GetWorldBounds(out min, out max))

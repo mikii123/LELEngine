@@ -40,33 +40,42 @@ namespace LELEngine.Navigation
 			DrawBoundsVolumes();
 		}
 
-		/// <summary>The volumes on one object (its bake obstacles, modifier and bounds volumes): the selection's, while the navmesh is not drawn.</summary>
-		public static void DrawVolumesOf(GameObject go)
+		/// <summary>
+		///     The gizmo of one navigation component (an agent while the crowd moves it, an obstacle, a bake obstacle, a
+		///     modifier or bounds volume, a surface's bounds); false for any other component. The editor draws the selected
+		///     object's components that are expanded in the inspector.
+		/// </summary>
+		public static bool DrawComponent(Behaviour component)
 		{
-			if (go == null)
+			switch (component)
 			{
-				return;
-			}
+				case NavMeshBakeObstacle obstacle:
+					DrawBakeObstacle(obstacle);
+					return true;
+				case NavMeshModifierVolume volume:
+					DrawModifierVolume(volume);
+					return true;
+				case NavMeshBoundsVolume bounds:
+					DrawBoundsVolume(bounds);
+					return true;
+				case NavMeshObstacle obstacle:
+					DrawObstacle(obstacle);
+					return true;
+				case NavMeshSurface surface:
+					DrawSurfaceBounds(surface);
+					return true;
+				case NavMeshAgent agent:
+					foreach (NavMeshAgent moved in NavMesh.Crowd.Agents)
+					{
+						if (moved == agent)
+						{
+							DrawAgent(agent);
+						}
+					}
 
-			foreach (Behaviour component in go.Components)
-			{
-				if (!component.enabled)
-				{
-					continue;
-				}
-
-				switch (component)
-				{
-					case NavMeshBakeObstacle obstacle:
-						DrawBakeObstacle(obstacle);
-						break;
-					case NavMeshModifierVolume volume:
-						DrawModifierVolume(volume);
-						break;
-					case NavMeshBoundsVolume bounds:
-						DrawBoundsVolume(bounds);
-						break;
-				}
+					return true;
+				default:
+					return false;
 			}
 		}
 

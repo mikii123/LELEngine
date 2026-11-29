@@ -32,6 +32,14 @@
   gate it on the capability that is the reason (the transmittance map's partial clears only where colour clears are slow:
   the same picture either way), never on a vendor.
 
+## Editor rules (the user's)
+
+- Gizmos (2026-11-02, restated 2026-11-29 after the navigation volumes broke it): the Scene view draws gizmos of the
+  selected object's own components only, each only while it is enabled and expanded in the inspector
+  (`EditorApplication.IsExpandedInInspector`); a folded component draws nothing, and neither do children or other
+  objects. Every new gizmo checks it, built-in drawers and editor scripts' `OnSceneGUI` alike (`SceneViewPanel.DrawGizmos`).
+  Overlays of the scene's state (the navmesh) are not gizmos (`notes/physics/gizmos-2d.md`).
+
 ## Building and running on this machine
 
 - Since 2026-10-20 the `dotnet` on PATH is the .NET 10 SDK (10.0.401, `C:\Program Files\dotnet`): plain `dotnet build`

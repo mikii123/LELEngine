@@ -73,9 +73,8 @@
   segment between its ends' middles rounded by its radius (exact turned any way). An obstacle widens the outline by
   the voxels' cover, a modifier volume's area is exact. The inspector shows only the shape's settings (`[ShowIf]` /
   `[HideIf]`); the Scene view draws each as it stands (`NavMeshDebug.DrawShape`: turned cylinder rings, the capsule's
-  outline in its two planes): bake obstacles orange, modifier volumes in their area's colour (new: they drew nothing;
-  `NavMeshModifierVolume.All`), and with the navmesh hidden still the selected object's volumes
-  (`NavMeshDebug.DrawVolumesOf`). GameObject > Navigation > NavMesh Bake Obstacle sets Radius 5, Height 4, Length 20
+  outline in its two planes): bake obstacles orange, modifier volumes in their area's colour (new: they drew nothing),
+  only for the selected object's expanded components (the gizmo rule, `notes/physics/gizmos-2d.md`). GameObject > Navigation > NavMesh Bake Obstacle sets Radius 5, Height 4, Length 20
   beside the box's 10 x 4 x 10. The modifier volume's cylinder took its height from Size Y, and its box was only its
   bottom face's four corners: under an object turned on its side (a gate's root lying on its side) that face stood
   upright, a line seen from above, and the box marked nothing (the user: "the modifier volume's box does not work at
@@ -115,8 +114,8 @@
   holds widened by Padding and then every enabled volume as it stands (no padding on it: the box is the reach asked
   for); still one box over all, so everything between is baked too. Layers do not apply; with Auto Bounds off the box
   of Center / Size alone is baked. A volume inside a prefab brings its reach wherever the prefab is placed. Only the
-  scene's bake reads it (a `NavMeshSurface` keeps its own collection), nothing at runtime. Drawn in the Scene view with
-  the navmesh (`NavMeshDebug.DrawBoundsVolumes`, green). A scene with volumes and no colliders bakes over the volumes.
+  scene's bake reads it (a `NavMeshSurface` keeps its own collection), nothing at runtime. Its gizmo is green (the
+  selection's, while expanded: `notes/physics/gizmos-2d.md`). A scene with volumes and no colliders bakes over the volumes.
 - Window > Navigation shows the area baked under the asset's path (its size and its x / z range in the surface's space).
 - Verified: a game's test (`SceneNavigationTests.AutoBoundsReachEveryBoundsVolumeAsItStands`: a rock in the middle, a
   volume 80 away; without it the volume's middle is off the navmesh, with it the middle, its inside and the space
