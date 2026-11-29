@@ -471,6 +471,7 @@ namespace LELEngine.Editor
 				NavMeshBakeObstacle obstacle = go.AddComponent<NavMeshBakeObstacle>();
 				obstacle.size = new Vector3(10f, 4f, 10f);
 			}, createParent)));
+			all.Add(new EditorAction("GameObject/Navigation/NavMesh Bounds Volume", () => CreateObject("NavMesh Bounds Volume", go => go.AddComponent<NavMeshBoundsVolume>(), createParent)));
 			all.Add(new EditorAction("GameObject/Physics 2D/Dynamic Box (Rigidbody2D + BoxCollider2D)", () => CreateModelObject("Box 2D", DefaultScene.CubeModel, go =>
 			{
 				// Cube.obj spans -1..1, so the scale is the half size; the colliders fit the mesh like Unity's Reset.

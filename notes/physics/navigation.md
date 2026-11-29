@@ -54,3 +54,27 @@
   at least 3.3 / 8.9 from every collider, paths at least 2.9 / 8.4 (the polygons' edge error), path queries ~0.1-0.2 ms.
   Not checked: the Navigation window by hand in the GUI editor (built and drawn through the CLI's actions only), a
   scene on the XY plane, Render Meshes bakes beyond the code shared with `NavMeshSurface`.
+
+## NavMesh Bounds Volume: a reach set by hand that grows with the level (2026-11-29)
+
+- The ask: a level's navmesh stopped short of a gate made of renderers only (no collider, so Auto Bounds never saw
+  it), and its reach should be settable without setting the bounds again each time the level grows.
+- Why the baked area is a rectangle: Auto Bounds are one box along the surface's axes over everything the bake reads
+  (the colliders' or the renderers' footprints and the bake obstacles), widened by Padding; with Physics Colliders the
+  ground is the plane over that whole box, tiled. Whatever stands outside it, or has no collider, is out of the navmesh.
+- `NavMeshBoundsVolume` (new component, Navigation colour; Unreal's NavMesh Bounds Volume; GameObject > Navigation >
+  NavMesh Bounds Volume): a box (Center, Size; local, so it turns and scales with its object; added in the editor,
+  Reset fits it to the meshes of the object and its children). With Auto Bounds the scene's bake wraps what the scene
+  holds widened by Padding and then every enabled volume as it stands (no padding on it: the box is the reach asked
+  for); still one box over all, so everything between is baked too. Layers do not apply; with Auto Bounds off the box
+  of Center / Size alone is baked. A volume inside a prefab brings its reach wherever the prefab is placed. Only the
+  scene's bake reads it (a `NavMeshSurface` keeps its own collection), nothing at runtime. Drawn in the Scene view with
+  the navmesh (`NavMeshDebug.DrawBoundsVolumes`, green). A scene with volumes and no colliders bakes over the volumes.
+- Window > Navigation shows the area baked under the asset's path (its size and its x / z range in the surface's space).
+- Verified: a game's test (`SceneNavigationTests.AutoBoundsReachEveryBoundsVolumeAsItStands`: a rock in the middle, a
+  volume 80 away; without it the volume's middle is off the navmesh, with it the middle, its inside and the space
+  between are on it and nothing past its edge, paths of both agents reach it, scaling its object scales the box); a level
+  baked with one volume ~430 past its colliders' box: radius 3 / voxel 1 799 tiles (was 610) in 235 ms, radius 10 77
+  tiles in 26 ms; both navmeshes reach the volume's corners and stop past it. A radius-10 agent's navmesh lies 1.67 over
+  the plane (its voxel height): `SamplePosition` with a radius of 1 misses it. Not checked: the GUI editor by hand (the
+  menu item, the drawing, the panel's line), Reset's fit.

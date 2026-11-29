@@ -305,6 +305,18 @@ namespace LELEngine.Editor
 			ImGui.TextDisabled(asset.AssetPath ?? "(not saved)");
 			foreach (SceneNavMesh navMesh in asset.NavMeshes)
 			{
+				// The area baked over (the surface's space: the plane's two axes for Physics Colliders).
+				if (navMesh?.Data != null && !navMesh.Data.IsEmpty)
+				{
+					LELEngine.Mathematics.Vector3 lo = navMesh.Data.BoundsMin;
+					LELEngine.Mathematics.Vector3 hi = navMesh.Data.BoundsMax;
+					ImGui.TextDisabled($"Area {hi.X - lo.X:F0} x {hi.Z - lo.Z:F0}: x {lo.X:F0}..{hi.X:F0}, z {lo.Z:F0}..{hi.Z:F0}");
+					break;
+				}
+			}
+
+			foreach (SceneNavMesh navMesh in asset.NavMeshes)
+			{
 				if (navMesh?.Data == null)
 				{
 					continue;

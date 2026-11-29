@@ -148,7 +148,7 @@
 
 ### physics: 2D physics, navigation
 
-- `notes/physics/navigation.md`: scene navigation: agent types, bakes from 2D colliders, bake obstacles.
+- `notes/physics/navigation.md`: scene navigation: agent types, bakes from 2D colliders, bake obstacles, bounds volumes.
 - `notes/physics/navigation-areas.md`: navigation areas (names, costs), cylinder modifier volumes.
 - `notes/physics/overlap-collider.md`: `Collider2D.OverlapCollider`.
 - `notes/physics/pre-solve.md`: `Collider2D.preSolve`: a contact decided before the solver.

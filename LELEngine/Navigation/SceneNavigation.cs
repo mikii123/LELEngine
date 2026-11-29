@@ -38,10 +38,10 @@ namespace LELEngine.Navigation
 		[Tooltip("The agent types baked (ids of Project Settings > Navigation); empty: every agent type of the project.")]
 		public List<int> AgentTypes = new List<int>();
 
-		[Tooltip("Bake around what the scene holds (its geometry, colliders and bake obstacles), widened by Padding. Off: the box of Center and Size.")]
+		[Tooltip("Bake around what the scene holds (its geometry, colliders and bake obstacles), widened by Padding, and over every NavMesh Bounds Volume (GameObject > Navigation). Off: the box of Center and Size.")]
 		public bool AutoBounds = true;
 
-		[Tooltip("How far the baked area reaches past what the scene holds (world units; Auto Bounds).")]
+		[Tooltip("How far the baked area reaches past what the scene holds (world units; Auto Bounds). NavMesh Bounds Volumes count as they stand, without it.")]
 		public float Padding = 10f;
 
 		[Tooltip("Middle of the baked box (world; Physics Colliders: in the simulation plane, X and Z the plane's two axes).")]
@@ -131,7 +131,8 @@ namespace LELEngine.Navigation
 	///         an override (Not Walkable: a zone cut out, such as a landing zone agents must not wander into). Every obstacle is
 	///         widened to cover each voxel it touches, then the walkable area keeps the agent's radius off it.
 	///         <see cref="NavMeshBakeObstacle" />s are obstacles the bake alone sees, <see cref="NavMeshModifierVolume" />s
-	///         areas, in both modes.
+	///         areas, in both modes. Auto Bounds: one box over what the scene holds (the renderers' or the colliders', and the
+	///         bake obstacles), widened by Padding, and over every <see cref="NavMeshBoundsVolume" /> as it stands.
 	///     </para>
 	/// </summary>
 	public static class SceneNavigation
@@ -203,11 +204,23 @@ namespace LELEngine.Navigation
 				min = settings.Center - half;
 				max = settings.Center + half;
 			}
-			else if (min.X <= max.X)
+			else
 			{
-				Vector3 pad = new Vector3(Math.Max(0f, settings.Padding), 0f, Math.Max(0f, settings.Padding));
-				min -= pad;
-				max += pad;
+				if (min.X <= max.X)
+				{
+					Vector3 pad = new Vector3(Math.Max(0f, settings.Padding), 0f, Math.Max(0f, settings.Padding));
+					min -= pad;
+					max += pad;
+				}
+
+				// The reach asked for, as it stands (no padding).
+				foreach (NavMeshBoundsVolume volume in scene.FindObjectsOfType<NavMeshBoundsVolume>())
+				{
+					if (volume.enabled && volume.gameObject.activeInHierarchy)
+					{
+						volume.Extend(worldToSurface, ref min, ref max);
+					}
+				}
 			}
 
 			if (plane)
@@ -218,7 +231,7 @@ namespace LELEngine.Navigation
 
 			if (!(min.X < max.X && min.Z < max.Z) || (!plane && sources.Count == 0))
 			{
-				result.Problem = plane ? "no colliders or bake obstacles to bake around (set the bounds by hand: Auto Bounds off)" : "no geometry to bake";
+				result.Problem = plane ? "no colliders, bake obstacles or bounds volumes to bake around (add a NavMesh Bounds Volume, or Auto Bounds off and the box by hand)" : "no geometry to bake";
 				result.Data = new NavMeshData { Settings = build.Clone() };
 				result.Milliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 				return result;

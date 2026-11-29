@@ -20,6 +20,7 @@ namespace LELEngine.Navigation
 		public static Color4 PathColor = new Color4(1f, 0.9f, 0.2f, 1f);
 		public static Color4 ObstacleColor = new Color4(1f, 0.3f, 0.2f, 1f);
 		public static Color4 BakeObstacleColor = new Color4(1f, 0.55f, 0.1f, 0.9f);
+		public static Color4 BoundsVolumeColor = new Color4(0.35f, 0.95f, 0.75f, 0.9f);
 
 		/// <summary>The agent type whose navmeshes are drawn (-1: every agent type's; navmeshes of several agents overlap).</summary>
 		public static int AgentTypeFilter = -1;
@@ -28,13 +29,36 @@ namespace LELEngine.Navigation
 
 		#region PublicMethods
 
-		/// <summary>Everything: surfaces, agents, obstacles (the bake obstacles too).</summary>
+		/// <summary>Everything: surfaces, agents, obstacles (the bake obstacles too), bounds volumes.</summary>
 		public static void DrawAll()
 		{
 			DrawSurfaces();
 			DrawAgents();
 			DrawObstacles();
 			DrawBakeObstacles();
+			DrawBoundsVolumes();
+		}
+
+		/// <summary>The enabled bounds volumes of the loaded scenes, as their boxes stand.</summary>
+		public static void DrawBoundsVolumes()
+		{
+			foreach (NavMeshBoundsVolume volume in NavMeshBoundsVolume.All)
+			{
+				DrawBoundsVolume(volume);
+			}
+		}
+
+		public static void DrawBoundsVolume(NavMeshBoundsVolume volume)
+		{
+			if (volume == null || volume.transform == null || !volume.gameObject.activeInHierarchy)
+			{
+				return;
+			}
+
+			Transform t = volume.transform;
+			Vector3 scale = t.lossyScale;
+			Vector3 half = new Vector3(Math.Abs(volume.size.X * scale.X), Math.Abs(volume.size.Y * scale.Y), Math.Abs(volume.size.Z * scale.Z)) * 0.5f;
+			DebugDraw.WireBox(t.TransformPoint(volume.center), half, t.rotation, BoundsVolumeColor);
 		}
 
 		/// <summary>The enabled bake obstacles of the loaded scenes, as their shapes stand.</summary>
