@@ -3374,15 +3374,34 @@ namespace LELEngine.Editor
 				return;
 			}
 
-			float width = ImGui.CalcTextSize(status).X + 16;
-			ImGui.SetCursorPosX(ImGui.GetWindowWidth() - width);
-			if (projectLoad == null && Scripts.HasErrors)
+			// Loading the project and reserializing are work going on; the scripts say their own state. The icon (spinning
+			// while it works, a check in green, a cross in red) stands at the bar's right end, where it stays whatever the
+			// text's length, and the text ends before it, in the same green or red.
+			ActivityState state = projectLoad != null || reserializer?.Status != null ? ActivityState.Working : Scripts?.StatusState ?? ActivityState.None;
+			const float margin = 8f;
+			float icon = ImGui.GetTextLineHeight();
+			float gap = ImGui.GetStyle().ItemSpacing.X;
+			ImGui.SetCursorPosX(ImGui.GetWindowWidth() - margin - icon - gap - ImGui.CalcTextSize(status).X);
+			switch (state)
 			{
-				ImGui.TextColored(new System.Numerics.Vector4(1f, 0.4f, 0.35f, 1f), status);
+				case ActivityState.Succeeded:
+					ImGui.TextColored(EditorStyle.Added, status);
+					break;
+				case ActivityState.Failed:
+					ImGui.TextColored(EditorStyle.Error, status);
+					break;
+				default:
+					ImGui.TextDisabled(status);
+					break;
 			}
-			else
+
+			if (state != ActivityState.None)
 			{
-				ImGui.TextDisabled(status);
+				// Centred on the text as it was drawn (the bar puts its text below the cursor by its own offset).
+				NVector2 min = ImGui.GetItemRectMin();
+				NVector2 max = ImGui.GetItemRectMax();
+				var center = new NVector2(ImGui.GetWindowPos().X + ImGui.GetWindowWidth() - margin - icon * 0.5f, (min.Y + max.Y) * 0.5f);
+				EditorGui.ActivityIcon(ImGui.GetWindowDrawList(), center, icon * 0.42f, state);
 			}
 		}
 

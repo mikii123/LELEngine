@@ -47,6 +47,16 @@
   each time (before the forced compile: the 0.8 s case loaded the first version); 3.5 s (after the build ended): two
   builds, as it should. Hooks: `touchscript=` + `replacetext=` with no command: one script reload, one scene reload.
   Batch `-listen`: nothing in 5 s, `status` imported, the new version loaded.
+- A game build that finishes during play mode or a test run, then a test script changed (2026-11-30, found when a
+  test ran against the game's old code): the game's build records its sources at once (`RecordSources`, the record
+  describes Game.dll on disk) but its reload waits (`pendingReload`). The next build judged the game current by that
+  record alone (`IsAssemblyCurrent`), so it was tests-only, and when it too finished during play it replaced the
+  waiting reload: after play only the tests were swapped, the old game stayed loaded with new tests. Now
+  `StartBuild` does not build the tests alone while a game reload waits (`gameWaits`): the build is a whole one
+  (MSBuild finds Game.dll current and copies it), and its result loads the game and the tests after play; and a
+  tests-only result arriving while a game reload waits only gives that reload its tests (`OnBuildFinished`), never
+  replaces it. Compiled only (`dotnet build` of the editor); not run. To check: in play mode change a game script and
+  let it build, then change a test script and let it build, end play, run the tests: they see the new game code.
 - Already worked: `ProjectSettings/Project.json` (`ReloadSettingsFile`, every field), `ProjectSettings.asset`
   (`ProjectSettings.Use`), models (`ImportChangedModels`), prefabs (`PrefabCache.ReloadChanged`, instances rebuilt),
   ScriptableObjects (`ScriptableObjectAssets.ReloadChanged`), .uss / .uxml (`UIAssets.ReloadChanged`), audio clips and

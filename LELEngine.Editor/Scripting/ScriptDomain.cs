@@ -56,6 +56,9 @@ namespace LELEngine.Editor
 		/// </summary>
 		public bool WaitsForBuild => sourcesChanged && buildTask == null;
 		public string StatusText { get; private set; } = "";
+
+		/// <summary>What <see cref="StatusText" /> says, for its icon and colour: compiling, compiled, errors (None: no status yet).</summary>
+		public ActivityState StatusState { get; private set; }
 		public Assembly GameAssembly { get; private set; }
 
 		/// <summary>The editor scripts (null when the project has none or they did not load).</summary>
@@ -459,6 +462,7 @@ namespace LELEngine.Editor
 				{
 					buildOld = true;
 					StatusText = "Scripts changed while compiling: compiling again after this build";
+					StatusState = ActivityState.Working;
 				}
 				else
 				{
@@ -484,6 +488,7 @@ namespace LELEngine.Editor
 					// The scripts on disk are newer than what it compiled: the next build (at once in front) loads them.
 					sourcesChanged = true;
 					StatusText = "Scripts changed while compiling";
+					StatusState = ActivityState.Working;
 					Debug.Log("[Scripts] Scripts changed while they compiled: that build is dropped, the next one compiles every change");
 				}
 				else
@@ -660,12 +665,17 @@ namespace LELEngine.Editor
 			bool editorScripts = HasEditorScripts(project);
 			bool testScripts = HasTestScripts(project);
 			HasTests = testScripts;
-			// The game's assemblies are loaded and built from the scripts as they are: only the tests changed.
-			bool testsOnly = !fullBuildRequested && !HasErrors && assemblyBytes != null && IsAssemblyCurrent(project, editorScripts);
+			// The game's assemblies are loaded and built from the scripts as they are: only the tests changed. A game build
+			// that finished during play (or a test run) is recorded on disk but waits to load: the loaded game is older than
+			// the record, so the next build is a whole one (MSBuild finds the game current and only copies it), which loads
+			// the game with the tests after play. A tests-only build there replaced the waiting reload: the old game stayed.
+			bool gameWaits = pendingReload != null && !pendingReload.TestsOnly;
+			bool testsOnly = !fullBuildRequested && !HasErrors && assemblyBytes != null && !gameWaits && IsAssemblyCurrent(project, editorScripts);
 			bool full = fullBuildRequested;
 			fullBuildRequested = false;
 			buildRequested = false;
 			StatusText = testsOnly ? "Compiling tests..." : "Compiling scripts...";
+			StatusState = ActivityState.Working;
 			// The scripts as the build starts: an edit made while it runs is newer than what it compiles.
 			buildSources = SourceStamp(project);
 			string stamp = SourceStamp(project, true);
@@ -721,6 +731,7 @@ namespace LELEngine.Editor
 			{
 				HasErrors = true;
 				StatusText = $"Script errors: {Math.Max(1, result.ErrorCount)}";
+				StatusState = ActivityState.Failed;
 				editor.Log.Add($"[Scripts] Build failed ({Math.Max(1, result.ErrorCount)} errors); the previous scripts stay loaded. Play mode and game builds wait for a build without errors.", LogType.Error, sticky: true);
 				return;
 			}
@@ -730,6 +741,7 @@ namespace LELEngine.Editor
 				HasErrors = false;
 				RecordSources(project, buildSources, buildIncludesEditor);
 				StatusText = $"Scripts compiled ({result.Seconds:0.0} s)";
+				StatusState = ActivityState.Succeeded;
 				if (result.WovenChecks > 0)
 				{
 					Debug.Log($"[Scripts] {result.WovenChecks} null checks treat destroyed objects as null");
@@ -751,22 +763,35 @@ namespace LELEngine.Editor
 					if (result.TestsOnly)
 					{
 						StatusText = $"Tests compiled ({result.Tests.Seconds:0.0} s)";
+						StatusState = ActivityState.Succeeded;
 					}
 				}
 				else
 				{
 					StatusText = (result.TestsOnly ? "" : StatusText + ", ") + $"test errors: {Math.Max(1, result.Tests.ErrorCount)}";
+					StatusState = ActivityState.Failed;
 					editor.Log.Add($"[Tests] The tests do not compile ({Math.Max(1, result.Tests.ErrorCount)} errors); they are unloaded until they do.", LogType.Error, sticky: true);
 				}
 			}
 			else if (result.TestsOnly)
 			{
 				StatusText = "Tests removed";
+				StatusState = ActivityState.Succeeded;
 			}
 
 			if (editor.IsPlaying || editor.Tests.IsRunning)
 			{
-				pendingReload = result;
+				if (result.TestsOnly && pendingReload != null && !pendingReload.TestsOnly)
+				{
+					// A game reload waits already: it keeps waiting, with these newer tests (never the tests alone over it).
+					pendingReload.Tests = result.Tests;
+				}
+				else
+				{
+					pendingReload = result;
+				}
+
+
 				StatusText += editor.IsPlaying ? ", reload after play" : ", reload after the test run";
 				return;
 			}

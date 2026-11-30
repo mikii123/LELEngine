@@ -3,10 +3,51 @@ using NVector2 = System.Numerics.Vector2;
 
 namespace LELEngine.Editor
 {
+	/// <summary>What a status says: nothing, work going on, done well, failed (<see cref="EditorGui.ActivityIcon" />).</summary>
+	internal enum ActivityState
+	{
+		None,
+		Working,
+		Succeeded,
+		Failed
+	}
+
 	/// <summary>Small ImGui helpers, and the editor's interactive controls (EditorGui.Controls.cs).</summary>
 	internal static partial class EditorGui
 	{
 		#region PublicMethods
+
+		/// <summary>
+		///     The icon of an <see cref="ActivityState" />: an arc spinning in the accent colour while it works, a check in a green
+		///     disc when it went well, a cross in a red disc when it failed; nothing for None. The main menu bar's status and the
+		///     Test Runner's results draw it.
+		/// </summary>
+		public static void ActivityIcon(ImDrawListPtr draw, NVector2 center, float radius, ActivityState state)
+		{
+			float r = radius;
+			float stroke = System.MathF.Max(1.5f, r * 0.25f);
+			uint mark = ImGui.ColorConvertFloat4ToU32(new System.Numerics.Vector4(1f, 1f, 1f, 0.95f));
+			switch (state)
+			{
+				case ActivityState.Working:
+				{
+					float start = (float)(ImGui.GetTime() * 6.0 % (System.Math.PI * 2));
+					draw.PathArcTo(center, r * 0.85f, start, start + System.MathF.PI * 1.4f, 16);
+					draw.PathStroke(ImGui.ColorConvertFloat4ToU32(EditorStyle.Accent), ImDrawFlags.None, System.MathF.Max(1.5f, r * 0.3f));
+					break;
+				}
+				case ActivityState.Succeeded:
+					draw.AddCircleFilled(center, r, ImGui.ColorConvertFloat4ToU32(EditorStyle.Added), 16);
+					draw.AddLine(center + new NVector2(-r * 0.5f, 0f), center + new NVector2(-r * 0.12f, r * 0.4f), mark, stroke);
+					draw.AddLine(center + new NVector2(-r * 0.12f, r * 0.4f), center + new NVector2(r * 0.5f, -r * 0.4f), mark, stroke);
+					break;
+				case ActivityState.Failed:
+					draw.AddCircleFilled(center, r, ImGui.ColorConvertFloat4ToU32(EditorStyle.Error), 16);
+					draw.AddLine(center + new NVector2(-r * 0.4f, -r * 0.4f), center + new NVector2(r * 0.4f, r * 0.4f), mark, stroke);
+					draw.AddLine(center + new NVector2(-r * 0.4f, r * 0.4f), center + new NVector2(r * 0.4f, -r * 0.4f), mark, stroke);
+					break;
+			}
+		}
 
 		/// <summary>Reference to a texture for ImGui.Image (ImGui names it by its id; null: none, nothing is drawn).</summary>
 		public static unsafe ImTextureRef Texture(Graphics.GpuTexture texture)

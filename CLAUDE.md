@@ -212,6 +212,7 @@
 - `notes/editor/views-render-on-demand.md`: views render on demand: Always Refresh, `Application.RequestRepaint`.
 - `notes/editor/play-mode-keyboard.md`: in play mode the keyboard is the game's.
 - `notes/editor/progress-bar.md`: the progress bar of long tasks.
+- `notes/editor/menu-bar-status.md`: the main menu bar's status: its icon (spinning, check, cross) and colour.
 - `notes/editor/console-preferences-theme.md`: the Console and stack traces, Preferences, the theme, the hierarchy
   (selection, visibility, reordering, folding), layouts, Maximize On Play, the Scene toolbar.
 - `notes/editor/thumbnails.md`: thumbnails from `Library/ThumbnailCache`.

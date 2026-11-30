@@ -1196,14 +1196,10 @@ namespace LELEngine.Editor
 			switch (outcome)
 			{
 				case TestOutcome.Passed:
-					draw.AddCircleFilled(center, r, color, 16);
-					draw.AddLine(center + new NVector2(-r * 0.5f, 0f), center + new NVector2(-r * 0.12f, r * 0.4f), mark, Math.Max(1.5f, r * 0.25f));
-					draw.AddLine(center + new NVector2(-r * 0.12f, r * 0.4f), center + new NVector2(r * 0.5f, -r * 0.4f), mark, Math.Max(1.5f, r * 0.25f));
+					EditorGui.ActivityIcon(draw, center, r, ActivityState.Succeeded);
 					break;
 				case TestOutcome.Failed:
-					draw.AddCircleFilled(center, r, color, 16);
-					draw.AddLine(center + new NVector2(-r * 0.4f, -r * 0.4f), center + new NVector2(r * 0.4f, r * 0.4f), mark, Math.Max(1.5f, r * 0.25f));
-					draw.AddLine(center + new NVector2(-r * 0.4f, r * 0.4f), center + new NVector2(r * 0.4f, -r * 0.4f), mark, Math.Max(1.5f, r * 0.25f));
+					EditorGui.ActivityIcon(draw, center, r, ActivityState.Failed);
 					break;
 				case TestOutcome.Skipped:
 					draw.AddCircleFilled(center, r, color, 16);
@@ -1214,12 +1210,8 @@ namespace LELEngine.Editor
 					draw.AddCircleFilled(center, r * 0.25f, mark, 8);
 					break;
 				case TestOutcome.Running:
-				{
-					float start = (float)(ImGui.GetTime() * 6.0 % (Math.PI * 2));
-					draw.PathArcTo(center, r * 0.85f, start, start + MathF.PI * 1.4f, 16);
-					draw.PathStroke(color, ImDrawFlags.None, Math.Max(1.5f, r * 0.3f));
+					EditorGui.ActivityIcon(draw, center, r, ActivityState.Working);
 					break;
-				}
 				default:
 					draw.AddCircle(center, r * 0.85f, ImGui.GetColorU32(ImGuiCol.TextDisabled, queued ? 1f : 0.7f), 16, 1.2f);
 					if (queued)
