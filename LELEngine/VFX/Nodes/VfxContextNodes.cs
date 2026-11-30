@@ -137,6 +137,7 @@ namespace LELEngine.VFX
 					inputs.Add(new VfxSlotDefinition("Soft Particle Distance", VfxValueType.Float, VfxValue.FromFloat(0.5f), "Distance over which the quad fades where it meets the scene."));
 				}
 
+				AddRefractionInputs(node, inputs);
 				if (node.GetSetting("Primitive", "Quad") == "Octagon")
 				{
 					inputs.Add(new VfxSlotDefinition("Crop Factor", VfxValueType.Float, VfxValue.FromFloat(0.5f), "How much of the corners the octagon cuts off (0: a square, 1: a regular octagon)."));
@@ -171,6 +172,7 @@ namespace LELEngine.VFX
 					inputs.Add(new VfxSlotDefinition("Soft Particle Distance", VfxValueType.Float, VfxValue.FromFloat(0.5f)));
 				}
 
+				AddRefractionInputs(node, inputs);
 				return inputs;
 			}, "Opaque", "Lit", true));
 
@@ -197,6 +199,7 @@ namespace LELEngine.VFX
 					inputs.Add(new VfxSlotDefinition("Soft Particle Distance", VfxValueType.Float, VfxValue.FromFloat(0.5f)));
 				}
 
+				AddRefractionInputs(node, inputs);
 				inputs.Add(new VfxSlotDefinition("Width Over Strip", VfxValueType.Float, VfxValue.FromFloat(1f), "Multiplier of the strip width."));
 				if (node.GetSetting("UvMode", "Simple") == "Simple")
 				{
@@ -247,6 +250,15 @@ namespace LELEngine.VFX
 
 		#region PrivateMethods
 
+		/// <summary>A refracting output's normal map: the tilt that shifts the scene behind the particle.</summary>
+		private static void AddRefractionInputs(VfxNodeData node, List<VfxSlotDefinition> inputs)
+		{
+			if (node.GetBool("Refraction", false))
+			{
+				inputs.Add(new VfxSlotDefinition("Normal Map", VfxValueType.Texture2D, null, "Refraction: the tilt that shifts the scene behind the particle (a tangent-space normal map on the Main Texture's coordinates, flipbook frames too). None: the particle is a lens, a dome over its whole face."));
+			}
+		}
+
 		/// <summary>Tiling and scrolling of a Simple-UV texture (connect Time to the offset for a flowing beam).</summary>
 		private static void AddUvInputs(List<VfxSlotDefinition> inputs)
 		{
@@ -291,6 +303,9 @@ namespace LELEngine.VFX
 			{
 				definition.Settings.Add(VfxSettingDefinition.Enum("UvMode", "Simple", UvOptions).WithTooltip("Flipbook: the texture is a sheet of frames picked by texIndex; Blend interpolates between frames."));
 				definition.Settings.Add(VfxSettingDefinition.Bool("SoftParticles", false, "Fade where the particle intersects the scene (reads the depth buffer).", true));
+				definition.Settings.Add(VfxSettingDefinition.Bool("Refraction", false, "Blended outputs: the particle bends the scene behind it (distortion: heat haze, shockwaves, lenses). The scene drawn so far is copied right before the output draws (GrabPass) and looked up shifted by the Normal Map's tilt; what stands in front of the particle is never pulled into it. Not with LowResolution.", true));
+				definition.Settings.Add(VfxSettingDefinition.Float("RefractionStrength", 0.5f, "Refraction: the largest shift in world units (the same at any distance and resolution), scaled by the particle's alpha."));
+				definition.Settings.Add(VfxSettingDefinition.Float("RefractionBlend", 0.5f, "Refraction: how much alpha the particle needs before its own colour shows over the bent scene (0: wherever it has alpha, 1: refraction only, its colour never shows)."));
 			}
 
 			definition.Settings.Add(VfxSettingDefinition.Enum("Sort", "Auto", SortOptions).WithTooltip("Draw back to front (sorted on the GPU per view). Auto sorts alpha-blended outputs only."));

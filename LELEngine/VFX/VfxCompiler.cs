@@ -207,6 +207,20 @@ namespace LELEngine.VFX
 		/// </summary>
 		public bool LowResolution;
 
+		/// <summary>
+		///     Blended outputs at full resolution: the particle bends the scene behind it. The transparent pass copies the
+		///     scene drawn so far right before the output draws (<see cref="Rendering.SceneGrab" />, as for a material
+		///     with GrabPass) and the fragment looks it up shifted by its Normal Map's tilt (a dome over the particle
+		///     when it has none).
+		/// </summary>
+		public bool Refraction;
+
+		/// <summary>Refraction: the largest shift in world units (scaled by the fragment's alpha); the copy reaches as far round the output.</summary>
+		public float RefractionStrength = 0.5f;
+
+		/// <summary>Refraction: the alpha above which the particle's own colour shows over the bent scene (1: never).</summary>
+		public float RefractionBlend = 0.5f;
+
 		public bool IsTransparent => Blend != VfxBlendMode.Opaque && Blend != VfxBlendMode.AlphaClip;
 		public bool Sorted => IsTransparent && (Sort == VfxSortMode.ByDistance || (Sort == VfxSortMode.Auto && Blend != VfxBlendMode.Additive));
 
@@ -1027,6 +1041,11 @@ namespace LELEngine.VFX
 
 			// Only blended outputs can be drawn apart and laid over the scene; those writing depth cannot.
 			output.LowResolution = node.GetBool("LowResolution", false) && output.IsTransparent && !node.GetBool("ZWrite", false);
+
+			// The scene copy exists only in the transparent pass, at full resolution: blended outputs outside the layer.
+			output.Refraction = node.GetBool("Refraction", false) && output.IsTransparent && !output.LowResolution && output.Kind != VfxOutputKind.Point && output.Kind != VfxOutputKind.Line;
+			output.RefractionStrength = MathF.Max(0f, node.GetFloat("RefractionStrength", 0.5f));
+			output.RefractionBlend = Math.Clamp(node.GetFloat("RefractionBlend", 0.5f), 0f, 1f);
 			if (output.Blend == VfxBlendMode.Opaque || output.Blend == VfxBlendMode.AlphaClip)
 			{
 				output.ZWrite = true;

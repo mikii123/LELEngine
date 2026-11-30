@@ -1718,6 +1718,12 @@ namespace LELEngine.VFX
 		/// <summary>Drawn at half resolution (<see cref="VfxOutputDescription.LowResolution" />).</summary>
 		public bool LowResolution;
 
+		/// <summary>It reads the scene drawn before it (<see cref="VfxOutputDescription.Refraction" />): the transparent pass takes a copy for it.</summary>
+		public bool Refraction;
+
+		/// <summary>Refraction: the largest shift in world units (the copy reaches as far round what the output draws).</summary>
+		public float RefractionStrength;
+
 		/// <summary>The system drawn, and the length of its sort for this view (a power of two at least its alive count).</summary>
 		internal VfxSystemState State;
 

@@ -567,6 +567,8 @@ namespace LELEngine.VFX
 					entry.Queue = output.Queue;
 					entry.DistanceSquared = distance;
 					entry.LowResolution = output.LowResolution;
+					entry.Refraction = output.Refraction;
+					entry.RefractionStrength = output.RefractionStrength;
 					entry.State = state;
 					entry.SortCount = 0;
 					entries.Add(entry);
@@ -581,8 +583,12 @@ namespace LELEngine.VFX
 			Culled = !anyVisible;
 		}
 
-		/// <summary>Draws one output of one system into the bound target with the view of the context.</summary>
-		public void Draw(RenderContext renderContext, int systemIndex, int outputIndex, bool shadowPass, VfxDepthCapture depth)
+		/// <summary>
+		///     Draws one output of one system into the bound target with the view of the context. A refracting output
+		///     (<see cref="VfxOutputDescription.Refraction" />) reads <paramref name="grab" />, the scene copied before it,
+		///     inside <paramref name="readable" />; without a copy (no transparent pass around it) it is not drawn.
+		/// </summary>
+		public void Draw(RenderContext renderContext, int systemIndex, int outputIndex, bool shadowPass, VfxDepthCapture depth, Rendering.SceneGrab grab = null, Rendering.PixelRect readable = default)
 		{
 			if (disposed || systemIndex >= systems.Count)
 			{
@@ -593,12 +599,12 @@ namespace LELEngine.VFX
 			VfxOutputDescription output = state.Description.Outputs[outputIndex];
 			VfxProgramSet.OutputPrograms outputPrograms = state.Programs.Outputs[outputIndex];
 			ShaderProgram program = shadowPass ? outputPrograms.Shadow : outputPrograms.Draw;
-			if (program == null)
+			if (program == null || (output.Refraction && !shadowPass && grab == null))
 			{
 				return;
 			}
 
-			DrawOutput(renderContext, state, output, program, shadowPass, renderContext.View, renderContext.Projection, depth);
+			DrawOutput(renderContext, state, output, program, shadowPass, renderContext.View, renderContext.Projection, depth, grab, readable);
 		}
 
 		/// <summary>Draws the shadow-casting outputs into the bound shadow map (the light's view, culled by its frustum).</summary>
@@ -1257,7 +1263,7 @@ namespace LELEngine.VFX
 					}
 					else
 					{
-						texture = slot.StripeDefault ? VfxDefaults.SoftStripe : slot.SoftDefault ? VfxDefaults.SoftDisc : Texture2D.whiteTexture;
+						texture = slot.NormalDefault ? Texture2D.normalTexture : slot.StripeDefault ? VfxDefaults.SoftStripe : slot.SoftDefault ? VfxDefaults.SoftDisc : Texture2D.whiteTexture;
 					}
 
 					gpu = texture.Gpu;
@@ -1522,7 +1528,7 @@ namespace LELEngine.VFX
 
 		// ---------------------------------------------------------------- draw
 
-		private void DrawOutput(RenderContext renderContext, VfxSystemState state, VfxOutputDescription output, ShaderProgram program, bool shadowPass, Matrix4 view, Matrix4 projection, VfxDepthCapture depth)
+		private void DrawOutput(RenderContext renderContext, VfxSystemState state, VfxOutputDescription output, ShaderProgram program, bool shadowPass, Matrix4 view, Matrix4 projection, VfxDepthCapture depth, Rendering.SceneGrab grab = null, Rendering.PixelRect readable = default)
 		{
 			VfxRuntime.BindParameters(state);
 			VfxRuntime.BindStorage(0, state.Attributes);
@@ -1552,7 +1558,7 @@ namespace LELEngine.VFX
 				program.SetMatrix4("projectionMatrix", projection);
 				program.SetMatrix4("viewMatrix", view);
 				program.SetFloat("vfxViewportHeight", output.LowResolution ? (renderContext.Height + 1) / 2 : renderContext.Height);
-				program.SetVector4("vfxFragmentParams", new Vector4(output.AlphaThreshold, output.Roughness, 0f, 0f));
+				program.SetVector4("vfxFragmentParams", new Vector4(output.AlphaThreshold, output.Roughness, output.RefractionStrength, output.RefractionBlend));
 				programState.DepthSet = false;
 				if (output.Lighting != VfxLightingMode.Unlit && !shadowPass)
 				{
@@ -1568,6 +1574,12 @@ namespace LELEngine.VFX
 			}
 
 			BindResources(program, state);
+			if (output.Refraction && !shadowPass && grab != null)
+			{
+				// The scene behind it: the copy taken before this draw (or an earlier one nothing has drawn over since).
+				grab.SetUniforms(program, renderContext, readable);
+			}
+
 			if (output.SoftParticles)
 			{
 				if (!programState.DepthSet || programState.Depth != depth)

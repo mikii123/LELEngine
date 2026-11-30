@@ -84,3 +84,7 @@
 - A texture whose shape lives in alpha or packed channels with black RGB draws nothing through an additive output
   (`FragColor = rgb * a`); such textures come from shaders that compute the colour from the channels (KriptoFX's
   `Tint * G + Core * R`): bake that into the texture before using it in a graph.
+- Outputs can refract (2026-11-30): settings `Refraction`, `RefractionStrength`, `RefractionBlend` and the input
+  `Normal Map` on quad, mesh and strip outputs bend the scene behind the particles through the transparent pass's
+  scene copy, as a material with GrabPass. How it works, the bounds a refracting system needs and what was
+  verified: "VFX graph outputs refract" in `notes/rendering/refraction.md`.

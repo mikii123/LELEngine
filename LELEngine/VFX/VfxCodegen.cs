@@ -178,6 +178,11 @@ namespace LELEngine.VFX
 			}
 
 			code.Append("vec3 vfxBoundsPosition = vec3(0.0);\n");
+			bool boundsWithSize = BoundsIncludeSize(system);
+			if (boundsWithSize)
+			{
+				code.Append("float vfxBoundsReach = 0.0;\n");
+			}
 
 			// The particle's frame: in a function so the block code runs apart from the group bookkeeping.
 			code.Append("\n// Updates the particle; false when it died this frame.\nbool VfxUpdateParticle(uint particleIndex)\n{\n");
@@ -206,6 +211,12 @@ namespace LELEngine.VFX
 			}
 
 			code.Append("\t\tvfxBoundsPosition = attr_position;\n");
+			if (boundsWithSize)
+			{
+				// As far as a quad of this size reaches from its middle, however it is turned (half its diagonal).
+				code.Append("\t\tvfxBoundsReach = 0.7072 * abs(attr_size) * max(abs(attr_scale.x), max(abs(attr_scale.y), abs(attr_scale.z)));\n");
+			}
+
 			code.Append("\t\treturn true;\n\t}\n\n");
 			code.Append(writer.DeathBody);
 			code.Append("\treturn false;\n}\n");
@@ -243,9 +254,20 @@ namespace LELEngine.VFX
 			if (bounds)
 			{
 				code.Append("\t\tif (survived)\n\t\t{\n");
-				code.Append("\t\t\tuvec3 ordered = uvec3(VfxOrderedUint(vfxBoundsPosition.x), VfxOrderedUint(vfxBoundsPosition.y), VfxOrderedUint(vfxBoundsPosition.z));\n");
+				if (boundsWithSize)
+				{
+					code.Append("\t\t\tvec3 boundsLow = vfxBoundsPosition - vec3(vfxBoundsReach);\n\t\t\tvec3 boundsHigh = vfxBoundsPosition + vec3(vfxBoundsReach);\n");
+					code.Append("\t\t\tuvec3 ordered = uvec3(VfxOrderedUint(boundsLow.x), VfxOrderedUint(boundsLow.y), VfxOrderedUint(boundsLow.z));\n");
+					code.Append("\t\t\tuvec3 orderedHigh = uvec3(VfxOrderedUint(boundsHigh.x), VfxOrderedUint(boundsHigh.y), VfxOrderedUint(boundsHigh.z));\n");
+				}
+				else
+				{
+					code.Append("\t\t\tuvec3 ordered = uvec3(VfxOrderedUint(vfxBoundsPosition.x), VfxOrderedUint(vfxBoundsPosition.y), VfxOrderedUint(vfxBoundsPosition.z));\n");
+					code.Append("\t\t\tuvec3 orderedHigh = ordered;\n");
+				}
+
 				code.Append("\t\t\tatomicMin(vfxGroupBounds[0], ordered.x); atomicMin(vfxGroupBounds[1], ordered.y); atomicMin(vfxGroupBounds[2], ordered.z);\n");
-				code.Append("\t\t\tatomicMax(vfxGroupBounds[3], ordered.x); atomicMax(vfxGroupBounds[4], ordered.y); atomicMax(vfxGroupBounds[5], ordered.z);\n");
+				code.Append("\t\t\tatomicMax(vfxGroupBounds[3], orderedHigh.x); atomicMax(vfxGroupBounds[4], orderedHigh.y); atomicMax(vfxGroupBounds[5], orderedHigh.z);\n");
 				code.Append("\t\t}\n");
 			}
 
@@ -324,6 +346,20 @@ namespace LELEngine.VFX
 				{
 					case VfxValueType.Texture2D:
 					{
+						if (slot.Name == "Normal Map")
+						{
+							// No map at all: the fragment bends the scene as a lens instead (a dome over the particle).
+							if (!output.Refraction || (expression.Kind == VfxExprKind.Constant && expression.Constant?.Texture == null))
+							{
+								break;
+							}
+
+							VfxResourceTable.TextureSlot normalSlot = writer.Resources.Texture(expression, false);
+							normalSlot.NormalDefault = true;
+							output.Textures[slot.Name] = normalSlot.Uniform;
+							break;
+						}
+
 						VfxResourceTable.TextureSlot textureSlot = writer.Resources.Texture(expression, false);
 						// Quads and strips without a texture draw a soft disc instead of a hard square.
 						textureSlot.SoftDefault |= slot.Name == "Main Texture" && (output.Kind == VfxOutputKind.Quad || output.Kind == VfxOutputKind.Point);
@@ -579,6 +615,30 @@ namespace LELEngine.VFX
 			}
 		}
 
+		/// <summary>
+		///     The automatic bounds of the system hold its particles' sizes too, not only their positions: when one of its
+		///     outputs refracts. The transparent pass copies the scene inside the output's bounds on the screen for it, and
+		///     a large quad at one point (a shockwave) would get a copy the size of that point. For the other systems the
+		///     positions with the CPU's margin do, as before (no size read in their update).
+		/// </summary>
+		private static bool BoundsIncludeSize(VfxSystemDescription system)
+		{
+			if (system.BoundsMode != VfxBoundsMode.Automatic)
+			{
+				return false;
+			}
+
+			foreach (VfxOutputDescription output in system.Outputs)
+			{
+				if (output.Refraction)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		/// <summary>Attributes a kernel declares: those it reads or writes, plus the ones the system handles itself.</summary>
 		private static List<string> UsedAttributes(VfxSystemDescription system, VfxGlslWriter writer, bool initialize)
 		{
@@ -601,6 +661,11 @@ namespace LELEngine.VFX
 			{
 				names.Add(VfxAttributes.Alive.Name);
 				names.Add(VfxAttributes.Position.Name);
+				if (BoundsIncludeSize(system))
+				{
+					names.Add(VfxAttributes.Size.Name);
+					names.Add(VfxAttributes.Scale.Name);
+				}
 				if (system.UsesStrip)
 				{
 					names.Add(VfxAttributes.StripHead.Name);
@@ -850,6 +915,11 @@ namespace LELEngine.VFX
 			}
 
 			code.Append("#include \"Engine/VFX/VfxCommon.glsl\"\n");
+			if (output.Refraction)
+			{
+				code.Append("#include \"Engine/GrabPass.glsl\"\n");
+			}
+
 			bool lit = output.Lighting == VfxLightingMode.Lit;
 			if (lit)
 			{
@@ -864,7 +934,7 @@ namespace LELEngine.VFX
 				}
 			}
 
-			code.Append("uniform vec4 vfxFragmentParams; // alpha threshold, roughness, 0, 0\n");
+			code.Append("uniform vec4 vfxFragmentParams; // alpha threshold, roughness, refraction strength, refraction blend\n");
 			code.Append("in VfxVaryings\n{\n\tvec3 worldPos;\n\tvec3 normal;\n\tvec2 uv;\n\tvec4 color;\n\tvec3 lighting;\n\tflat float texIndex;\n\tflat vec2 flipbook;\n\tflat float softDistance;\n\tvec4 clip;\n} v;\n");
 			code.Append("out vec4 FragColor;\n");
 			code.Append("\nvoid main()\n{\n");
@@ -938,6 +1008,11 @@ namespace LELEngine.VFX
 				code.Append("\tcolor.rgb *= v.lighting;\n");
 			}
 
+			if (output.Refraction)
+			{
+				EmitRefraction(code, output);
+			}
+
 			switch (output.Blend)
 			{
 				case VfxBlendMode.Additive:
@@ -957,6 +1032,51 @@ namespace LELEngine.VFX
 
 			code.Append("}\n");
 			return code.ToString();
+		}
+
+		/// <summary>
+		///     A refracting output's fragment: the scene behind the particle (the transparent pass's copy, Engine/GrabPass.glsl)
+		///     looked up shifted by the Normal Map's tilt, as far as Refraction Strength x the fragment's alpha (world units),
+		///     in place of the scene here, with the particle's own colour over it where its alpha passes Refraction Blend.
+		///     The tilt's two axes in the world come from the screen derivatives of the position and the texture
+		///     coordinate, so every textured output has them (quads however they are oriented and turned, meshes, strips).
+		///     Without a map the particle is a lens: a dome over its face, flat in the middle and at the rim.
+		/// </summary>
+		private static void EmitRefraction(StringBuilder code, VfxOutputDescription output)
+		{
+			string normalMap = output.Textures.ContainsKey("Normal Map") ? output.Textures["Normal Map"] : null;
+			if (normalMap == null)
+			{
+				code.Append("\tvec2 vfxFromMiddle = (uv - 0.5) * 2.0;\n");
+				code.Append("\tfloat vfxRim = length(vfxFromMiddle);\n");
+				code.Append("\tvec2 vfxTilt = vfxRim < 1.0 ? vfxFromMiddle / max(vfxRim, 1e-4) * sin(3.14159265 * vfxRim) : vec2(0.0);\n");
+			}
+			else if (output.Uv == VfxUvMode.Simple)
+			{
+				code.Append("\tvec2 vfxTilt = texture(").Append(normalMap).Append(", uv).xy * 2.0 - 1.0;\n");
+			}
+			else
+			{
+				code.Append("\tvec2 vfxTilt = texture(").Append(normalMap).Append(", VfxFlipbookUv(uv, v.flipbook, floor(v.texIndex))).xy * 2.0 - 1.0;\n");
+			}
+
+			// The world directions the texture's u and v grow in, as they lie on the screen.
+			code.Append("\tvec3 vfxDpx = dFdx(v.worldPos);\n\tvec3 vfxDpy = dFdy(v.worldPos);\n");
+			code.Append("\tvec2 vfxDux = dFdx(uv);\n\tvec2 vfxDuy = dFdy(uv);\n");
+			code.Append("\tfloat vfxFacing = vfxDux.x * vfxDuy.y - vfxDux.y * vfxDuy.x < 0.0 ? -1.0 : 1.0;\n");
+			code.Append("\tvec3 vfxAlongU = VfxSafeNormalize((vfxDpx * vfxDuy.y - vfxDpy * vfxDux.y) * vfxFacing);\n");
+			code.Append("\tvec3 vfxAlongV = VfxSafeNormalize((vfxDpy * vfxDux.x - vfxDpx * vfxDuy.x) * vfxFacing);\n");
+			code.Append("\tvec3 vfxBehind = LelSceneRefraction(vfxAlongU * vfxTilt.x + vfxAlongV * vfxTilt.y, vfxFragmentParams.z * color.a);\n");
+			code.Append("\tfloat vfxOwn = clamp(color.a - vfxFragmentParams.w, 0.0, 1.0);\n");
+			if (output.Blend == VfxBlendMode.Additive)
+			{
+				// Added to the scene as it is here: the bent scene comes in as its difference from that.
+				code.Append("\tcolor.rgb = color.rgb * vfxOwn + (vfxBehind - LelSampleGrab(LelGrabUV()).rgb) * (1.0 - vfxOwn);\n");
+			}
+			else
+			{
+				code.Append("\tcolor.rgb = mix(vfxBehind, color.rgb, vfxOwn);\n");
+			}
 		}
 
 		#endregion

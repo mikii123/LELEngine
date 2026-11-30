@@ -118,7 +118,7 @@
 - `notes/rendering/detail-maps-lod.md`: detail maps, LOD groups.
 - `notes/rendering/uv2-textures-srgb.md`: sRGB output, the second UV set, textures past 8, lelTime, FBX pivots and
   tangents.
-- `notes/rendering/refraction.md`: GrabPass, REFRACTION of LitTransparent / ParticlesUnlit.
+- `notes/rendering/refraction.md`: GrabPass, REFRACTION of LitTransparent / ParticlesUnlit, refracting VFX outputs.
 - `notes/rendering/trails-gradients-soft-particles.md`: TrailRenderer, Gradient, ParticlesUnlit tiling, soft particles.
 - `notes/rendering/skybox.md`: the skybox's tilt and rotation, the GI's sky lookup.
 - `notes/rendering/impostors.md`: impostor bakes, a material shader's own passes.

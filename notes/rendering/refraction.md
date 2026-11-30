@@ -43,10 +43,52 @@
   material's value. The material inspector shows those effective values.
 - Limitations: transparent objects in front that sort before the grab object are in the copy without depth (they can
   be refracted); triangles of one draw read the same copy; screen space: what is off screen or hidden is not there (the
-  shift falls back to the unshifted pixel, a thin seam beside foreground objects). VFX graph outputs have no refraction.
+  shift falls back to the unshifted pixel, a thin seam beside foreground objects). VFX graph outputs refract since
+  2026-11-30 (below).
 - Verified: TestGame `refraction=1` (`BuildRefraction`: bumpy pane with a red post in front, bumpy sphere, haze and
   additive particle quads; procedural normal maps): with the mask the post stays sharp, without it (keep = 1) it smears
   into the glass as in Unity; 3 copies for 4 grab objects. Probe project (scratchpad `RefractionProbe`, editor script
   calling `ShaderValidator` through reflection): all 74 variants pass glslang and link on GL, render states per variant
   as above; a batch build lists exactly the used variants in ShaderVariants.txt; an old LitTransparent material shows
   Refraction Strength 0.1 in the inspector. Default room vs. HEAD build (animate=0): differences below run-to-run noise.
+
+## VFX graph outputs refract (2026-11-30)
+
+- The user's ask: an effect's blast wave should bend the scene from its graph, as a material with GrabPass does, not
+  from a mesh and a shader beside it. Textured outputs (quad, mesh, strip) got the settings `Refraction`,
+  `RefractionStrength` (world units, the largest shift, 0.5) and `RefractionBlend` (0.5), and with Refraction on the
+  input `Normal Map`: the same meaning as Engine/ParticlesUnlit's (the strength is scaled by the fragment's alpha;
+  the particle's own colour shows over the bent scene where its alpha passes the blend, 1: never).
+  `VfxOutputDescription.Refraction` is on only for blended outputs outside the half-resolution layer (the copy exists
+  only in the transparent pass, at full resolution): Opaque / AlphaClip, LowResolution, point and line outputs
+  ignore the setting.
+- The fragment (`VfxCodegen.EmitRefraction`, `#include "Engine/GrabPass.glsl"`): the map's tilt (sampled on the
+  Main Texture's coordinates, the flipbook frame too) along the world directions the texture's u and v grow in,
+  taken from the screen derivatives of `v.worldPos` and the uv (no new varyings: any orientation, angle, UV
+  rotation, mesh or strip has them), into `LelSceneRefraction(bend, strength x alpha)`; then `mix(behind, colour,
+  own)` for Alpha and Premultiplied, and for Additive `colour x own + (behind - scene here) x (1 - own)` (added to
+  the scene as it is: the bent scene comes in as the difference). Strength and blend ride in `vfxFragmentParams` z
+  and w. No map connected (a constant without a texture): the particle is a lens, a dome over its face
+  (`sin(pi r)` from the middle: flat there and at the rim); a property without a texture binds
+  `Texture2D.normalTexture` (`TextureSlot.NormalDefault`): no shift.
+- The pass: `VfxDrawEntry.Refraction` / `RefractionStrength`; `TransparentPass` makes such an entry a grab entry
+  (`PlanGrabs`: its drawn rectangle from the system's bounds, read widened by the strength), takes the copy before it
+  when it starts one (then `VfxRuntime.InvalidateDrawState`: the copy leaves its own program and state) and hands the
+  grab to `VfxInstance.Draw(..., grab, readable)`, which sets the grab uniforms on the output's program. Drawn with
+  no grab (outside a transparent pass) a refracting output draws nothing.
+- Bounds (found on the first run: vertical streaks under a large quad, its lookups clamped to a copy a few pixels
+  wide). A system's automatic bounds were its particles' positions with a margin of a tenth of their span plus 0.5:
+  one shockwave quad 100 units wide at one point had a box of a unit, and the copy is taken inside the bounds. The
+  update kernel of a system with a refracting output now widens the bounds by each particle's reach
+  (`VfxCodegen.BoundsIncludeSize`: 0.7072 x size x the largest scale, half a quad's diagonal; size and scale are
+  loaded in that kernel then). Only those systems: the others' update reads nothing more. Sizes changed in the
+  output context (Size Over Life there, velocity stretch) are not in the bounds: growth there has to stay within
+  the stored size, or the system needs Manual bounds. The limitation that remains for every system: the drawn
+  rectangle of a non-refracting output with large particles is still its positions' box, so a later grab can join a
+  copy taken before such an output drew.
+- Verified in a batch editor on a project's effect graph (one growing quad flat on a plane with a ripple map, 45
+  patches a second with a noise map, both Additive with blend 1, in a queue before the effect's other outputs):
+  the scene's rocks and hulls bend with the wave and the patches, the effect's own later outputs stay crisp, no
+  streaks once the bounds held the size; the graph compiles without messages. Not checked: mesh and strip outputs
+  with refraction, a refracting output with soft particles or lighting, Vulkan, the cost (a copy of the bounds'
+  rectangle per refracting output a frame, shared while nothing draws over it in between).

@@ -176,10 +176,12 @@ namespace LELEngine.Rendering.Passes
 				readsDepth |= entry.Material.RenderState.SceneDepth;
 			}
 
-			// Particle outputs sort among the meshes by queue and distance (their bounds centre).
+			// Particle outputs sort among the meshes by queue and distance (their bounds centre); a refracting one reads
+			// the scene drawn before it, as a material with GrabPass does.
 			foreach (VFX.VfxDrawEntry vfx in vfxEntries)
 			{
-				entries.Add(new Entry { Vfx = vfx, Queue = vfx.Queue, DistanceSquared = vfx.DistanceSquared, Order = (ulong)(vfx.System * 64 + vfx.Output), GrabCopy = -1 });
+				entries.Add(new Entry { Vfx = vfx, Queue = vfx.Queue, DistanceSquared = vfx.DistanceSquared, Order = (ulong)(vfx.System * 64 + vfx.Output), Grab = vfx.Refraction, GrabCopy = -1 });
+				grabs |= vfx.Refraction;
 			}
 
 			// Volumetric objects too, at the centre of their shape (they end at the opaque scene's depth themselves).
@@ -271,6 +273,15 @@ namespace LELEngine.Rendering.Passes
 
 				if (entry.Vfx != null)
 				{
+					if (entry.GrabCopy >= 0)
+					{
+						// The scene as drawn so far, for this refracting output and the later entries that share the copy
+						// (it leaves its own program and state behind, as a mesh's draw does).
+						GrabCopy copy = grabCopies[entry.GrabCopy];
+						Grab.Copy(context, copyRects, copy.Start, copy.Count);
+						afterMesh = true;
+					}
+
 					// Consecutive particle draws skip the state they share; a mesh drawn in between resets that.
 					if (afterMesh)
 					{
@@ -278,7 +289,7 @@ namespace LELEngine.Rendering.Passes
 						afterMesh = false;
 					}
 
-					entry.Vfx.Instance.Draw(context, entry.Vfx.System, entry.Vfx.Output, false, depth);
+					entry.Vfx.Instance.Draw(context, entry.Vfx.System, entry.Vfx.Output, false, depth, entry.Grab ? Grab : null, entry.Readable);
 					afterParticles = true;
 					activeProgram = null;
 					resend = true;
@@ -917,6 +928,12 @@ namespace LELEngine.Rendering.Passes
 			if (drawn.IsEmpty)
 			{
 				return drawn;
+			}
+
+			if (entry.Vfx != null)
+			{
+				// A refracting particle output: its Refraction Strength is the largest shift.
+				return SceneGrab.Widen(drawn, entry.Vfx.RefractionStrength, nearestW, context.Projection, screen);
 			}
 
 			Material material = entry.Material;

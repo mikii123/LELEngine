@@ -127,6 +127,9 @@ namespace LELEngine.VFX
 
 			/// <summary>Unset: a stripe fading across u (strip outputs).</summary>
 			public bool StripeDefault;
+
+			/// <summary>Unset: a flat normal map (a refracting output's Normal Map from a property without a texture: no shift).</summary>
+			public bool NormalDefault;
 			public string Uniform => (Volume ? "vfxTex3D" : "vfxTex") + Index.ToString(CultureInfo.InvariantCulture);
 		}
 
