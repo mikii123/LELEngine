@@ -150,7 +150,8 @@
 
 ### effects
 
-- `notes/effects/vfx-particles.md`: GPU particles: the VFX graph, compiler, runtime, editor.
+- `notes/effects/vfx-particles.md`: GPU particles: the VFX graph, compiler, runtime, editor; stopped effects
+  (`isFinished`, a stop cancelling a pending play).
 - `notes/effects/volumetrics.md`: volumetric objects (clouds, fog, storms), made clouds kept.
 - `notes/effects/volumetrics-lights.md`: volumes lit by more lights, volumes' light into the GI.
 - `notes/effects/camera-shake.md`: `CameraShake`, profiles, sources.

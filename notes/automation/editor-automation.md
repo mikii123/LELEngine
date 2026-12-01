@@ -43,6 +43,11 @@
   `MainWindow`, ticks it at 60 Hz without UI frames, waits for `IsBusy` (scripts, assets, settings, window restore,
   scene loads) to settle. UI elements and keys need the GUI editor (clear error in batch); screenshots and element
   lists work in batch through layout captures.
+  Nothing renders between captures, so in batch play mode VFX graphs do not simulate (their simulation is the
+  render's first pass): no particles spawn, age or are read back (`aliveParticleCount` 0, `isFinished` stuck where a
+  capture's frames left it, Simulate When Visible graphs frozen). A capture's `--frames N` renders N times within one
+  editor frame (no game step between). Checks of particles over time run on a built player (`exec=` hook, `hidden=1`,
+  frame dumps; 2026-12-01).
 - Screenshots are exclusive (only the asked window, nothing over it). `WindowCapture.Capture`: FrameCapture when the
   window is on screen at the asked size (re-renders its own draw lists from the last frame: the window, its child
   windows, popups / menus / tooltips opened from it, the dock host's tab bar clipped to it); else LayoutCapture (a fresh

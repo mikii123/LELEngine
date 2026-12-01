@@ -31,6 +31,18 @@
   this machine; for scene-view screenshots back the file up, delete it for the run, and copy it back afterwards.
 - `uint` uniforms must be set with `ShaderProgram.SetUint`: `SetInt` on a uint uniform is a GL error, the value
   stays 0, and an indirect dispatch sized from it hangs the GPU for seconds per frame.
+- Stopped effects (2026-12-01, for pooled objects that let their particles live out their lives before they are put
+  away): `VisualEffect.isFinished` (`VfxInstance.Finished`) is true when nothing is left to show: no spawner runs or is
+  about to start (a play not simulated yet counts) and every system's `AliveUpperBound` is 0 (the last readback's count
+  plus everything spawned since), so it turns true a few frames after the last particle died, never before;
+  `aliveParticleCount` alone reads 0 in the frames before the first readback, with particles already alive. True while
+  disabled or without a graphics context; false while frozen off screen (Simulate When Visible: the particles do not
+  age), so a caller waiting on it needs its own way out (`Instance.Frozen`, a time limit). And `Stop()` now cancels a
+  play still pending: `Play()` raises OnPlay at once and again at the next simulation (for graphs not built yet), so an
+  effect played and stopped before its next simulation (a pooled object spawned and put away in one frame) had its
+  spawners started after the stop and went on spawning. Particles that live as long as their effect (lifetime 1e9)
+  do not end with a stop: the graph ends them itself (a custom code block on an exposed property setting
+  `attr_alive = false`). Not covered by the engine's own tests; used and run (graphs built on Vulkan) by a game's.
 - Added 2026-11-06 (ports of Shuriken effects need them): builtin `previousLocalToWorld` (`Operator.PreviousLocalToWorld`;
   uniform matrix slot 2 `vfxPreviousLocalToWorld`, `VfxEvalContext.PreviousLocalToWorld` = the transform of the last
   simulated frame, the current one on the first) and `Block.SpreadAlongPath` (Initialize: this frame's spawns spread

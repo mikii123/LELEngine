@@ -72,6 +72,14 @@ namespace LELEngine.VFX
 
 		public bool isPlaying => instance != null && instance.Playing;
 
+		/// <summary>
+		///     Nothing left to show: no spawner runs and no particle can still be alive (exact, unlike
+		///     <see cref="aliveParticleCount" />: it turns true a few frames after the last particle died, never before). A
+		///     stopped effect is finished once its particles have lived out their lives; a disabled one is. One frozen off
+		///     screen (Simulate When Visible) keeps its particles and is not.
+		/// </summary>
+		public bool isFinished => instance == null || instance.Finished;
+
 		/// <summary>Seconds the effect has been playing.</summary>
 		public float time => instance?.Time ?? 0f;
 

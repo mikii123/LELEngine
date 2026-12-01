@@ -380,7 +380,50 @@ namespace LELEngine.VFX
 		public void Stop()
 		{
 			Playing = false;
+			// A play not simulated yet would start the spawners at the next frame, after the stop: an effect played and
+			// stopped in one frame (a pooled projectile spawned and ended at once) went on spawning.
+			pendingPlay = false;
 			SendEvent(VfxCompiler.OnStopEvent);
+		}
+
+		/// <summary>
+		///     Nothing left to show: no spawner runs or is about to start, and no system can still have a particle alive
+		///     (the last readback's count plus everything spawned since: true a few frames after the last particle died,
+		///     never before). True while disabled. Frozen off screen (<see cref="VfxCullingMode.SimulateWhenVisible" />)
+		///     the particles do not age, so it stays false.
+		/// </summary>
+		public bool Finished
+		{
+			get
+			{
+				if (disposed || !enabled)
+				{
+					return true;
+				}
+
+				if (pendingPlay)
+				{
+					return false;
+				}
+
+				foreach (VfxSystemState state in systems)
+				{
+					if (state.AliveUpperBound > 0)
+					{
+						return false;
+					}
+
+					foreach (VfxSpawnerState spawner in state.Spawners)
+					{
+						if (spawner.Playing)
+						{
+							return false;
+						}
+					}
+				}
+
+				return true;
+			}
 		}
 
 		/// <summary>Kills every particle, restarts the clock and plays again when it was playing.</summary>
