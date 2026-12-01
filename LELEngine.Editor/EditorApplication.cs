@@ -397,6 +397,10 @@ namespace LELEngine.Editor
 			Extensions = new EditorExtensions(this);
 			Tests = new EditorTests(this);
 			Log = ConsoleLog.Install();
+			// The shader import's errors are sticky errors of the Console (those its project's preimport found before the
+			// Console existed too), until their shaders import clean.
+			ShaderImport.ErrorsChanged += ShowShaderImportErrors;
+			ShowShaderImportErrors();
 			Sessions = new PlaySessionRecorder(this);
 			// The audio device opens on its own thread; the project's audio project and banks follow when it opens.
 			LELEngine.Audio.AudioSystem.Initialize(new LELEngine.Audio.AudioSettings());
@@ -1144,6 +1148,13 @@ namespace LELEngine.Editor
 		private IEnumerator<string> OpenProjectSteps(ProjectInfo project)
 		{
 			Project = project;
+			// The project's shader binaries: its Library's (ShaderImport compiles them as the assets import), before anything
+			// of the project builds a program. Batch editors keep none.
+			if (HasUI)
+			{
+				ShaderImport.UseProjectCache(project);
+			}
+
 			// Its recorded play sessions: the old ones go, the ones an editor never ended are marked (a worker thread).
 			Sessions.ProjectOpened(project);
 			// The user's own settings of the project (windows.json, not in the project): Edit > Reload Scripts On Play, the
@@ -3607,6 +3618,30 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>
+		///     The Console's sticky shader errors follow the shader import's (<see cref="ShaderImport.Errors" />): those gone
+		///     go, the new ones are added (and written to the log once).
+		/// </summary>
+		private void ShowShaderImportErrors()
+		{
+			if (Log == null)
+			{
+				return;
+			}
+
+			List<ShaderImport.Error> current = ShaderImport.Errors();
+			var keys = new HashSet<string>(current.Select(error => error.Text + "\n" + error.File), StringComparer.Ordinal);
+			Log.RemoveSticky(ShaderImport.ConsoleOwner, entry => !keys.Contains(entry.Text + "\n" + entry.File));
+			var shown = new HashSet<string>(Log.StickyOf(ShaderImport.ConsoleOwner).Select(entry => entry.Text + "\n" + entry.File), StringComparer.Ordinal);
+			foreach (ShaderImport.Error error in current)
+			{
+				if (shown.Add(error.Text + "\n" + error.File))
+				{
+					Log.Add(error.Text, LogType.Error, error.File, error.Line, true, ShaderImport.ConsoleOwner);
+				}
+			}
+		}
+
+		/// <summary>
 		///     The assets' full import (<see cref="AssetPreimport" />) of those of <paramref name="assetPaths" /> (null: every
 		///     asset of the project) whose caches are missing or outdated (<paramref name="force" />: all of them). Batch
 		///     editors (no UI: tests, the automation, builds) import only models: a build bakes what it ships, and a fresh
@@ -3614,7 +3649,8 @@ namespace LELEngine.Editor
 		/// </summary>
 		private AssetPreimport CreatePreimport(IEnumerable<string> assetPaths, bool force, bool verifyMaterials)
 		{
-			return new AssetPreimport(HasUI ? textureBakes : null, HasUI ? distanceFields : null, assetPaths, force, verifyMaterials);
+			return new AssetPreimport(HasUI ? textureBakes : null, HasUI ? distanceFields : null, assetPaths, force, verifyMaterials,
+				HasUI && ShaderImport.Enabled ? new ShaderImport(Project, assetPaths, force) : null);
 		}
 
 		/// <summary>

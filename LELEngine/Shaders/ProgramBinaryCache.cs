@@ -15,8 +15,8 @@ namespace LELEngine.Shaders
 	///     variant and GPU feature has its own), in a folder per driver (vendor, renderer, version); a binary the driver
 	///     refuses (an update the name does not show) is compiled again and replaced. Files unused for
 	///     <see cref="UnusedDays" /> days and the folders of all but the last few drivers are deleted when the cache starts.
-	///     Off until <see cref="Folder" /> is set (the player sets it; <see cref="ShaderProgram" /> uses it for programs
-	///     loaded from files and built from sources).
+	///     Off until <see cref="Folder" /> is set (the player sets it, the editor to the open project's Library;
+	///     <see cref="ShaderProgram" /> uses it for programs loaded from files and built from sources).
 	/// </summary>
 	public static class ProgramBinaryCache
 	{
@@ -25,8 +25,64 @@ namespace LELEngine.Shaders
 		/// <summary>Days a binary stays without being loaded.</summary>
 		public const int UnusedDays = 60;
 
-		/// <summary>The cache's root folder (null: no cache). Set before the first program is built.</summary>
-		public static string Folder { get; set; }
+		/// <summary>
+		///     The cache's root folder (null: no cache). Set before the first program is built; set to another folder later
+		///     (the editor opening a project: its binaries are the project's Library's) the cache starts over there with the
+		///     next program. Main thread, while no program builds.
+		/// </summary>
+		public static string Folder
+		{
+			get => folder;
+			set
+			{
+				lock (startLock)
+				{
+					if (string.Equals(folder, value, StringComparison.OrdinalIgnoreCase))
+					{
+						return;
+					}
+
+					folder = value;
+					started = false;
+					DriverFolder = null;
+				}
+			}
+		}
+
+		/// <summary>
+		///     The root of the device's own caches, which keep what the driver made of programs rather than the programs
+		///     (Vulkan's pipeline cache), in a folder per driver like the binaries; null: the binaries' folder. The editor
+		///     keeps them per machine and the binaries per project: they depend on no project, and the device reads them once,
+		///     with its first pipeline.
+		/// </summary>
+		public static string DeviceCacheFolder { get; set; }
+
+		/// <summary>The current driver's folder of the device's caches (<see cref="DeviceCacheFolder" />); null: none.</summary>
+		public static string DeviceDriverFolder
+		{
+			get
+			{
+				if (DeviceCacheFolder == null)
+				{
+					return Enabled ? DriverFolder : null;
+				}
+
+				try
+				{
+					DeviceCapabilities capabilities = GraphicsDevice.Current.Capabilities;
+					string driverFolder = Path.Combine(DeviceCacheFolder, FolderNameOf(capabilities.DriverIdentity));
+					Directory.CreateDirectory(driverFolder);
+					// Dates the folder's last use, as the binaries' folders (their clean-up keeps the last few drivers').
+					File.WriteAllText(Path.Combine(driverFolder, "driver.txt"), capabilities.DriverIdentity + "\n");
+					return driverFolder;
+				}
+				catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+				{
+					Debug.LogWarning("[ShaderCache] Cannot use " + DeviceCacheFolder + ": " + e.Message);
+					return null;
+				}
+			}
+		}
 
 		/// <summary>Programs loaded from the cache since the start.</summary>
 		public static int Loaded => loaded;
@@ -52,6 +108,7 @@ namespace LELEngine.Shaders
 		// Driver folders kept (a laptop switching between its GPUs uses two).
 		private const int KeptDrivers = 3;
 
+		private static string folder;
 		private static volatile bool started;
 		private static bool warned;
 		private static int loaded;
@@ -241,10 +298,10 @@ namespace LELEngine.Shaders
 				}
 
 				string driver = capabilities.DriverIdentity;
-				string folder = Path.Combine(Folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(driver))).Substring(0, 16));
-				Directory.CreateDirectory(folder);
-				File.WriteAllText(Path.Combine(folder, "driver.txt"), driver + "\n");
-				DriverFolder = folder;
+				string driverFolder = Path.Combine(Folder, FolderNameOf(driver));
+				Directory.CreateDirectory(driverFolder);
+				File.WriteAllText(Path.Combine(driverFolder, "driver.txt"), driver + "\n");
+				DriverFolder = driverFolder;
 			}
 			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
 			{
@@ -261,6 +318,12 @@ namespace LELEngine.Shaders
 			{
 				Debug.LogWarning("[ShaderCache] Cannot clean up " + Folder + ": " + e.Message);
 			}
+		}
+
+		// A driver's folder: a hash of its identity.
+		private static string FolderNameOf(string driverIdentity)
+		{
+			return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(driverIdentity))).Substring(0, 16);
 		}
 
 		private static void CleanUp()

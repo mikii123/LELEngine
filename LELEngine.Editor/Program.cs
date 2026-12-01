@@ -54,16 +54,22 @@ namespace LELEngine.Editor
 			// its place when the editor starts.
 			ConsoleLogWriter.Install();
 
+			// The driver's binaries of the programs linked before (keyed by their final sources: an edited shader compiles
+			// again), before the first window builds a shader and before a project's import begins; shadercache=0 compiles
+			// everything, as the player's switch. A project's are its Library's, compiled as its assets import (ShaderImport);
+			// this machine's folder keeps the project chooser's own and the device's caches (Vulkan's pipelines: they depend
+			// on no project).
+			if (Array.IndexOf(args, "shadercache=0") < 0)
+			{
+				string machineCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LELEngine", "Editor", "ShaderCache");
+				LELEngine.Shaders.ProgramBinaryCache.Folder = machineCache;
+				LELEngine.Shaders.ProgramBinaryCache.DeviceCacheFolder = machineCache;
+				ShaderImport.Enabled = true;
+			}
+
 			// A project named on the command line: its full import begins now, its bar shown at once (MainWindow.Create
 			// finishes it once the editor's window exists, before that window shows).
 			AssetPreimport.Opening preimport = EditorApplication.OpensProjectDirectly(args) ? MainWindow.BeginPreimport(args) : null;
-
-			// The driver's binaries of the programs linked before (keyed by their final sources: an edited shader compiles
-			// again), before the first window builds a shader; shadercache=0 compiles everything, as the player's switch.
-			if (Array.IndexOf(args, "shadercache=0") < 0)
-			{
-				LELEngine.Shaders.ProgramBinaryCache.Folder =Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LELEngine", "Editor", "ShaderCache");
-			}
 
 			// The user's preferences first: the theme applies to the first window.
 			EditorPreferences.Initialize(args);

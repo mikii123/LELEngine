@@ -97,7 +97,9 @@
   shader variants 6146 ms -> 83 ms, first frames 802 -> 131 ms, start scene shown 7.6 s -> 1.4 s (the 1 s splash);
   without the cache but with NVIDIA's own warm cache the variants still took 3.3 s. The editor uses it too since
   2026-10-26 (`%LOCALAPPDATA%\LELEngine\Editor\ShaderCache`, set in `Program.RunEditor`; `shadercache=0` turns it off):
-  a shader edited in the editor has new sources, hence a new key, and compiles.
+  a shader edited in the editor has new sources, hence a new key, and compiles. Since 2026-12-01 a project's binaries
+  are its Library's, compiled as its assets import (`notes/assets/shader-import.md`); the machine's folder keeps the
+  project chooser's and Vulkan's pipeline cache.
 - `Engine/ParticlesUnlit.shader` (Unity's Particles/Unlit): `BaseMap` x `Color` (HDR) x vertex color; `BlendMode`
   [KeywordEnum] Alpha (SrcAlpha OneMinusSrcAlpha), Premultiply (One OneMinusSrcAlpha, the map's color already
   premultiplied, tint alpha fades all), Additive (SrcAlpha One), Soft Additive (One OneMinusSrcColor, rgb x alpha),

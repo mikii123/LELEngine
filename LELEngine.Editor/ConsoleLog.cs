@@ -49,6 +49,12 @@ namespace LELEngine.Editor
 		/// </summary>
 		public bool Sticky;
 
+		/// <summary>
+		///     Whose sticky entry it is: null for the script build's diagnostics, else the one that adds and removes them
+		///     (<see cref="ConsoleLog.RemoveSticky(string, Func{ConsoleEntry, bool})" />: the shader import's errors).
+		/// </summary>
+		public string Owner;
+
 		public bool IsError => Type == LogType.Error || Type == LogType.Exception;
 
 		/// <summary>The message's first line (list rows).</summary>
@@ -194,12 +200,15 @@ namespace LELEngine.Editor
 			gameDepth = Math.Max(0, gameDepth - 1);
 		}
 
-		/// <summary>Adds an entry directly (build diagnostics with a source location; <paramref name="sticky" />: kept by Clear).</summary>
-		public void Add(string text, LogType type, string file = null, int lineNumber = 0, bool sticky = false)
+		/// <summary>
+		///     Adds an entry directly (build diagnostics with a source location; <paramref name="sticky" />: kept by Clear, and
+		///     by the script build's <see cref="RemoveSticky()" /> when it has an <paramref name="owner" />).
+		/// </summary>
+		public void Add(string text, LogType type, string file = null, int lineNumber = 0, bool sticky = false, string owner = null)
 		{
 			lock (sync)
 			{
-				AddEntry(new ConsoleEntry { Text = text, Type = type, File = file, Line = lineNumber, Sticky = sticky });
+				AddEntry(new ConsoleEntry { Text = text, Type = type, File = file, Line = lineNumber, Sticky = sticky, Owner = owner });
 			}
 
 			// Prefixed as Debug writes its messages ("[Error] ..."), with the source line as their stack: batch logs show these
@@ -236,13 +245,28 @@ namespace LELEngine.Editor
 		/// <summary>The previous build's diagnostics go (called when a build finished, before it reports its own).</summary>
 		public void RemoveSticky()
 		{
+			RemoveSticky(null, _ => true);
+		}
+
+		/// <summary>The sticky entries of <paramref name="owner" /> (null: the script build's) that <paramref name="which" /> picks go.</summary>
+		public void RemoveSticky(string owner, Func<ConsoleEntry, bool> which)
+		{
 			lock (sync)
 			{
-				if (entries.RemoveAll(entry => entry.Sticky) > 0)
+				if (entries.RemoveAll(entry => entry.Sticky && entry.Owner == owner && which(entry)) > 0)
 				{
 					Version++;
 					RemovalVersion++;
 				}
+			}
+		}
+
+		/// <summary>The sticky entries of <paramref name="owner" /> (any thread).</summary>
+		public List<ConsoleEntry> StickyOf(string owner)
+		{
+			lock (sync)
+			{
+				return entries.FindAll(entry => entry.Sticky && entry.Owner == owner);
 			}
 		}
 

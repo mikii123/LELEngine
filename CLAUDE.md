@@ -193,6 +193,8 @@
 - `notes/assets/prefabs.md`: prefabs: variants, nested prefabs, overrides.
 - `notes/assets/project-panel-moves.md`: asset moves and deletes, the Project panel, models imported whole.
 - `notes/assets/preimport.md`: assets' full import before the project opens.
+- `notes/assets/shader-import.md`: shaders compiled as an import step into `Library/ShaderCache` (local only), their
+  errors as sticky Console errors.
 - `notes/assets/library-cache-server.md`: the Library cache server (Preferences > Cache Server) and its protocol.
 - `notes/assets/when-things-are-written.md`: the scene on its Save, everything else as it changes (the user's rule).
 - `notes/assets/scene-changed-on-disk.md`: the scene changed on disk: reload, merge, conflicts.

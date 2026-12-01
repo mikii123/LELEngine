@@ -30,6 +30,15 @@ namespace LELEngine.Editor
 			/// <summary>One message per failing stage source (the variant, stage, GPU kind and the compiler's errors).</summary>
 			public readonly List<string> Errors = new List<string>();
 
+			/// <summary>The messages of <see cref="Errors" /> with the variant each is of.</summary>
+			public readonly List<KeyValuePair<ShaderVariant, string>> Failures = new List<KeyValuePair<ShaderVariant, string>>();
+
+			internal void Fail(ShaderVariant variant, string message)
+			{
+				Errors.Add(message);
+				Failures.Add(new KeyValuePair<ShaderVariant, string>(variant, message));
+			}
+
 			/// <summary>Stage sources compiled (identical ones once: most stages are the same for every kind of GPU).</summary>
 			public int Stages;
 
@@ -144,7 +153,7 @@ namespace LELEngine.Editor
 				{
 					if (reported.Add(variant.Shader + e.Message))
 					{
-						result.Errors.Add(variant + ": cannot read the shader (" + e.Message + ")");
+						result.Fail(variant, variant + ": cannot read the shader (" + e.Message + ")");
 					}
 
 					return false;
@@ -187,7 +196,7 @@ namespace LELEngine.Editor
 				if (errors != null && reported.Add(errors))
 				{
 					string gpus = profiles.Count == Profiles.Length ? "every kind of GPU" : string.Join("; ", profiles);
-					result.Errors.Add($"{variant}{which}, {type.ToString().Replace("Shader", "").ToLowerInvariant()} stage ({gpus}):\n{errors}");
+					result.Fail(variant, $"{variant}{which}, {type.ToString().Replace("Shader", "").ToLowerInvariant()} stage ({gpus}):\n{errors}");
 				}
 			}
 

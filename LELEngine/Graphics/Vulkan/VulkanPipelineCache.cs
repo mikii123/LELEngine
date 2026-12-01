@@ -9,9 +9,10 @@ using LELEngine.Shaders;
 namespace LELEngine.Graphics.Vulkan
 {
 	/// <summary>
-	///     The pipeline cache of the device, kept on disk next to the program binaries
-	///     (<see cref="ProgramBinaryCache.DriverFolder" />, a folder per driver): a later run's pipelines come out of what
-	///     the driver compiled for an earlier one. Read when the first pipeline is made, written once pipelines stop
+	///     The pipeline cache of the device, kept on disk with the device's caches
+	///     (<see cref="ProgramBinaryCache.DeviceDriverFolder" />, a folder per driver: the program binaries' folder unless the
+	///     host keeps them apart, as the editor does): a later run's pipelines come out of what the driver compiled for an
+	///     earlier one. Read when the first pipeline is made, written once pipelines stop
 	///     coming (a second after the last one, at a present) and when a window's context goes.
 	/// </summary>
 	internal sealed unsafe partial class VulkanDevice
@@ -113,9 +114,10 @@ namespace LELEngine.Graphics.Vulkan
 			byte[] data = null;
 			try
 			{
-				if (ProgramBinaryCache.Enabled)
+				string folder = ProgramBinaryCache.DeviceDriverFolder;
+				if (folder != null)
 				{
-					pipelineCacheFile = Path.Combine(ProgramBinaryCache.DriverFolder, PipelineCacheFileName);
+					pipelineCacheFile = Path.Combine(folder, PipelineCacheFileName);
 					if (File.Exists(pipelineCacheFile))
 					{
 						data = File.ReadAllBytes(pipelineCacheFile);

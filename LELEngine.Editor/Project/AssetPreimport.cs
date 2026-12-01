@@ -23,6 +23,11 @@ namespace LELEngine.Editor
 	///             every mesh of a model gets its distance field at the uniform shape (Library/DistanceFieldCache,
 	///             <see cref="DistanceFieldBaker.Store" />): the one every renderer without a stretched scale uses.
 	///         </item>
+	///         <item>
+	///             the shaders, the materials' variants and the effect graphs are compiled into the program binaries of the
+	///             Library (Library/ShaderCache, this machine's: <see cref="ShaderImport" />), and checked as a build checks
+	///             them: their errors stay in the Console.
+	///         </item>
 	///     </list>
 	///     A project chosen in the project chooser or named on the command line gets it over every asset before the editor's
 	///     window shows (<see cref="Opening" />), its progress bar a small window of its own shown at once; with the Library complete it
@@ -43,6 +48,7 @@ namespace LELEngine.Editor
 
 		private readonly EditorTextureBakes textures;
 		private readonly DistanceFieldBaker.Store fields;
+		private readonly ShaderImport shaders;
 
 		// The assets to look at (null: every asset of the project) and whether their caches are made again even when current.
 		private readonly List<string> scope;
@@ -73,13 +79,15 @@ namespace LELEngine.Editor
 		/// <param name="assetPaths">The assets to import (null: every asset of the project).</param>
 		/// <param name="force">Their caches are made again even when current (Reimport).</param>
 		/// <param name="verifyMaterials">A model whose extracted materials are gone is imported again (a project opening).</param>
-		public AssetPreimport(EditorTextureBakes textures, DistanceFieldBaker.Store fields, IEnumerable<string> assetPaths, bool force, bool verifyMaterials)
+		/// <param name="shaders">The shaders' import (null: no shader is compiled).</param>
+		public AssetPreimport(EditorTextureBakes textures, DistanceFieldBaker.Store fields, IEnumerable<string> assetPaths, bool force, bool verifyMaterials, ShaderImport shaders = null)
 		{
 			this.textures = textures;
 			this.fields = fields;
 			scope = assetPaths != null ? new List<string>(assetPaths) : null;
 			this.force = force && scope != null;
 			this.verifyMaterials = verifyMaterials;
+			this.shaders = shaders;
 		}
 
 		#endregion
@@ -87,7 +95,7 @@ namespace LELEngine.Editor
 		#region PublicFields
 
 		/// <summary>Something is missing or outdated (after <see cref="FindWork" />).</summary>
-		public bool HasWork => models.Count + images.Count + fieldModels.Count > 0;
+		public bool HasWork => models.Count + images.Count + fieldModels.Count + (shaders?.Count ?? 0) > 0;
 
 		/// <summary>The models imported (loaded ones still hold their old meshes: the caller replaces them).</summary>
 		public List<string> ImportedModels { get; } = new List<string>();
@@ -114,9 +122,16 @@ namespace LELEngine.Editor
 		///     Lists the assets whose caches are missing or outdated, every one counted on the progress bar ("Looking at the
 		///     assets"). Any one thread while nothing else imports (the models are looked at on it, the images and fields on
 		///     worker threads); the distance fields are listed without a graphics context, built only with one (<see cref="Run" />).
+		///     The shaders' look needs the graphics device (its driver's binaries, its features): without
+		///     <paramref name="shadersToo" /> it is left to <see cref="FindShaderWork" />.
 		/// </summary>
-		public void FindWork()
+		public void FindWork(bool shadersToo = true)
 		{
+			if (shadersToo)
+			{
+				FindShaderWork();
+			}
+
 			using Progress.Scope look = Progress.Begin("Looking at the assets");
 			List<string> modelPaths = scope != null ? scope.FindAll(ModelAssets.IsModelFile) : AssetDatabase.GetAllAssetPaths(ModelAssets.Extensions);
 			List<string> imagePaths = ImageCandidates();
@@ -134,6 +149,12 @@ namespace LELEngine.Editor
 
 			images = textures != null ? Filter(imagePaths, path => force || textures.NeedsBake(path), look) : new List<string>();
 			fieldModels = fields != null ? Filter(modelPaths, path => !fields.ModelFieldsCurrent(path), look) : new List<string>();
+		}
+
+		/// <summary>The shaders' look (<see cref="ShaderImport.FindWork" />): main thread, the graphics device made.</summary>
+		public void FindShaderWork()
+		{
+			shaders?.FindWork();
 		}
 
 		/// <summary>
@@ -165,7 +186,8 @@ namespace LELEngine.Editor
 				fieldModels = new List<string>();
 			}
 
-			total = models.Count + images.Count + fieldModels.Count;
+			int shaderCount = shaders?.Count ?? 0;
+			total = models.Count + images.Count + fieldModels.Count + shaderCount;
 			// The library cache server's prefetch (not for a Reimport, which wants everything made here): asked once which of
 			// the results this import needs it has, those downloaded at once on several threads straight into the Library,
 			// then only the rest is made, without asking the server asset by asset.
@@ -238,7 +260,7 @@ namespace LELEngine.Editor
 				if (ImportedModels.Count > 0)
 				{
 					FindImagesAndFields();
-					total = done + images.Count + fieldModels.Count;
+					total = done + images.Count + fieldModels.Count + shaderCount;
 				}
 
 				// Second prefetch: the meshes' fields (their names come from the models' imports, now in the Library) and the
@@ -276,7 +298,7 @@ namespace LELEngine.Editor
 						}
 					}
 
-					total = done + images.Count + fieldModels.Count;
+					total = done + images.Count + fieldModels.Count + shaderCount;
 				}
 
 				if (images.Count > 0)
@@ -292,6 +314,19 @@ namespace LELEngine.Editor
 					if (overFrames && SliceOver(ref slice))
 					{
 						yield return true;
+					}
+				}
+
+				// The shaders (after the models: an import extracts materials), this device compiling on the main thread while
+				// the images bake.
+				if (shaderCount > 0)
+				{
+					foreach (bool _ in shaders.Run(what => Report(progress, what), () => Interlocked.Increment(ref done)))
+					{
+						if (overFrames)
+						{
+							yield return true;
+						}
 					}
 				}
 
@@ -327,7 +362,8 @@ namespace LELEngine.Editor
 			long fromServer = server.Fetched - serverFetched;
 			string served = fromServer > 0 ? $"; {fromServer} results taken from the library cache server ({LibraryCacheServer.Megabytes(server.FetchedBytes - serverBytes)})" : "";
 			Debug.Log($"[Editor] Assets imported in {Stopwatch.GetElapsedTime(started).TotalSeconds:F1} s: {ImportedModels.Count} of {modelCount} models, "
-				+ $"{imagesBaked} of {images.Count} images baked, {fieldsBuilt} distance fields built for {fieldModels.Count} models{served}");
+				+ $"{imagesBaked} of {images.Count} images baked, {fieldsBuilt} distance fields built for {fieldModels.Count} models{served}"
+				+ (shaderCount > 0 ? "; " + shaders.Summary : ""));
 		}
 
 		/// <summary>
@@ -620,14 +656,16 @@ namespace LELEngine.Editor
 				progress = Progress.Begin("Importing assets of " + project.Name);
 				progress.Report(-1f, "Reading the asset index");
 				textures = new EditorTextureBakes(project);
-				preimport = new AssetPreimport(textures, new DistanceFieldBaker.Store(project), null, false, true);
+				// The project's shader binaries are its Library's from now on (the shaders' import is a part of this one).
+				ShaderImport.UseProjectCache(project);
+				preimport = new AssetPreimport(textures, new DistanceFieldBaker.Store(project), null, false, true, ShaderImport.Enabled ? new ShaderImport(project, null, false) : null);
 				look = Task.Run(() =>
 				{
 					AssetDatabase.Initialize(project.AssetsPath, true);
 					ModelAssets.CacheFolder = project.ModelCachePath;
-					// The look and the import fill the bar in turn.
+					// The look and the import fill the bar in turn; the shaders are looked at once the device is made (Finish).
 					progress.Report(0, 1);
-					preimport.FindWork();
+					preimport.FindWork(false);
 				});
 			}
 
@@ -653,6 +691,7 @@ namespace LELEngine.Editor
 				try
 				{
 					look.GetAwaiter().GetResult();
+					preimport.FindShaderWork();
 					if (preimport.HasWork)
 					{
 						preimport.RunNow("Importing assets of " + project.Name);

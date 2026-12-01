@@ -379,6 +379,43 @@ namespace LELEngine.VFX
 			GetPrograms(graph);
 		}
 
+		/// <summary>
+		///     Compiles a graph to GLSL and starts the builds of its programs for the program binary cache, without keeping
+		///     them (the editor's shader import: the graph's first effect then loads them instead of compiling), with the
+		///     runtime's own kernels; <see cref="FinishForCache" /> waits for them. Several graphs started before they are
+		///     finished compile together. On the thread that holds the graphics context.
+		/// </summary>
+		internal static VfxProgramSet StartForCache(VfxGraph graph)
+		{
+			FrameKernel.Program.EnsureBuilt();
+			Sort.Program.EnsureBuilt();
+			return Build(graph);
+		}
+
+		/// <summary>
+		///     Waits for the programs <see cref="StartForCache" /> started and lets go of them: their errors and the graph's
+		///     own (it does not compile) go into <paramref name="errors" />. Returns how many programs were built.
+		/// </summary>
+		internal static int FinishForCache(VfxGraph graph, VfxProgramSet set, List<string> errors)
+		{
+			int count = set.Started.Count;
+			if (set.Compiled != null)
+			{
+				foreach (VfxCompileMessage message in set.Compiled.Messages)
+				{
+					if (message.IsError)
+					{
+						errors.Add(message.Message);
+					}
+				}
+			}
+
+			Finish(graph, set);
+			errors.AddRange(set.ShaderErrors);
+			set.Dispose();
+			return count;
+		}
+
 		/// <summary>The last compiled programs of a graph without recompiling (editor status), or null.</summary>
 		public static VfxProgramSet PeekPrograms(VfxGraph graph)
 		{

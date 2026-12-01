@@ -7,7 +7,8 @@
 - What it holds: the caches that depend only on the project's files: model imports (Library/ModelCache, kind `models`),
   image bakes (Library/TextureCache, `textures`) and meshes' distance fields (Library/DistanceFieldCache,
   `distance-fields`). Not: thumbnails, static batches (per scene, depend on many assets), clouds (VolumeCache: runtime,
-  GPU-made), shader binaries (per driver), script assemblies.
+  GPU-made), shader binaries (per driver: `Library/ShaderCache` stays local, the user's word of 2026-12-01,
+  `notes/assets/shader-import.md`), script assemblies.
 - Keys (`LibraryCacheServer.Key`: SHA-256 hex of an identity text) come from content, never paths or file times: textures
   `texture|Version|image length|image SHA-256|meta SHA-256 with CRLF as LF|other source files` (computed in the same pass
   as the local stamp, `TextureBaker.Stamp(path, out key)`); models `model|FormatVersion|file length|file SHA-256|settings

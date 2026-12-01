@@ -64,6 +64,9 @@ namespace LELEngine.Editor
 		[JsonIgnore] public string ModelCachePath => Path.Combine(LibraryPath, "ModelCache");
 		[JsonIgnore] public string ThumbnailCachePath => Path.Combine(LibraryPath, "ThumbnailCache");
 		[JsonIgnore] public string VolumeCachePath => Path.Combine(LibraryPath, "VolumeCache");
+
+		/// <summary>The shader import's program binaries, a folder per GPU driver (<see cref="ShaderImport" />): this machine's only.</summary>
+		[JsonIgnore] public string ShaderCachePath => Path.Combine(LibraryPath, "ShaderCache");
 		[JsonIgnore] public string SettingsPath => Path.Combine(RootPath, "ProjectSettings");
 		[JsonIgnore] public string SettingsFile => Path.Combine(SettingsPath, "Project.json");
 

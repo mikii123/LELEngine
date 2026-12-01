@@ -84,10 +84,25 @@ namespace LELEngine.VFX
 				}
 			}
 
+			stamps.Note(assetPath);
+			VfxGraph graph = Read(assetPath);
+			lock (cache)
+			{
+				cache[assetPath] = graph;
+			}
+
+			return graph;
+		}
+
+		/// <summary>
+		///     Reads a graph's file into a graph of its own, not the cached one <see cref="Load" /> gives (the editor's shader
+		///     import compiles a graph's programs without keeping it). Unreadable files give an empty graph.
+		/// </summary>
+		public static VfxGraph Read(string assetPath)
+		{
 			VfxGraph graph = null;
 			try
 			{
-				stamps.Note(assetPath);
 				byte[] data = File.ReadAllBytes(AssetDatabase.ToAbsolute(assetPath));
 				if (Documents.IsDocument(data))
 				{
@@ -106,11 +121,6 @@ namespace LELEngine.VFX
 			graph = graph ?? new VfxGraph();
 			graph.AssetPath = assetPath.Replace('\\', '/');
 			graph.name = Path.GetFileNameWithoutExtension(assetPath);
-			lock (cache)
-			{
-				cache[assetPath] = graph;
-			}
-
 			return graph;
 		}
 

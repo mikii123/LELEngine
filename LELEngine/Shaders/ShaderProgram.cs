@@ -223,6 +223,16 @@ namespace LELEngine.Shaders
 		/// <summary>Its build was started on a thread and not finished (the compile thread leaves those to that thread's context).</summary>
 		internal bool BuildStartedElsewhere => !built && buildStarted;
 
+		/// <summary>The files the program's sources were read from: its .shader file and every include (full paths).</summary>
+		internal IReadOnlyList<string> SourceFiles => sourceFiles;
+
+		/// <summary>
+		///     Builds finished on this thread print no compile or link errors (they are in <see cref="BuildLog" />): the
+		///     editor's shader import reports them itself, once per program and with what uses it.
+		/// </summary>
+		[ThreadStatic]
+		internal static bool QuietBuildErrors;
+
 		/// <summary>
 		///     The binary cache holds every program the variant needs: its shader's own program, the variant's, and its
 		///     instanced one when <paramref name="instanced" /> and the shader has one; loading them compiles nothing. Reads
@@ -1324,13 +1334,21 @@ namespace LELEngine.Shaders
 			string debugName = SourcePath ?? Name;
 			foreach (KeyValuePair<ShaderStage, string> error in gpu.StageErrors)
 			{
-				Console.WriteLine($"[Shader] Compile error in {debugName} ({error.Key}):\n{error.Value}");
+				if (!QuietBuildErrors)
+				{
+					Console.WriteLine($"[Shader] Compile error in {debugName} ({error.Key}):\n{error.Value}");
+				}
+
 				log.Append(StageName(error.Key)).Append(": ").Append((error.Value ?? "").Trim()).Append('\n');
 			}
 
 			linked = gpu.IsLinked && gpu.StageErrors.Count == 0;
 			linkLog = gpu.Log ?? "";
-			if (!gpu.IsLinked)
+			if (QuietBuildErrors)
+			{
+				// In the log only.
+			}
+			else if (!gpu.IsLinked)
 			{
 				Console.WriteLine($"[Shader] Link error in {Name}:\n{linkLog}");
 			}
@@ -1428,7 +1446,7 @@ namespace LELEngine.Shaders
 		///     (<paramref name="features" />: each with its extension directive, which must precede any code). With a
 		///     <paramref name="lineName" /> (#line directives) the main file's numbering resumes after them.
 		/// </summary>
-		private static string InsertPreamble(string code, ShaderStage type, string[] defines, ShaderFeatures features, string lineName = null, int firstLine = 1)
+		internal static string InsertPreamble(string code, ShaderStage type, string[] defines, ShaderFeatures features, string lineName = null, int firstLine = 1)
 		{
 			var preamble = new System.Text.StringBuilder();
 			if (lineName != null)

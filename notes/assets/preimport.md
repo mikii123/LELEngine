@@ -9,7 +9,8 @@
   them (Library/TextureCache: `EditorTextureBakes.NeedsBake` / `BakeNow`), every mesh's distance field at the uniform
   shape, the one every unstretched renderer uses (Library/DistanceFieldCache: `DistanceFieldBaker.Store`
   `ModelFieldsCurrent` / `BuildModelFields`, record `models.txt`: model, stamp, field files). Not: thumbnails (the user:
-  skip them), fields of stretched shapes, static batches, clouds, shader binaries (per driver, in LocalAppData).
+  skip them), fields of stretched shapes, static batches, clouds. Shader binaries joined it on 2026-12-01
+  (`Library/ShaderCache`, the shaders' errors in the Console: `notes/assets/shader-import.md`).
 - `AssetPreimport` (`LELEngine.Editor/Project`): `FindWork` (models by `ModelAssets.FindOutdated` on the main thread,
   images and fields looked at on worker threads), `Run(title, overFrames)` under one `Progress` task: models on the main
   thread (material assets), images and fields listed again after them (an import extracts images and writes its meta
