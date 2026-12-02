@@ -925,7 +925,6 @@ namespace LELEngine
 			RegisterAssetType(typeof(UIElements.FontAsset), UIElements.UIAssets.FontExtensions, (type, path, sub) => UIElements.UIAssets.Load(type, path));
 			RegisterAssetType(typeof(PhysicsMaterial2D), new[] { PhysicsMaterial2D.Extension }, (type, path, sub) => PhysicsMaterial2D.Load(path));
 			RegisterAssetType(typeof(VFX.VfxGraph), new[] { VFX.VfxGraph.Extension }, (type, path, sub) => VFX.VfxGraph.Load(path));
-			RegisterAssetType(typeof(Audio.AudioProject), new[] { Audio.AudioProject.Extension }, (type, path, sub) => Audio.AudioProject.Load(path));
 			RegisterAssetType(typeof(Animation.AnimationClip), new[] { Animation.AnimationClip.Extension }, (type, path, sub) => Animation.AnimationClip.Load(path));
 			RegisterAssetType(typeof(Animation.AnimatorController), new[] { Animation.AnimatorController.Extension }, (type, path, sub) => Animation.AnimatorController.Load(path));
 			RegisterAssetType(typeof(Animation.TimelineAsset), new[] { Animation.TimelineAsset.Extension }, (type, path, sub) => Animation.TimelineAsset.Load(path));

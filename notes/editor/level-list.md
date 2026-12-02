@@ -12,7 +12,8 @@
 - Used by: Add Component (it also opens under its button now, not at the mouse), the material's Shader drop-down (with a
   search), `TypeSelector.Popup` (polymorphic fields; `TypeSelector.Levels(baseType)`), Create > All ScriptableObject
   Classes and the animator's Add Behaviour (sub-menus), the animator's script conditions, Project Settings' Add Shader
-  (with a search), the UI Builder's Add existing style sheet, the audio settings' Audio Project.
+  (with a search), the UI Builder's Add existing style sheet (the audio settings' Audio Project picker is gone: the
+  audio is part of every project, `notes/audio/audio-studio.md`).
 - Automation: an item inside a closed group is no element until its group is open (`click tree:NewFrontier`,
   `click tree:Ships`), or type into the search (`input input:filter wreck`) and click the match. Leaves keep the
   type's or file's name (`item:WreckFracture`, `item:Shader/FogSheet.shader`), not the full path.

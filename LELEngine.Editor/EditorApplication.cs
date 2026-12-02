@@ -402,7 +402,7 @@ namespace LELEngine.Editor
 			ShaderImport.ErrorsChanged += ShowShaderImportErrors;
 			ShowShaderImportErrors();
 			Sessions = new PlaySessionRecorder(this);
-			// The audio device opens on its own thread; the project's audio project and banks follow when it opens.
+			// The audio device opens on its own thread; the project's audio and its banks follow when a project opens.
 			LELEngine.Audio.AudioSystem.Initialize(new LELEngine.Audio.AudioSettings());
 			layoutFileExisted = File.Exists(layoutFile);
 
@@ -1233,9 +1233,9 @@ namespace LELEngine.Editor
 			// What play mode keeps between runs (PlayerPrefs, remapped controls) is the project's, in its PersistentData
 			// folder, not the built game's (the user's local app data).
 			LELEngine.Application.persistentDataPath = project.PersistentDataPath;
-			yield return "Loading the audio project";
+			yield return "Loading the audio";
 
-			OpenAudioProjectForEditor();
+			OpenProjectAudio(project);
 			if (!automated)
 			{
 				// Test projects stay out of the user's list.
@@ -1264,6 +1264,7 @@ namespace LELEngine.Editor
 			settingsWatcher.Created += (s, e) => OnSettingsChanged();
 			settingsWatcher.Renamed += (s, e) => OnSettingsChanged();
 			settingsWatcher.Changed += (s, e) => OnSettingsChanged();
+			settingsWatcher.Deleted += (s, e) => OnSettingsChanged();
 			settingsWatcher.EnableRaisingEvents = true;
 			yield return "Loading the scripts";
 
@@ -1653,20 +1654,74 @@ namespace LELEngine.Editor
 			}
 
 			LELEngine.Audio.AudioSystem.UseProject(null);
-			LELEngine.Audio.AudioProject.ClearCache();
+			LELEngine.Audio.AudioProject.Close();
 			LELEngine.Audio.AudioClip.ClearCache();
 			ProjectSettings.Use(null);
 			Project = null;
 		}
 
 		/// <summary>
-		///     Makes the game's audio project (Project Settings > Audio, or the only .lelaudio file) the audio system's
-		///     source and loads every bank of it, so events play in the editor (play mode, inspector previews, the studio).
+		///     The project's audio, part of every project (ProjectSettings/Audio.lelaudio; the defaults until the Audio
+		///     Studio saves it), opens with the project. A project from before that kept an audio project in Assets: the
+		///     .lelaudio file moves to its place first.
+		/// </summary>
+		private void OpenProjectAudio(ProjectInfo project)
+		{
+			string file = Path.Combine(project.SettingsPath, LELEngine.Audio.AudioProject.FileName);
+			MoveAudioProjectOutOfAssets(file);
+			LELEngine.Audio.AudioProject.Open(file);
+			OpenAudioProjectForEditor();
+		}
+
+		/// <summary>
+		///     A project made before audio was part of every project kept it as a .lelaudio asset (chosen in Project
+		///     Settings > Audio, or the only one): with no audio document of its own yet, the first one moves to
+		///     <paramref name="file" /> (its meta file goes; nothing referenced the asset itself, emitters store event ids).
+		/// </summary>
+		private static void MoveAudioProjectOutOfAssets(string file)
+		{
+			if (File.Exists(file))
+			{
+				return;
+			}
+
+			List<string> found = AssetDatabase.GetAllAssetPaths(LELEngine.Audio.AudioProject.Extension);
+			if (found.Count == 0)
+			{
+				return;
+			}
+
+			string from = found[0];
+			try
+			{
+				Directory.CreateDirectory(Path.GetDirectoryName(file));
+				File.Move(AssetDatabase.ToAbsolute(from), file);
+				string meta = AssetDatabase.ToAbsolute(from) + ".meta";
+				if (File.Exists(meta))
+				{
+					File.Delete(meta);
+				}
+
+				AssetDatabase.Refresh(true);
+				Debug.Log($"[Audio] The audio is part of the project now: {from} moved to ProjectSettings/{LELEngine.Audio.AudioProject.FileName}");
+				if (found.Count > 1)
+				{
+					Debug.LogWarning("[Audio] Other audio projects stay in Assets, unused: " + string.Join(", ", found.GetRange(1, found.Count - 1)));
+				}
+			}
+			catch (Exception e)
+			{
+				Debug.LogError($"[Audio] Cannot move {from} to ProjectSettings/{LELEngine.Audio.AudioProject.FileName}: {e.Message}");
+			}
+		}
+
+		/// <summary>
+		///     Makes the project's audio (<see cref="LELEngine.Audio.AudioProject.Current" />) the audio system's source and
+		///     loads every bank of it, so events play in the editor (play mode, inspector previews, the studio).
 		/// </summary>
 		private void OpenAudioProjectForEditor()
 		{
-			string path = LELEngine.Audio.AudioProject.FindProjectPath();
-			LELEngine.Audio.AudioProject project = path != null ? LELEngine.Audio.AudioProject.Load(path) : null;
+			LELEngine.Audio.AudioProject project = LELEngine.Audio.AudioProject.Current;
 			if (LELEngine.Audio.AudioSystem.SourceProject != project)
 			{
 				foreach (LELEngine.Audio.LoadedBank bank in new List<LELEngine.Audio.LoadedBank>(LELEngine.Audio.AudioSystem.LoadedBanks))
@@ -1858,8 +1913,8 @@ namespace LELEngine.Editor
 		/// <summary>
 		///     Deletes asset files and folders (<see cref="AssetDatabase.DeleteAsset" />: with their meta files, to the Recycle
 		///     Bin on Windows). Not in play mode, not the open scene or a prefab open for editing (nor a folder holding them).
-		///     The selection and the project's settings that named them (start scene, build scenes, audio project, input
-		///     configuration) let go of them. Returns the errors, one per asset not deleted (empty when all were).
+		///     The selection and the project's settings that named them (start scene, build scenes, input configuration)
+		///     let go of them. Returns the errors, one per asset not deleted (empty when all were).
 		/// </summary>
 		public List<string> DeleteAssets(IEnumerable<string> assetPaths)
 		{
@@ -1926,13 +1981,11 @@ namespace LELEngine.Editor
 				Project.Save();
 			}
 
-			// Project settings that name assets by path: the audio project, the input configuration.
+			// Project settings that name assets by path: the input configuration.
 			ProjectSettings settings = ProjectSettings.Current;
-			string audioProject = Deleted(settings.Audio.Project) ? "" : settings.Audio.Project;
 			string inputConfiguration = Deleted(settings.Input.Configuration) ? "" : settings.Input.Configuration;
-			if (audioProject != settings.Audio.Project || inputConfiguration != settings.Input.Configuration)
+			if (inputConfiguration != settings.Input.Configuration)
 			{
-				settings.Audio.Project = audioProject;
 				settings.Input.Configuration = inputConfiguration;
 				settings.Save(Project.ProjectSettingsFile);
 				projectSettingsStamp = FileStamp.Of(Project.ProjectSettingsFile);
@@ -2007,13 +2060,11 @@ namespace LELEngine.Editor
 				lastScene = Moved(lastScene);
 			}
 
-			// Project settings that name assets by path: the audio project, the input configuration.
+			// Project settings that name assets by path: the input configuration.
 			ProjectSettings settings = ProjectSettings.Current;
-			string audioProject = settings.Audio.Project != "" ? Moved(settings.Audio.Project) : "";
 			string inputConfiguration = settings.Input.Configuration != "" ? Moved(settings.Input.Configuration) : "";
-			if (audioProject != settings.Audio.Project || inputConfiguration != settings.Input.Configuration)
+			if (inputConfiguration != settings.Input.Configuration)
 			{
-				settings.Audio.Project = audioProject;
 				settings.Input.Configuration = inputConfiguration;
 				settings.Save(Project.ProjectSettingsFile);
 				projectSettingsStamp = FileStamp.Of(Project.ProjectSettingsFile);
@@ -2714,10 +2765,10 @@ namespace LELEngine.Editor
 		public Audio.AudioStudioWindow AudioStudioWindow => audioStudio != null && audioStudio.IsOpen ? audioStudio : null;
 
 		/// <summary>
-		///     Opens the Audio Studio window (creating it on first use) on an audio project (null: the game's audio
-		///     project) and shows an event of it when given.
+		///     Opens the Audio Studio window (creating it on first use) on the project's audio and shows an event of it
+		///     when given.
 		/// </summary>
-		public void OpenAudioStudio(string assetPath, string eventId)
+		public void OpenAudioStudio(string eventId = null)
 		{
 			if (Project == null)
 			{
@@ -2730,13 +2781,12 @@ namespace LELEngine.Editor
 				audioStudio = new Audio.AudioStudioWindow(this, Window);
 			}
 
-			string path = assetPath ?? LELEngine.Audio.AudioProject.FindProjectPath();
-			if (path != null && (audioStudio.Studio.Project == null || !string.Equals(audioStudio.Studio.AssetPath, path, StringComparison.OrdinalIgnoreCase)))
+			if (audioStudio.Studio.Project != LELEngine.Audio.AudioProject.Current)
 			{
-				// With unsaved changes it asks first: the event waits for the answer.
-				audioStudio.Studio.Open(path, eventId);
+				audioStudio.Studio.Open(LELEngine.Audio.AudioProject.Current);
 			}
-			else if (eventId != null)
+
+			if (eventId != null)
 			{
 				audioStudio.Studio.ShowEvent(eventId);
 			}
@@ -3079,7 +3129,7 @@ namespace LELEngine.Editor
 
 			if (audioStudio != null && audioStudio.IsOpen && audioStudio.Studio.Dirty)
 			{
-				files.Add("Audio Studio: " + audioStudio.Studio.AssetPath);
+				files.Add("Audio Studio: the project's audio");
 			}
 
 			if (uiBuilder != null && uiBuilder.IsOpen)
@@ -3726,23 +3776,10 @@ namespace LELEngine.Editor
 			ReloadChangedAssets();
 			// Prefab files changed outside the editor: the scene's instances of them are rebuilt.
 			RefreshPrefabsIfChanged();
-			// Audio files and the audio project changed outside: clips re-read on use, the project reloaded (not while the
-			// Audio Studio holds unsaved edits of it), the banks rebuilt.
+			// Audio files changed outside: clips re-read on use, the banks rebuilt (the audio's own document is in
+			// ProjectSettings: RefreshSettingsIfChanged).
 			List<string> changedClips = LELEngine.Audio.AudioClip.ReloadChanged();
-			List<LELEngine.Audio.AudioProject> reloadedAudio = LELEngine.Audio.AudioProject.ReloadChanged(p => audioStudio != null && audioStudio.IsOpen && audioStudio.Studio.Project == p && audioStudio.Studio.Dirty);
-			foreach (LELEngine.Audio.AudioProject reloaded in reloadedAudio)
-			{
-				if (audioStudio != null && audioStudio.IsOpen && audioStudio.Studio.Project == reloaded)
-				{
-					audioStudio.Studio.OnProjectReloaded();
-				}
-			}
-
-			if (LELEngine.Audio.AudioSystem.SourceProject == null || !string.Equals(LELEngine.Audio.AudioSystem.SourceProject.AssetPath, LELEngine.Audio.AudioProject.FindProjectPath(), StringComparison.OrdinalIgnoreCase))
-			{
-				OpenAudioProjectForEditor();
-			}
-			else if (changedClips.Count > 0 || reloadedAudio.Count > 0)
+			if (changedClips.Count > 0)
 			{
 				LELEngine.Audio.AudioSystem.ReloadFromProject();
 			}
@@ -3825,7 +3862,47 @@ namespace LELEngine.Editor
 			settingsChanged = true;
 		}
 
-		/// <summary>Project.json and ProjectSettings.asset changed outside the editor: read them again (debounced).</summary>
+		/// <summary>
+		///     The project's audio document changed outside (git, a text editor): read again in place, so the studio, the
+		///     inspectors and the banks follow; not while the Audio Studio holds unsaved edits (its Save writes them over).
+		/// </summary>
+		private void RefreshAudioIfChanged()
+		{
+			LELEngine.Audio.AudioProject audio = LELEngine.Audio.AudioProject.Current;
+			if (audio == null || !audio.ChangedOnDisk || (audioStudio != null && audioStudio.IsOpen && audioStudio.Studio.Dirty))
+			{
+				return;
+			}
+
+			if (!audio.ReloadIfChanged())
+			{
+				if (audio.ChangedOnDisk)
+				{
+					// Still being written (a checkout): try again shortly.
+					OnSettingsChanged();
+				}
+
+				return;
+			}
+
+			if (audioStudio != null && audioStudio.IsOpen)
+			{
+				audioStudio.Studio.OnProjectReloaded();
+			}
+
+			if (LELEngine.Audio.AudioSystem.SourceProject != audio)
+			{
+				OpenAudioProjectForEditor();
+			}
+			else
+			{
+				LELEngine.Audio.AudioSystem.ReloadFromProject();
+			}
+
+			Debug.Log("[Editor] Reloaded the audio (changed on disk)");
+		}
+
+		/// <summary>Project.json, ProjectSettings.asset and the audio (Audio.lelaudio) changed outside the editor: read them again (debounced).</summary>
 		private void RefreshSettingsIfChanged()
 		{
 			if (!settingsChanged || Time.timeD - settingsChangedAt < 0.5)
@@ -3840,6 +3917,7 @@ namespace LELEngine.Editor
 				Project.ReloadSettingsFile();
 			}
 
+			RefreshAudioIfChanged();
 			string file = Project.ProjectSettingsFile;
 			FileStamp stamp = FileStamp.Of(file);
 			if (stamp == projectSettingsStamp || !File.Exists(file))
@@ -4086,7 +4164,7 @@ namespace LELEngine.Editor
 
 				if (Saved("Audio Studio", false))
 				{
-					OpenAudioStudio(null, null);
+					OpenAudioStudio();
 				}
 			}
 			catch (Exception e)

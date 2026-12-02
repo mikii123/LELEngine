@@ -345,13 +345,13 @@ namespace LELEngine.Editor
 				}
 			}
 
-			// audiostudio=N;asset opens the Audio Studio window at frame N (on the .lelaudio asset when given).
+			// audiostudio=N opens the Audio Studio window on the project's audio at frame N.
 			if (values.TryGetValue("audiostudio", out string audioStudio))
 			{
 				string[] parts = audioStudio.Split(';');
 				if (parts.Length >= 1 && int.TryParse(parts[0], out int at) && at == frame)
 				{
-					editor.OpenAudioStudio(parts.Length > 1 ? parts[1] : null, null);
+					editor.OpenAudioStudio();
 				}
 			}
 

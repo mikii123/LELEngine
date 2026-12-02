@@ -57,7 +57,6 @@ namespace LELEngine
 			ScriptableObjectAssets.AssetMoved(fromPath, toPath);
 			PhysicsMaterial2D.AssetMoved(fromPath, toPath);
 			Audio.AudioClip.AssetMoved(fromPath, toPath);
-			Audio.AudioProject.AssetMoved(fromPath, toPath);
 			UIElements.UIAssets.AssetMoved(fromPath, toPath);
 			VFX.VfxGraph.AssetMoved(fromPath, toPath);
 			Animation.AnimationClip.AssetMoved(fromPath, toPath);

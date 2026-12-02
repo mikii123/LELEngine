@@ -19,7 +19,8 @@
   written as the editor writes it (scenes `SaveToBytes`, prefabs `SavePrefabToBytes` of the one root as prefab mode,
   other documents `ReadObject` + `WriteObject` with the asset named after its file as every Save does), and the file
   written only when the bytes differ. Left alone and listed: types not loaded (missing scripts), a prefab without one
-  root, the VFX graph / audio project open with unsaved changes. Not in play or prefab mode. The open scene's file is
+  root, the VFX graph / the Audio Studio's audio open with unsaved changes (the audio's `ProjectSettings/Audio.lelaudio`
+  is reserialized with ProjectSettings.asset, by its full path). Not in play or prefab mode. The open scene's file is
   read from disk too (its unsaved changes stay in the editor) and taken as the editor's own write (`sceneFileBase`,
   `sceneStamp`), so it neither reloads nor merges; the other assets reload in place through the watcher afterwards.
   Images are read from their headers only: `TextureImportBatch.BeginOnDemand` (an on-demand batch's textures read their

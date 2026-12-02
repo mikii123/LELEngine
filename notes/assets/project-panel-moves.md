@@ -6,13 +6,13 @@
   materials, audio clips and projects, UI sheets / documents / fonts, VFX graphs) and sets the loaded objects'
   `AssetPath` (setters made internal): loaded assets keep their identity and save to the new path. `MovedPath` maps a
   path. `EditorApplication.MoveAsset` also moves the scene path, prefab stages, the selection, the inspector lock,
-  Project.json scene lists and the project settings' audio project / input configuration paths; not in play mode.
+  Project.json scene lists and the project settings' input configuration path; not in play mode.
 - Delete (2026-11-21; before, assets could only be deleted outside the editor): `AssetDatabase.DeleteAsset(path)` sends
   a file with its meta, or a folder, to the Recycle Bin (`RecycleBin`: shell `SHFileOperationW` with FOF_ALLOWUNDO;
   deleted for good off Windows, `DeletesToRecycleBin`) and rebuilds the index; loaded copies stay loaded, as after a
   delete outside the editor. `EditorApplication.DeleteAssets(paths)` refuses play mode, the open scene and prefabs open
   in a stage (or a folder holding them), clears the selection and drops the deleted paths from Project.json's start /
-  build scenes and the project settings' audio project / input configuration. `ProjectPanel`: Delete in the context
+  build scenes and the project settings' input configuration. `ProjectPanel`: Delete in the context
   menus (file rows, "Delete N Files" on a multi-selection; folder rows; tree) and the Del key (tree: the shown folder;
   list: the picked folder or the selected files), then the "Delete assets" dialog (Enter / Delete confirms, Escape /
   Cancel). The panel's row clicks honour automation's `--ctrl` / `--shift` (`UIAutomation.InvokedCtrl`), as the

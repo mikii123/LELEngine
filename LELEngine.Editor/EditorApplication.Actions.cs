@@ -424,7 +424,7 @@ namespace LELEngine.Editor
 			all.Add(new EditorAction("Window/Audio Studio", () =>
 			{
 				if (audioStudio != null && audioStudio.IsOpen) audioStudio.Close();
-				else OpenAudioStudio(null, null);
+				else OpenAudioStudio();
 			})
 			{
 				Checked = () => audioStudio != null && audioStudio.IsOpen

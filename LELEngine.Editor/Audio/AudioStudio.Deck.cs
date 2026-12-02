@@ -398,7 +398,7 @@ namespace LELEngine.Editor.Audio
 				AudioEvent current = SelectedEvent;
 				if (Project == null)
 				{
-					ImGui.TextDisabled("No audio project open.");
+					ImGui.TextDisabled("No project open.");
 				}
 				else
 				{
@@ -1714,7 +1714,7 @@ namespace LELEngine.Editor.Audio
 				AudioEvent current = SelectedEvent;
 				if (current == null)
 				{
-					ImGui.TextDisabled(Project == null ? "No audio project open." : "No event selected.");
+					ImGui.TextDisabled(Project == null ? "No project open." : "No event selected.");
 				}
 				else
 				{

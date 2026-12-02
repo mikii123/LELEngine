@@ -33,9 +33,7 @@ namespace LELEngine.Editor.Audio
 			{
 				if (Project == null)
 				{
-					ImGui.TextDisabled("No audio project open.");
-					ImGui.TextDisabled("File > New Audio Project, or open a .lelaudio file.");
-					if (EditorGui.Button("New Audio Project...")) openNewProjectPopup = true;
+					ImGui.TextDisabled("No project open.");
 				}
 				else
 				{
@@ -46,6 +44,13 @@ namespace LELEngine.Editor.Audio
 					ImGui.Separator();
 					if (ImGui.BeginChild("##events_tree", NVector2.Zero))
 					{
+						if (Project.Events.Count == 0 && Project.Folders.Count == 0)
+						{
+							ImGui.PushTextWrapPos(0f);
+						ImGui.TextDisabled("No events yet: + Event, or right click here.");
+						ImGui.PopTextWrapPos();
+						}
+
 						DrawEventTree();
 						// Empty space: deselect, context menu for the root.
 						NVector2 rest = ImGui.GetContentRegionAvail();
@@ -276,7 +281,7 @@ namespace LELEngine.Editor.Audio
 			{
 				if (Project == null)
 				{
-					ImGui.TextDisabled("No audio project open.");
+					ImGui.TextDisabled("No project open.");
 				}
 				else
 				{
@@ -365,7 +370,7 @@ namespace LELEngine.Editor.Audio
 			{
 				if (Project == null)
 				{
-					ImGui.TextDisabled("No audio project open.");
+					ImGui.TextDisabled("No project open.");
 				}
 				else
 				{
@@ -424,7 +429,7 @@ namespace LELEngine.Editor.Audio
 			{
 				if (Project == null)
 				{
-					ImGui.TextDisabled("No audio project open.");
+					ImGui.TextDisabled("No project open.");
 				}
 				else
 				{

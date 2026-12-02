@@ -538,7 +538,6 @@ namespace LELEngine.Editor
 				if (EditorMenu.Item("Create Animator Controller")) StartCreate("AnimatorController", "NewAnimator");
 				if (EditorMenu.Item("Create Animation Clip")) StartCreate("AnimationClip", "NewClip");
 				if (EditorMenu.Item("Create Timeline")) StartCreate("Timeline", "NewTimeline");
-				if (EditorMenu.Item("Create Audio Project")) StartCreate("AudioProject", "Audio");
 				if (EditorMenu.Item("Create Input Configuration")) StartCreate("InputConfiguration", "Input");
 				if (EditorMenu.Item("Create Scene")) StartCreate("Scene", "NewScene");
 				if (EditorMenu.Item("Create UI Document (UXML)")) StartCreate("UXML", "NewDocument");
@@ -1462,10 +1461,6 @@ namespace LELEngine.Editor
 			{
 				editor.OpenVfxGraph(assetPath);
 			}
-			else if (assetPath.EndsWith(LELEngine.Audio.AudioProject.Extension, StringComparison.OrdinalIgnoreCase))
-			{
-				editor.OpenAudioStudio(assetPath, null);
-			}
 			else if (assetPath.EndsWith(LELEngine.Animation.AnimatorController.Extension, StringComparison.OrdinalIgnoreCase))
 			{
 				editor.OpenAnimator(assetPath);
@@ -1814,15 +1809,6 @@ namespace LELEngine.Editor
 					new LELEngine.Animation.TimelineAsset { name = name }.Save(AssetDatabase.ToAssetPath(target));
 					break;
 				}
-				case "AudioProject":
-				{
-					target = Absolute(Combine(folder, name + LELEngine.Audio.AudioProject.Extension));
-					EnsureNew(target);
-					LELEngine.Audio.AudioProject audioProject = LELEngine.Audio.AudioProject.CreateDefault(name);
-					audioProject.CreateEvent("New Event");
-					audioProject.Save(AssetDatabase.ToAssetPath(target));
-					break;
-				}
 				case "InputConfiguration":
 				{
 					target = Absolute(Combine(folder, name + ScriptableObjectAssets.Extension));
@@ -1877,10 +1863,6 @@ namespace LELEngine.Editor
 				if (kind == "VFX")
 				{
 					editor.OpenVfxGraph(selectedFile);
-				}
-				else if (kind == "AudioProject")
-				{
-					editor.OpenAudioStudio(selectedFile, null);
 				}
 				else if (kind == "InputConfiguration")
 				{

@@ -481,7 +481,7 @@ namespace LELEngine.Editor.Audio
 				UpdateLive(current);
 				if (current == null)
 				{
-					ImGui.TextDisabled(Project == null ? "No audio project open." : "Select an event in the Events panel, or create one.");
+					ImGui.TextDisabled(Project == null ? "No project open." : "Select an event in the Events panel, or create one (+ Event).");
 				}
 				else
 				{

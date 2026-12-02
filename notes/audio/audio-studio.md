@@ -5,8 +5,9 @@
   SustainPoint, `TransitionTimeline` (on a transition: `Length`, `SourceLength`, `DestinationStart`, `AudioFade`s),
   `AudioSnapshot` (mixer snapshot: `SnapshotBusValue`s with a volume and effect values, `Intensity` envelope),
   `AudioParameter`, `AudioBus`, `AudioBank`, effects LowPass / HighPass / Reverb / Delay, automation curves, AHDSR
-  envelopes, `BeatGrid`), `AudioProject.cs` (the ".lelaudio" asset: JSON document, one per game, cached by path;
-  `AudioImporter` meta settings of audio files; `AudioSettings` in `ProjectSettings.Audio`), `AudioClip.cs` (wav / ogg
+  envelopes, `BeatGrid`), `AudioProject.cs` (the project's audio: `ProjectSettings/Audio.lelaudio`, a JSON document
+  part of every project, `AudioProject.Current`; see "Audio built into every project" below; `AudioImporter` meta
+  settings of audio files; `AudioSettings` in `ProjectSettings.Audio`), `AudioClip.cs` (wav / ogg
   / mp3 assets, decoded on first use), `AudioDecoders.cs` (WAV built in, NVorbis, NLayer), `AudioDsp.cs` (biquad,
   Freeverb, delay), `AudioOutput.cs` (WASAPI shared mode on its own thread through COM interop, event driven,
   AUTOCONVERTPCM to 48 kHz float stereo; device loss / default device change reopens; no device = silent real-time
@@ -51,14 +52,15 @@
   sample data, in-memory sounds first; the player reads up to the in-memory end in one read (PCM16 slices without
   copies), streamed sounds open the file on demand. Load type per audio file: Decompress On Load (PCM16), Compressed
   In Memory (encoded file decoded at load), Streaming. The player loads the master bank, then the banks marked
-  AutoLoad (`GameLoader` step "audio"); the editor loads every bank of the project in memory from the clips.
+  AutoLoad (`GameLoader` step "audio"); the editor loads every bank of the project's audio in memory from the clips.
+  Every build writes the banks (a project whose audio was never saved gets an empty Master bank).
 - Editor in `LELEngine.Editor/Audio`: `AudioStudioWindow` (own OS window like the UI Builder), `AudioStudio` partials
   (core: undo snapshots, live update through `AudioSystem.ReloadFromProject` after each edit; Browser: Events /
   Banks / Parameters / Snapshots / Assets panels; Timeline: Event Editor with ruler, logic lane, track lanes, drag /
   trim / drop / context menus; Deck: property editors incl. playlists, conditions, envelopes, effects, automation
   curve editor; Mixer: strips with faders and meters), `AudioInspectors` (event picker for `AudioEventReference`
-  fields, emitter Play / Stop, snapshot trigger picker, audio file importer, audio project asset, Project Settings >
-  Audio), `AudioBankBuilder`. In edit mode the scene view camera is the listener; play mode uses `AudioListener` /
+  fields, emitter Play / Stop, snapshot trigger picker, audio file importer, Project Settings > Audio: what the audio
+  holds, Open Audio Studio, the system's settings), `AudioBankBuilder`. In edit mode the scene view camera is the listener; play mode uses `AudioListener` /
   `Camera.main`.
 - The studio looks like FMOD Studio (2026-10-21): `StudioUi` (palette, `ApplyStyle` on the studio's own ImGui
   context, widgets: `Knob` (drag up / down, Shift fine, double click resets; scales Linear / Logarithmic / Volume /
@@ -91,8 +93,9 @@
 - Track Solo (`AudioTrack.Solo`, compiled `CompiledTrack.Silent` = muted or another track soloed) is for auditioning:
   `AudioBankCompiler.WriteFile` clears it in the bank document, builds play every track. `EventInstance.GetTrackPeak`
   reads the last block's peak of a track.
-- Test hooks: `audiostudio=N;asset`, `audiostudioscreenshot=f1,f2;folder`, `audiocmd=N:cmd|cmd;M:cmd` (commands in
-  `AudioStudio.RunTestCommand`: newproject=, open=, newevent=, addsingle=Clip,Start,Length,
+- Test hooks: `audiostudio=N`, `audiostudioscreenshot=f1,f2;folder`, `audiocmd=N:cmd|cmd;M:cmd` (they run in a batch
+  editor too: `-batchmode -projectPath P -listen "audiostudio=5" "audiocmd=20:report"`, the studio laid out off screen;
+  CLI `screenshot "Audio Studio"`; commands in `AudioStudio.RunTestCommand`: revert, newevent=, addsingle=Clip,Start,Length,
   addsingleto=Track,Clip,Start,Length[,loop], addtransitionclip=Track,Clip,Start,Length, addloop=, addtempo=,
   adddest=Name,Pos, addtransition=Pos,DestName, addregion=Start,Length,DestName[,Quantization],
   addtransitiontimeline[=MarkerName] (opens it inline), closetransition, transition=Length,Source,Dest,FadeOut,FadeIn,
@@ -119,3 +122,39 @@
   the scripted studio (screenshots; injected drags of a destination piece's start and the source fade handle, undo),
   a build and the player (snapshot from the bank).
   Offline rendering outruns the streaming thread (render in paced chunks when testing streams).
+
+## Audio built into every project (2026-12-02)
+
+- The user's ask: the studio was made as a copy of FMOD Studio, so a fresh project showed "No audio project". Audio is
+  a feature of the engine: every project has it and it works with the engine without setup; no separate audio project
+  as in FMOD; only the Audio Studio editor is a window of its own.
+- The data: `ProjectSettings/Audio.lelaudio` (`AudioProject.FileName`, beside ProjectSettings.asset; not an asset, no
+  meta, not in the Project panel). `AudioProject.Open(file)` on the project's load (step "Loading the audio",
+  `EditorApplication.OpenProjectAudio`) makes it `AudioProject.Current`; without the file it is the defaults (the
+  master bus and bank) until the studio's Save writes it (the folder made when missing). `Close()` with the project.
+  `AudioProject.Read(file)` reads one without making it current (builds of a project not open). Not an `IAsset` any
+  more: `FilePath` (absolute), `IsSaved`, `ChangedOnDisk`, `ReloadIfChanged` (deleted: the defaults; a broken file is
+  read aside first and leaves the audio as it was; a locked one stays changed for another try). The old cache by
+  asset path (`Load`, `FindLoaded`, `Forget`, `AssetMoved`, `FindProjectPath`) and the asset type registration are
+  gone, and so is `AudioSettings.Project` (the GUID that chose one of several .lelaudio assets).
+- Gone from the editor: File > New Audio Project / Open in the studio, its "New audio project" popup, the Project
+  panel's Create > Audio Project and double click on .lelaudio, the .lelaudio inspector, the Audio Project picker of
+  Project Settings > Audio (now: what the audio holds, where it is kept, Open Audio Studio). `OpenAudioStudio(eventId)`
+  always shows `AudioProject.Current`. The studio's title is the game project's name (" *" with unsaved changes);
+  Save / Revert / Ctrl+S stay (the studio is saved on its own action, `notes/assets/when-things-are-written.md`).
+  An empty audio shows "No events yet: + Event, or right click here." in the Events panel.
+- Changed outside the editor: the ProjectSettings watcher (now also on deletes) → `RefreshSettingsIfChanged` →
+  `RefreshAudioIfChanged` (skipped while the studio holds unsaved edits; the studio's `OnProjectReloaded`, the banks
+  rebuilt, "[Editor] Reloaded the audio (changed on disk)"). Force Reserialize takes the file after
+  ProjectSettings.asset (left alone while the studio holds unsaved edits: `unsaved` takes full paths too).
+- Projects from before: with no `ProjectSettings/Audio.lelaudio`, the first .lelaudio under Assets moves there on load
+  and its meta goes (`MoveAudioProjectOutOfAssets`; a console line; others left in Assets are listed as unused).
+  Components keep working: `AudioEventReference` stores the event's id, never the file. New Frontier had no audio
+  project, so nothing of it moved.
+- Builds: `AudioBankBuilder.ProjectAudio(project)` (the open audio, else read from the file) and banks always built.
+- Verified 2026-12-02 (batch editor, scratchpad `AudioFresh` / `AudioLegacy`, nothing on screen): a fresh project opens
+  the studio on the defaults (Master bank loaded, 0 events, no file); `newevent` + `addparam` + `save` wrote
+  `ProjectSettings/Audio.lelaudio`; an outside edit of the event's path reloaded live (the studio showed Music/Battle);
+  a project with `Assets/Audio/Game.lelaudio` moved it on load (meta gone, 1 event in the Master bank). Not checked: a
+  game build of a project with audio after the change, the GUI editor's Project Settings > Audio tab, the main
+  editor's own windows with the studio open.

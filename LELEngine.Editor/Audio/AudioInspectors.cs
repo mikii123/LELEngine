@@ -10,8 +10,7 @@ namespace LELEngine.Editor.Audio
 {
 	/// <summary>
 	///     The audio system's inspectors in the editor's main window: the event picker of <see cref="AudioEventReference" />
-	///     fields, the emitter's preview buttons, the audio file and audio project asset inspectors, and the Audio tab
-	///     of the Project Settings.
+	///     fields, the emitter's preview buttons, the audio file inspector, and the Audio tab of the Project Settings.
 	/// </summary>
 	internal static class AudioInspectors
 	{
@@ -25,26 +24,23 @@ namespace LELEngine.Editor.Audio
 
 		#region PublicMethods
 
-		/// <summary>The game's audio project (loaded on demand), or null when the project has none.</summary>
-		public static AudioProject CurrentProject()
-		{
-			string path = AudioProject.FindProjectPath();
-			return path != null ? AudioProject.Load(path) : null;
-		}
-
-		/// <summary>The widget of an event reference field: a searchable list of the audio project's events; true when it changed.</summary>
+		/// <summary>The widget of an event reference field: a searchable list of the project's audio events; true when it changed.</summary>
 		public static bool DrawEventReferenceCombo(ref object value, InspectorContext context)
 		{
 			var reference = value is AudioEventReference existing ? existing : default;
-			AudioProject project = CurrentProject();
+			AudioProject project = AudioProject.Current;
 			AudioEvent current = project?.FindEvent(reference);
 			string shown = current != null ? current.Path : reference.IsNull ? "None (Audio Event)" : (reference.Path ?? reference.Guid) + "  (missing)";
 			bool changed = false;
 			if (EditorGui.BeginCombo("##event_ref", shown))
 			{
-				if (project == null)
+				if (project == null || project.Events.Count == 0)
 				{
-					ImGui.TextDisabled("No audio project: create one in Window > Audio Studio.");
+					ImGui.TextDisabled("No events yet: the Audio Studio makes them.");
+					if (project != null && EditorGui.Selectable("Open Audio Studio"))
+					{
+						context.Editor?.OpenAudioStudio();
+					}
 				}
 				else
 				{
@@ -82,9 +78,9 @@ namespace LELEngine.Editor.Audio
 				EditorGui.SetTooltip(current.Path + "\nGUID " + current.Id + "\n" + current.Tracks.Count + " tracks" + (current.Spatializer.Enabled ? ", 3D" : ", 2D") + "\nDouble click: open in the Audio Studio");
 			}
 
-			if (EditorGui.IsItemDoubleClicked() && current != null && project != null)
+			if (EditorGui.IsItemDoubleClicked() && current != null)
 			{
-				context.Editor?.OpenAudioStudio(project.AssetPath, current.Id);
+				context.Editor?.OpenAudioStudio(current.Id);
 			}
 
 			return changed;
@@ -94,11 +90,11 @@ namespace LELEngine.Editor.Audio
 		public static bool DrawEmitter(AudioEventEmitter emitter, InspectorContext context)
 		{
 			ImGui.Spacing();
-			AudioProject project = CurrentProject();
+			AudioProject project = AudioProject.Current;
 			AudioEvent audioEvent = project?.FindEvent(emitter.Event);
 			if (!emitter.Event.IsNull && audioEvent == null)
 			{
-				ImGui.TextColored(EditorStyle.Warning, "The event is missing from the audio project.");
+				ImGui.TextColored(EditorStyle.Warning, "The event is missing from the project's audio.");
 			}
 
 			float width = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * 0.5f;
@@ -126,9 +122,9 @@ namespace LELEngine.Editor.Audio
 				ImGui.TextDisabled(instance.State + " at " + instance.TimelinePosition.ToString("0.00") + " s, " + instance.VoiceCount + " voices");
 			}
 
-			if (audioEvent != null && project != null && EditorGui.SmallButton("Open in Audio Studio"))
+			if (audioEvent != null && EditorGui.SmallButton("Open in Audio Studio"))
 			{
-				context.Editor.OpenAudioStudio(project.AssetPath, audioEvent.Id);
+				context.Editor.OpenAudioStudio(audioEvent.Id);
 			}
 
 			return false;
@@ -138,14 +134,14 @@ namespace LELEngine.Editor.Audio
 		public static bool DrawSnapshotTrigger(AudioSnapshotTrigger trigger, InspectorContext context)
 		{
 			ImGui.Spacing();
-			AudioProject project = CurrentProject();
+			AudioProject project = AudioProject.Current;
 			FieldDrawer.Label("Pick Snapshot", null, context);
 			AudioSnapshot current = project?.FindSnapshotByName(trigger.Snapshot);
 			if (EditorGui.BeginCombo("##pick_snapshot", current != null ? current.Name : string.IsNullOrEmpty(trigger.Snapshot) ? "None" : trigger.Snapshot + "  (missing)"))
 			{
 				if (project == null || project.Snapshots.Count == 0)
 				{
-					ImGui.TextDisabled("No snapshots in the audio project (Audio Studio > Snapshots).");
+					ImGui.TextDisabled("No snapshots yet (Audio Studio > Snapshots).");
 				}
 				else
 				{
@@ -245,7 +241,7 @@ namespace LELEngine.Editor.Audio
 			}
 
 			ImGui.Spacing();
-			AudioProject project = CurrentProject();
+			AudioProject project = AudioProject.Current;
 			if (project != null)
 			{
 				int uses = 0;
@@ -260,21 +256,16 @@ namespace LELEngine.Editor.Audio
 					}
 				}
 
-				ImGui.TextDisabled("Used by " + uses + " instrument(s) of the audio project.");
+				ImGui.TextDisabled("Used by " + uses + " instrument(s) of the project's audio.");
 			}
 
 			AssetInspectors.DrawFileInfo(AssetDatabase.ToAbsolute(assetPath));
 		}
 
-		/// <summary>Inspector of the audio project asset: open it, and a summary.</summary>
-		public static void DrawProject(string assetPath, InspectorContext context)
+		/// <summary>The Audio tab of the Project Settings window: what the project's audio holds, and the audio system's settings.</summary>
+		public static bool DrawSettings(AudioSettings settings, InspectorContext context)
 		{
-			if (EditorGui.Button("Open in Audio Studio", new NVector2(-1, 0)))
-			{
-				context.Editor.OpenAudioStudio(assetPath, null);
-			}
-
-			AudioProject project = AudioProject.Load(assetPath);
+			AudioProject project = AudioProject.Current;
 			if (project != null)
 			{
 				int instruments = 0;
@@ -286,57 +277,17 @@ namespace LELEngine.Editor.Audio
 					}
 				}
 
+				ImGui.TextUnformatted($"{project.Events.Count} events, {instruments} instruments, {project.Buses.Count} buses, {project.Snapshots.Count} snapshots, {project.Banks.Count} banks");
+				ImGui.TextDisabled("Made in the Audio Studio, kept in ProjectSettings/" + AudioProject.FileName + (project.IsSaved ? "" : " (nothing saved yet)") + "; builds compile it into banks (Data/Audio/Banks).");
+				if (EditorGui.Button("Open Audio Studio", new NVector2(-1, 0)))
+				{
+					context.Editor?.OpenAudioStudio();
+				}
+
 				ImGui.Spacing();
-				ImGui.TextUnformatted($"{project.Events.Count} events, {instruments} instruments, {project.GlobalParameters.Count} global parameters, {project.Buses.Count} buses, {project.Banks.Count} banks");
-				string active = AudioProject.FindProjectPath();
-				if (!string.Equals(active, assetPath, StringComparison.OrdinalIgnoreCase))
-				{
-					ImGui.TextColored(EditorStyle.Warning, "Not the game's audio project (Project Settings > Audio chooses " + (active ?? "none") + ").");
-				}
-
-				foreach (AudioBank bank in project.Banks)
-				{
-					ImGui.BulletText(bank.Name + ": " + project.EventsOfBank(bank.Id).Count + " events" + (bank.AutoLoad ? ", loads at start" : ""));
-				}
 			}
 
-			AssetInspectors.DrawFileInfo(AssetDatabase.ToAbsolute(assetPath));
-		}
-
-		/// <summary>The Audio tab of the Project Settings window.</summary>
-		public static bool DrawSettings(AudioSettings settings, InspectorContext context)
-		{
-			ImGui.TextDisabled("The audio project's banks are compiled into builds (Data/Audio/Banks) and loaded at start.");
-			ImGui.Spacing();
-			bool changed = false;
-			FieldDrawer.Label("Audio Project", null, context);
-			List<string> projects = AssetDatabase.GetAllAssetPaths(AudioProject.Extension);
-			string currentPath = string.IsNullOrEmpty(settings.Project) ? null : AssetDatabase.GetPath(settings.Project);
-			string shown = currentPath ?? (projects.Count > 0 ? "Automatic (" + projects[0] + ")" : "None (create one in the Audio Studio)");
-			if (EditorGui.BeginCombo("##audioproject", shown))
-			{
-				if (EditorGui.Selectable("Automatic (the only .lelaudio file)", currentPath == null) && currentPath != null)
-				{
-					context.BeginEdit();
-					settings.Project = "";
-					context.EndEdit();
-					changed = true;
-				}
-
-				// By folder (levels).
-				int chosen = LevelList.OfPaths(projects).Draw(null, i => string.Equals(projects[i], currentPath, StringComparison.OrdinalIgnoreCase));
-				if (chosen >= 0 && !string.Equals(projects[chosen], currentPath, StringComparison.OrdinalIgnoreCase))
-				{
-					context.BeginEdit();
-					settings.Project = AssetDatabase.GetGuid(projects[chosen]) ?? "";
-					context.EndEdit();
-					changed = true;
-				}
-
-				EditorGui.EndCombo();
-			}
-
-			changed |= FieldDrawer.DrawFields(settings, context, filter: field => field.Name != nameof(AudioSettings.Project));
+			bool changed = FieldDrawer.DrawFields(settings, context);
 			ImGui.Spacing();
 			ImGui.TextDisabled("Device: " + AudioSystem.DeviceStatus);
 			if (changed)

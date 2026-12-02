@@ -60,7 +60,8 @@
 - Already worked: `ProjectSettings/Project.json` (`ReloadSettingsFile`, every field), `ProjectSettings.asset`
   (`ProjectSettings.Use`), models (`ImportChangedModels`), prefabs (`PrefabCache.ReloadChanged`, instances rebuilt),
   ScriptableObjects (`ScriptableObjectAssets.ReloadChanged`), .uss / .uxml (`UIAssets.ReloadChanged`), audio clips and
-  the audio project, game / editor / test scripts (domain reload), the open scene (see `notes/assets/scene-changed-on-disk.md`).
+  the project's audio (`ProjectSettings/Audio.lelaudio`, through the settings watcher: `RefreshAudioIfChanged`, made
+  or deleted too, not while the Audio Studio holds unsaved edits), game / editor / test scripts (domain reload), the open scene (see `notes/assets/scene-changed-on-disk.md`).
 - Did not, now do (all in place: the loaded objects keep their identity, so scenes, components and windows holding
   them follow; one console line "[Editor] Reloaded (changed on disk): ..." from `EditorApplication.ReloadChangedAssets`):
   - shaders and their includes: `ShaderProgram` keeps the files it read (`ReadStages(..., files)`: the .shader and

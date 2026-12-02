@@ -6,8 +6,8 @@ using LELEngine.Audio;
 namespace LELEngine.Editor.Audio
 {
 	/// <summary>
-	///     Writes the bank files of an audio project (game builds: Data/Audio/Banks; the Audio Studio's Build Banks:
-	///     Library/AudioBanks). Every bank of the project is written; stale bank files in the folder are removed first.
+	///     Writes the bank files of the project's audio (game builds: Data/Audio/Banks; the Audio Studio's Build Banks:
+	///     Library/AudioBanks). Every bank is written; stale bank files in the folder are removed first.
 	/// </summary>
 	internal static class AudioBankBuilder
 	{
@@ -18,7 +18,7 @@ namespace LELEngine.Editor.Audio
 		{
 			if (project == null)
 			{
-				log?.Invoke("No audio project: no banks.");
+				log?.Invoke("No audio: no banks.");
 				return true;
 			}
 
@@ -60,17 +60,18 @@ namespace LELEngine.Editor.Audio
 			// The master bank must exist for the player to find the others.
 			if (project.FindBankByName(AudioProject.MasterBankName) == null)
 			{
-				log?.Invoke("Warning: the audio project has no Master bank; the player loads nothing at start.");
+				log?.Invoke("Warning: the audio has no Master bank; the player loads nothing at start.");
 			}
 
 			return ok;
 		}
 
-		/// <summary>The audio project of the game project (project settings, else the only .lelaudio file), or null.</summary>
-		public static AudioProject FindProject()
+		/// <summary>The audio of a game project (ProjectSettings/Audio.lelaudio): the open one, else read from its file (the defaults without one).</summary>
+		public static AudioProject ProjectAudio(ProjectInfo project)
 		{
-			string path = AudioProject.FindProjectPath();
-			return path != null ? AudioProject.Load(path) : null;
+			string file = Path.GetFullPath(Path.Combine(project.SettingsPath, AudioProject.FileName));
+			AudioProject current = AudioProject.Current;
+			return current != null && string.Equals(current.FilePath, file, StringComparison.OrdinalIgnoreCase) ? current : AudioProject.Read(file);
 		}
 
 		#endregion

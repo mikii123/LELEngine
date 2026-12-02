@@ -6,23 +6,34 @@ using LELEngine.Serialization;
 namespace LELEngine.Audio
 {
 	/// <summary>
-	///     The audio project asset (".lelaudio" document: readable JSON in the editor, binary in builds): every event
-	///     with its tracks and logic, the global parameters, the mixer buses and the banks. The Audio Studio window
-	///     edits it; game builds compile it into bank files (<c>Audio/Banks/&lt;Bank&gt;.bank</c>) the player loads
-	///     without this asset. A game project has one audio project, found by <see cref="AudioSettings.Project" /> or
-	///     as the only ".lelaudio" file under Assets.
+	///     The game's audio, part of every project as its settings are (no audio project to make or choose): every event
+	///     with its tracks and logic, the global parameters, the mixer buses, the snapshots and the banks. One document,
+	///     <c>ProjectSettings/Audio.lelaudio</c> (readable JSON); a project without the file has the defaults (the master
+	///     bus and bank) until the Audio Studio saves it. The editor opens it with the project (<see cref="Open" />,
+	///     <see cref="Current" />); game builds compile it into bank files (<c>Audio/Banks/&lt;Bank&gt;.bank</c>) the
+	///     player loads without this document.
 	/// </summary>
-	public sealed class AudioProject : IAsset, ISerializationCallbackReceiver
+	public sealed class AudioProject : ISerializationCallbackReceiver
 	{
 		#region PublicFields
 
 		public const string Extension = ".lelaudio";
+
+		/// <summary>The document's name in a project's ProjectSettings folder.</summary>
+		public const string FileName = "Audio" + Extension;
+
 		public const string MasterBankId = "master";
 		public const string MasterBusId = "master";
 		public const string MasterBankName = "Master";
 
-		public string AssetPath { get; internal set; }
-		public string SubAssetName => null;
+		/// <summary>The open project's audio (the editor opens it with the project); null without one (a player reads its banks only).</summary>
+		public static AudioProject Current { get; private set; }
+
+		/// <summary>Absolute path of the document this audio is read from and saved to; null when it belongs to no file.</summary>
+		public string FilePath { get; private set; }
+
+		/// <summary>The document exists on disk (false: the defaults of a project whose audio was never saved).</summary>
+		public bool IsSaved => FilePath != null && File.Exists(FilePath);
 
 		[NonSerialized] public string name;
 
@@ -55,8 +66,8 @@ namespace LELEngine.Audio
 
 		#region PrivateFields
 
-		private static readonly Dictionary<string, AudioProject> cache = new Dictionary<string, AudioProject>(StringComparer.OrdinalIgnoreCase);
-		private static readonly Dictionary<string, DateTime> fileTimes = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+		/// <summary>The document's write time when it was last read or written (a change outside shows as another time).</summary>
+		[NonSerialized] private DateTime fileTime;
 
 		#endregion
 
@@ -64,96 +75,72 @@ namespace LELEngine.Audio
 
 		// ---------------------------------------------------------------- files
 
-		/// <summary>Loads (or returns the cached) project at a root-relative path. Unreadable files give an empty project.</summary>
-		public static AudioProject Load(string assetPath)
+		/// <summary>
+		///     Reads a project's audio from its document (<c>ProjectSettings/Audio.lelaudio</c>) and makes it
+		///     <see cref="Current" />: the defaults (the master bus and bank) when the file does not exist yet, or cannot
+		///     be read (logged).
+		/// </summary>
+		public static AudioProject Open(string file)
 		{
-			if (string.IsNullOrEmpty(assetPath))
+			Current = Read(file);
+			return Current;
+		}
+
+		/// <summary>The project closed: no audio is <see cref="Current" />.</summary>
+		public static void Close()
+		{
+			Current = null;
+		}
+
+		/// <summary>The audio of a document (the defaults when it does not exist or cannot be read), not made <see cref="Current" />.</summary>
+		public static AudioProject Read(string file)
+		{
+			if (string.IsNullOrEmpty(file))
 			{
-				return null;
+				throw new ArgumentException("No file for the audio", nameof(file));
 			}
 
-			assetPath = assetPath.Replace('\\', '/');
-			lock (cache)
-			{
-				AudioProject cached;
-				if (cache.TryGetValue(assetPath, out cached))
-				{
-					return cached;
-				}
-			}
-
+			file = Path.GetFullPath(file);
 			AudioProject project = null;
-			string file = AssetDatabase.ToAbsolute(assetPath);
-			try
+			if (File.Exists(file))
 			{
-				byte[] data = File.ReadAllBytes(file);
-				if (Documents.IsDocument(data))
+				try
 				{
-					project = Documents.ReadObject(data, typeof(AudioProject), null, new SerializationContext { Location = assetPath }) as AudioProject;
+					byte[] data = File.ReadAllBytes(file);
+					if (Documents.IsDocument(data))
+					{
+						project = Documents.ReadObject(data, typeof(AudioProject), null, new SerializationContext { Location = file }) as AudioProject;
+					}
+					else
+					{
+						Debug.LogError($"[Audio] {file} is not an audio document; the audio starts from the defaults");
+					}
 				}
-				else
+				catch (Exception e)
 				{
-					Debug.LogError($"[Audio] {assetPath} is not an audio project document");
+					Debug.LogError($"[Audio] Cannot read {file}: {e.Message}; the audio starts from the defaults");
 				}
-			}
-			catch (Exception e)
-			{
-				Debug.LogError($"[Audio] Cannot load {assetPath}: {e.Message}");
 			}
 
 			project = project ?? new AudioProject();
-			project.AssetPath = assetPath;
-			project.name = Path.GetFileNameWithoutExtension(assetPath);
+			project.FilePath = file;
+			project.name = Path.GetFileNameWithoutExtension(file);
+			project.fileTime = SafeWriteTime(file);
 			project.EnsureDefaults();
-			lock (cache)
-			{
-				cache[assetPath] = project;
-				fileTimes[assetPath] = SafeWriteTime(file);
-			}
-
 			return project;
 		}
 
-		/// <summary>The cached project of an asset path when it was loaded (null otherwise).</summary>
-		public static AudioProject FindLoaded(string assetPath)
+		/// <summary>Writes the audio to its document in <see cref="Documents.FileFormat" /> (the folder made when missing).</summary>
+		public void Save()
 		{
-			lock (cache)
+			if (string.IsNullOrEmpty(FilePath))
 			{
-				AudioProject project;
-				return assetPath != null && cache.TryGetValue(assetPath.Replace('\\', '/'), out project) ? project : null;
-			}
-		}
-
-		/// <summary>Every loaded project.</summary>
-		public static List<AudioProject> Loaded
-		{
-			get
-			{
-				lock (cache)
-				{
-					return new List<AudioProject>(cache.Values);
-				}
-			}
-		}
-
-		/// <summary>Writes the project to its asset file (or a new one) in <see cref="Documents.FileFormat" />.</summary>
-		public void Save(string assetPath = null)
-		{
-			assetPath = assetPath ?? AssetPath;
-			if (string.IsNullOrEmpty(assetPath))
-			{
-				throw new InvalidOperationException("The audio project has no asset path");
+				throw new InvalidOperationException("The audio belongs to no file");
 			}
 
-			AssetPath = assetPath.Replace('\\', '/');
-			name = Path.GetFileNameWithoutExtension(AssetPath);
-			string file = AssetDatabase.ToAbsolute(AssetPath);
-			Documents.WriteObjectFile(file, this);
-			lock (cache)
-			{
-				cache[AssetPath] = this;
-				fileTimes[AssetPath] = SafeWriteTime(file);
-			}
+			Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+			Documents.WriteObjectFile(FilePath, this);
+			fileTime = SafeWriteTime(FilePath);
 		}
 
 		/// <summary>The project as a document (undo snapshots, copies).</summary>
@@ -176,109 +163,56 @@ namespace LELEngine.Audio
 			MarkChanged();
 		}
 
-		/// <summary>Independent copy (same asset path, own objects).</summary>
+		/// <summary>Independent copy (same file, own objects).</summary>
 		public AudioProject Clone()
 		{
 			var copy = Documents.ReadObject(ToBytes(), typeof(AudioProject), null) as AudioProject ?? new AudioProject();
-			copy.AssetPath = AssetPath;
+			copy.FilePath = FilePath;
 			copy.name = name;
 			copy.EnsureDefaults();
 			return copy;
 		}
 
-		public static void ClearCache()
-		{
-			lock (cache)
-			{
-				cache.Clear();
-				fileTimes.Clear();
-			}
-		}
-
-		/// <summary>A file or folder moved: the loaded projects keep their identity under the new path.</summary>
-		internal static void AssetMoved(string fromPath, string toPath)
-		{
-			lock (cache)
-			{
-				AssetDatabase.RekeyMoved(cache, fromPath, toPath, (project, path) => project.AssetPath = path);
-				AssetDatabase.RekeyMoved(fileTimes, fromPath, toPath);
-			}
-		}
-
-		/// <summary>Drops a cached project (its file was deleted or replaced) so the next use reloads it.</summary>
-		public static void Forget(string assetPath)
-		{
-			lock (cache)
-			{
-				cache.Remove(assetPath.Replace('\\', '/'));
-				fileTimes.Remove(assetPath.Replace('\\', '/'));
-			}
-		}
+		/// <summary>The document changed outside since it was last read or written (git, a text editor; made or deleted too).</summary>
+		public bool ChangedOnDisk => FilePath != null && SafeWriteTime(FilePath) != fileTime;
 
 		/// <summary>
-		///     Loaded projects whose files changed outside (git, a text editor) read their files again (unless
-		///     <paramref name="skip" /> says a project must keep its unsaved edits). Returns the reloaded ones.
+		///     The document changed outside (<see cref="ChangedOnDisk" />): reads it again into this object (deleted: the
+		///     defaults), so everything holding it follows. True when it reloaded; a file still being written (locked)
+		///     stays <see cref="ChangedOnDisk" /> for another try.
 		/// </summary>
-		public static List<AudioProject> ReloadChanged(Func<AudioProject, bool> skip = null)
+		public bool ReloadIfChanged()
 		{
-			var reloaded = new List<AudioProject>();
-			List<KeyValuePair<string, AudioProject>> entries;
-			lock (cache)
+			if (!ChangedOnDisk)
 			{
-				entries = new List<KeyValuePair<string, AudioProject>>(cache);
+				return false;
 			}
 
-			foreach (KeyValuePair<string, AudioProject> entry in entries)
+			DateTime time = SafeWriteTime(FilePath);
+			byte[] data;
+			try
 			{
-				string file = AssetDatabase.ToAbsolute(entry.Key);
-				if (!File.Exists(file))
-				{
-					continue;
-				}
-
-				DateTime time = SafeWriteTime(file);
-				DateTime known;
-				lock (cache)
-				{
-					fileTimes.TryGetValue(entry.Key, out known);
-				}
-
-				if (time == known || (skip != null && skip(entry.Value)))
-				{
-					continue;
-				}
-
-				try
-				{
-					entry.Value.ApplyBytes(File.ReadAllBytes(file));
-					lock (cache)
-					{
-						fileTimes[entry.Key] = time;
-					}
-
-					reloaded.Add(entry.Value);
-				}
-				catch (Exception e)
-				{
-					Debug.LogWarning($"[Audio] {entry.Key} changed on disk but cannot be read: {e.Message}");
-				}
+				data = File.Exists(FilePath) ? File.ReadAllBytes(FilePath) : new AudioProject().ToBytes();
+			}
+			catch (IOException)
+			{
+				return false;
 			}
 
-			return reloaded;
-		}
-
-		/// <summary>The asset path of the game project's audio project: the one project settings name, else the only ".lelaudio" file; null when there is none.</summary>
-		public static string FindProjectPath()
-		{
-			string guid = ProjectSettings.Current.Audio?.Project;
-			string path = string.IsNullOrEmpty(guid) ? null : AssetDatabase.GetPath(guid);
-			if (path != null)
+			fileTime = time;
+			try
 			{
-				return path;
+				// Read aside first: a broken file (a merge conflict) leaves the audio as it was.
+				Documents.ReadObject(data, typeof(AudioProject), null, new SerializationContext { Location = FilePath });
+			}
+			catch (Exception e)
+			{
+				Debug.LogWarning($"[Audio] {FilePath} changed on disk but cannot be read: {e.Message}; the audio stays as it was");
+				return false;
 			}
 
-			List<string> all = AssetDatabase.GetAllAssetPaths(Extension);
-			return all.Count > 0 ? all[0] : null;
+			ApplyBytes(data);
+			return true;
 		}
 
 		// ---------------------------------------------------------------- content
@@ -686,7 +620,7 @@ namespace LELEngine.Audio
 
 		public override string ToString()
 		{
-			return name ?? AssetPath ?? "AudioProject";
+			return name ?? "Audio";
 		}
 
 		#endregion
@@ -782,13 +716,10 @@ namespace LELEngine.Audio
 	{
 		#region PublicFields
 
-		/// <summary>GUID of the game's audio project asset; empty: the only ".lelaudio" file under Assets.</summary>
-		public string Project = "";
-
 		/// <summary>Volume of the master bus at start, in decibels.</summary>
 		public float MasterVolumeDb;
 
-		/// <summary>Real voices mixed at once at most (the audio project's value when 0).</summary>
+		/// <summary>Real voices mixed at once at most (the audio's own value, Audio Studio, when 0).</summary>
 		public int MaxVoices;
 
 		/// <summary>Length of the output buffer in milliseconds (latency against safety from dropouts).</summary>

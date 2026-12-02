@@ -79,9 +79,10 @@ namespace LELEngine.Editor
 				unsavedAssets.Add(graph.AssetPath);
 			}
 
-			if (audioStudio != null && audioStudio.IsOpen && audioStudio.Studio.Dirty && audioStudio.Studio.AssetPath != null)
+			if (audioStudio != null && audioStudio.IsOpen && audioStudio.Studio.Dirty && audioStudio.Studio.Project?.FilePath != null)
 			{
-				unsavedAssets.Add(audioStudio.Studio.AssetPath);
+				// Outside Assets: by its full path.
+				unsavedAssets.Add(audioStudio.Studio.Project.FilePath);
 			}
 
 			reserializer = new AssetReserializer(Project, unsavedAssets);

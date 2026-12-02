@@ -81,7 +81,7 @@ namespace LELEngine.Audio
 		/// <summary>Relative folder of the banks inside a build's data folder.</summary>
 		public const string BanksSubfolder = "Audio/Banks";
 
-		/// <summary>The audio project banks are built from in memory (the editor); null in a build.</summary>
+		/// <summary>The project's audio banks are built from in memory (the editor); null in a build.</summary>
 		public static AudioProject SourceProject { get; private set; }
 
 		public static IReadOnlyList<LoadedBank> LoadedBanks => banks;
@@ -899,7 +899,7 @@ namespace LELEngine.Audio
 				AudioBank definition = project.FindBankByName(name);
 				if (definition == null)
 				{
-					Debug.LogWarning($"[Audio] The audio project has no bank '{name}'");
+					Debug.LogWarning($"[Audio] The project's audio has no bank '{name}'");
 					return null;
 				}
 

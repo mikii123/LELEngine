@@ -385,7 +385,7 @@ namespace LELEngine.Audio
 	{
 		#region PublicFields
 
-		[Tooltip("The snapshot's name in the audio project.")] public string Snapshot = "";
+		[Tooltip("The snapshot's name (Audio Studio > Snapshots).")] public string Snapshot = "";
 
 		[Tooltip("When the snapshot fades in.")] public EmitterGameEvent StartEvent = EmitterGameEvent.ObjectEnable;
 

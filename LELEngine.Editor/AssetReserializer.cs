@@ -54,7 +54,7 @@ namespace LELEngine.Editor
 
 		#region Constructors
 
-		/// <param name="unsavedAssets">Asset paths a tool holds unsaved changes of (VFX Graph, Audio Studio): left alone.</param>
+		/// <param name="unsavedAssets">Asset paths (or full paths of files outside Assets) a tool holds unsaved changes of (VFX Graph, Audio Studio): left alone.</param>
 		public AssetReserializer(ProjectInfo project, IEnumerable<string> unsavedAssets)
 		{
 			this.project = project;
@@ -66,7 +66,7 @@ namespace LELEngine.Editor
 
 		#region PublicMethods
 
-		/// <summary>The project's document files in a fixed order: Assets (every folder but hidden ones) and ProjectSettings.asset.</summary>
+		/// <summary>The project's document files in a fixed order: Assets (every folder but hidden ones), ProjectSettings.asset and the audio (Audio.lelaudio).</summary>
 		public static List<string> CollectFiles(ProjectInfo project)
 		{
 			var result = new List<string>();
@@ -85,6 +85,12 @@ namespace LELEngine.Editor
 			if (File.Exists(project.ProjectSettingsFile))
 			{
 				result.Add(Path.GetFullPath(project.ProjectSettingsFile));
+			}
+
+			string audio = Path.Combine(project.SettingsPath, LELEngine.Audio.AudioProject.FileName);
+			if (File.Exists(audio))
+			{
+				result.Add(Path.GetFullPath(audio));
 			}
 
 			return result;
@@ -223,7 +229,7 @@ namespace LELEngine.Editor
 		{
 			string display = Display(file);
 			string assetPath = AssetDatabase.ToAssetPath(file);
-			if (assetPath != null && unsaved.Contains(assetPath))
+			if ((assetPath != null && unsaved.Contains(assetPath)) || unsaved.Contains(Path.GetFullPath(file)))
 			{
 				Skipped.Add(display + ": open with unsaved changes");
 				return;

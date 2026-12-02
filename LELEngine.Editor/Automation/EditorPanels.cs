@@ -143,7 +143,7 @@ namespace LELEngine.Editor.Automation
 			{
 				if (value && editor.AudioStudioWindow == null)
 				{
-					editor.OpenAudioStudio(null, null);
+					editor.OpenAudioStudio();
 				}
 				else if (!value)
 				{
@@ -163,7 +163,7 @@ namespace LELEngine.Editor.Automation
 
 		public void Focus()
 		{
-			editor.OpenAudioStudio(null, null);
+			editor.OpenAudioStudio();
 		}
 
 		#endregion

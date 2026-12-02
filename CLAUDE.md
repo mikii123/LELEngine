@@ -182,7 +182,8 @@
 - `notes/animation/animation-system.md`: clips, Animator, state machines, the Animation window.
 - `notes/animation/timeline.md`: Timeline (Unity's, with Audio Studio's logic).
 - `notes/animation/animation-curve.md`: `AnimationCurve` and the curve editor.
-- `notes/audio/audio-studio.md`: audio: FMOD-like events, banks, Audio Studio.
+- `notes/audio/audio-studio.md`: audio: FMOD-like events, banks, Audio Studio; the audio built into every project
+  (`ProjectSettings/Audio.lelaudio`, no audio project to make or choose).
 - `notes/ui/runtime-ui-additions.md`: `Time.timeScale`, panel navigation, Painter2D, SVG, render textures in the UI,
   layout fixes, drop downs, USS transitions (made for a game's station UI).
 - `notes/ui/text-distance-field.md`: UI text: distance field range, shadows and outlines.

@@ -257,7 +257,7 @@ namespace LELEngine.Audio
 	}
 
 	/// <summary>
-	///     A reference to an event of the project's audio project, as components store it: the event's GUID (stable
+	///     A reference to an event of the project's audio, as components store it: the event's GUID (stable
 	///     across renames) with its path for display and as a fallback. The inspector draws it as an event picker.
 	/// </summary>
 	[Serializable]

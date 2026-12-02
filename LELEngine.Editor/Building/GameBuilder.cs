@@ -345,18 +345,15 @@ namespace LELEngine.Editor
 			//      and this thread has the GL context; the player reads them on worker threads instead of making them.
 			log(VolumeBaker.Collect(project, buildScenes, Path.Combine(data, LELEngine.Volumetrics.VolumeCache.BuildFolder), log).ToString());
 
-			// 4c. Audio: the audio project compiled into bank files (Data/Audio/Banks/<Bank>.bank): the events with their
-			//     sounds stored as their import settings say. The player loads the master bank at start; the .lelaudio
-			//     asset and the source audio files do not ship.
-			LELEngine.Audio.AudioProject audioProject = Audio.AudioBankBuilder.FindProject();
-			if (audioProject != null)
+			// 4c. Audio: the project's audio (ProjectSettings/Audio.lelaudio, part of every project) compiled into bank files
+			//     (Data/Audio/Banks/<Bank>.bank): the events with their sounds stored as their import settings say. The player
+			//     loads the master bank at start; the .lelaudio document and the source audio files do not ship.
+			LELEngine.Audio.AudioProject audioProject = Audio.AudioBankBuilder.ProjectAudio(project);
+			log("Building audio banks" + (audioProject.IsSaved ? "" : " (the project's audio is the defaults)") + "...");
+			if (!Audio.AudioBankBuilder.BuildAll(audioProject, Path.Combine(data, "Audio", "Banks"), log))
 			{
-				log("Building audio banks from " + audioProject.AssetPath + "...");
-				if (!Audio.AudioBankBuilder.BuildAll(audioProject, Path.Combine(data, "Audio", "Banks"), log))
-				{
-					log("Error: the audio banks could not be built.");
-					return false;
-				}
+				log("Error: the audio banks could not be built.");
+				return false;
 			}
 
 			// 5. Project settings (physics, lighting quality), binary like the assets; the defaults when the project has none.

@@ -24,7 +24,7 @@ namespace LELEngine.Editor.Audio
 			{
 				if (Project == null)
 				{
-					ImGui.TextDisabled("No audio project open.");
+					ImGui.TextDisabled("No project open.");
 				}
 				else
 				{

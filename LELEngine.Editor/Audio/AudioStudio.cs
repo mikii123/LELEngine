@@ -10,7 +10,8 @@ using NVector4 = System.Numerics.Vector4;
 namespace LELEngine.Editor.Audio
 {
 	/// <summary>
-	///     The Audio Studio: edits the game's audio project the way FMOD Studio edits its projects. Events in folders
+	///     The Audio Studio: edits the project's audio (<see cref="AudioProject.Current" />, part of every project:
+	///     ProjectSettings/Audio.lelaudio; no audio project to make or open, as FMOD Studio has). Events in folders
 	///     (the Events panel), each with tracks of instruments on a timeline and on parameter sheets (the Event Editor),
 	///     the logic markers (loops, transitions, tempo, sustain points), the properties of whatever is selected (the
 	///     Deck), the event's own settings and its parameters with live sliders (the Overview), the mixer buses with
@@ -23,9 +24,10 @@ namespace LELEngine.Editor.Audio
 		#region PublicFields
 
 		public AudioProject Project { get; private set; }
-		public string AssetPath => Project?.AssetPath;
 		public bool Dirty { get; private set; }
-		public string Title => (AssetPath ?? "No audio project") + (Dirty ? " *" : "");
+
+		/// <summary>The menu bar's title: the game project the audio belongs to, with a mark for unsaved changes.</summary>
+		public string Title => (editor.Project?.Name ?? "No project") + (Dirty ? " *" : "");
 
 		/// <summary>The event open in the editor.</summary>
 		public AudioEvent SelectedEvent => Project?.FindEvent(selectedEventId);
@@ -116,8 +118,6 @@ namespace LELEngine.Editor.Audio
 		private bool openRenamePopup;
 		private string renameBuffer = "";
 		private Selection renameTarget;
-		private bool openNewProjectPopup;
-		private string newProjectPath = "Audio/Audio.lelaudio";
 		private bool openNewFolderPopup;
 		private string newFolderPath = "Folder";
 		private string pendingDeleteEvent;
@@ -150,29 +150,32 @@ namespace LELEngine.Editor.Audio
 
 		#region PublicMethods
 
-		/// <summary>Opens the audio project at an asset path (the audio system's project, so edits apply live).</summary>
-		public void Open(string assetPath, string eventId = null)
+		/// <summary>Shows the project's audio (the audio system's source too, so edits apply live); the editor calls it when the studio opens.</summary>
+		public void Open(AudioProject project)
 		{
-			// The project itself, unsaved: nothing to open, its changes stay.
-			if (string.IsNullOrEmpty(assetPath) || (Dirty && string.Equals(AssetPath, assetPath, StringComparison.OrdinalIgnoreCase)))
+			if (project == null || project == Project)
 			{
 				return;
 			}
 
-			ConfirmUnsaved(() =>
+			StopPreview();
+			Project = project;
+			savedState = project.ToBytes();
+			Dirty = false;
+			undoStack.Clear();
+			redoStack.Clear();
+			editSnapshot = null;
+			selectedEventId = project.Events.Count > 0 ? project.Events[0].Id : null;
+			selection = selectedEventId != null ? Selection.Of(SelectionKind.Event, selectedEventId) : default;
+			currentSheet = null;
+			expandedTransitionId = null;
+			if (AudioSystem.SourceProject != project)
 			{
-				OpenNow(assetPath);
-				if (eventId != null)
-				{
-					ShowEvent(eventId);
-				}
-			});
-		}
+				AudioSystem.UseProject(project);
+				AudioSystem.ReloadFromProject();
+			}
 
-		/// <summary>Creates an audio project at the asset path and opens it.</summary>
-		public void CreateProject(string assetPath)
-		{
-			ConfirmUnsaved(() => CreateProjectNow(assetPath));
+			EnsureBanksLoaded();
 		}
 
 		public bool Save()
@@ -185,11 +188,9 @@ namespace LELEngine.Editor.Audio
 			try
 			{
 				Project.Save();
-				AssetDatabase.EnsureMeta(Project.AssetPath);
 				savedState = Project.ToBytes();
 				Dirty = false;
-				editor.NotifyAssetsChanged();
-				SetStatus("Saved " + Project.AssetPath);
+				SetStatus("Saved");
 				return true;
 			}
 			catch (Exception e)
@@ -200,17 +201,17 @@ namespace LELEngine.Editor.Audio
 			}
 		}
 
-		/// <summary>Reloads the project from its file, discarding the unsaved changes.</summary>
+		/// <summary>Reads the audio from its file again (the defaults when it was never saved), discarding the unsaved changes.</summary>
 		public void Revert()
 		{
-			if (Project == null || string.IsNullOrEmpty(Project.AssetPath))
+			if (Project == null || string.IsNullOrEmpty(Project.FilePath))
 			{
 				return;
 			}
 
 			try
 			{
-				Project.ApplyBytes(File.ReadAllBytes(AssetDatabase.ToAbsolute(Project.AssetPath)));
+				Project.ApplyBytes(Project.IsSaved ? File.ReadAllBytes(Project.FilePath) : new AudioProject().ToBytes());
 				savedState = Project.ToBytes();
 				Dirty = false;
 				undoStack.Clear();
@@ -310,8 +311,8 @@ namespace LELEngine.Editor.Audio
 		}
 
 		/// <summary>
-		///     Scripted editing for automated tests (arguments separated by commas): newproject=Path, open=Path,
-		///     event=Path (select), play, stop, param=Name:Value, newevent=Path, addsingle=Clip,Start,Length (to the
+		///     Scripted editing for automated tests (arguments separated by commas): revert (the file's state, or the
+		///     defaults), event=Path (select), play, stop, param=Name:Value, newevent=Path, addsingle=Clip,Start,Length (to the
 		///     first track), addtrack, addloop=Start,Length, addtempo=Bpm, adddest=Name,Position,
 		///     addtransition=Position,DestinationName, sheet=ParameterName (or "timeline"), addparam=Name,Min,Max,
 		///     select=instrument:Id | track:Id | marker:Id, undo, redo, save, buildbanks=Folder, report (logs the state),
@@ -345,8 +346,7 @@ namespace LELEngine.Editor.Audio
 					break;
 				}
 				case "newevent": CreateEvent(arg); break;
-				case "newproject": CreateProject(arg); break;
-				case "open": Open(arg); break;
+				case "revert": Revert(); break;
 				case "addtransitiontimeline":
 				{
 					// On the selected transition marker, or the one named.
@@ -566,7 +566,7 @@ namespace LELEngine.Editor.Audio
 						foreach (AudioTrack track in e.Tracks) instruments += track.Instruments.Count;
 					}
 
-					Debug.Log($"[Audio Studio] project={Project?.AssetPath ?? "none"} events={Project?.Events.Count ?? 0} selected={(e != null ? e.Path : "none")} tracks={e?.Tracks.Count ?? 0} instruments={instruments} markers={e?.Markers.Count ?? 0} snapshots={Project?.Snapshots.Count ?? 0} selection={selection.Kind}:{selection.Id} dirty={Dirty} undo={undoStack.Count} redo={redoStack.Count} preview={(Preview != null ? Preview.State.ToString() : "none")} position={(Preview != null ? Preview.TimelinePosition.ToString("0.000") : "-")} transition={(Preview != null ? Preview.Playback.ActiveTransitionIndex + "@" + Preview.Playback.TransitionSeconds.ToString("0.000") : "-")} sheet={currentSheet ?? "timeline"} activesnapshots={AudioSystem.ActiveSnapshots} status=\"{status}\" device=\"{AudioSystem.DeviceStatus}\" voices={AudioSystem.ActiveVoices}");
+					Debug.Log($"[Audio Studio] file={Project?.FilePath ?? "none"} saved={Project?.IsSaved ?? false} events={Project?.Events.Count ?? 0} selected={(e != null ? e.Path : "none")} tracks={e?.Tracks.Count ?? 0} instruments={instruments} markers={e?.Markers.Count ?? 0} snapshots={Project?.Snapshots.Count ?? 0} selection={selection.Kind}:{selection.Id} dirty={Dirty} undo={undoStack.Count} redo={redoStack.Count} preview={(Preview != null ? Preview.State.ToString() : "none")} position={(Preview != null ? Preview.TimelinePosition.ToString("0.000") : "-")} transition={(Preview != null ? Preview.Playback.ActiveTransitionIndex + "@" + Preview.Playback.TransitionSeconds.ToString("0.000") : "-")} sheet={currentSheet ?? "timeline"} activesnapshots={AudioSystem.ActiveSnapshots} status=\"{status}\" device=\"{AudioSystem.DeviceStatus}\" voices={AudioSystem.ActiveVoices}");
 					TransitionTimeline shown = ExpandedTransition?.Timeline;
 					if (shown != null)
 					{
@@ -632,60 +632,6 @@ namespace LELEngine.Editor.Audio
 			Action continuation = pendingAfterAnswer;
 			pendingAfterAnswer = null;
 			continuation?.Invoke();
-		}
-
-		private void OpenNow(string assetPath)
-		{
-			StopPreview();
-			AudioProject project = AudioProject.Load(assetPath);
-			if (project == null)
-			{
-				SetStatus("Cannot open " + assetPath);
-				return;
-			}
-
-			Project = project;
-			savedState = project.ToBytes();
-			Dirty = false;
-			undoStack.Clear();
-			redoStack.Clear();
-			editSnapshot = null;
-			selectedEventId = project.Events.Count > 0 ? project.Events[0].Id : null;
-			selection = selectedEventId != null ? Selection.Of(SelectionKind.Event, selectedEventId) : default;
-			currentSheet = null;
-			expandedTransitionId = null;
-			if (AudioSystem.SourceProject != project)
-			{
-				AudioSystem.UseProject(project);
-				AudioSystem.ReloadFromProject();
-			}
-
-			EnsureBanksLoaded();
-			SetStatus("Opened " + assetPath);
-		}
-
-		private void CreateProjectNow(string assetPath)
-		{
-			assetPath = assetPath.Replace('\\', '/').TrimStart('/');
-			if (!assetPath.EndsWith(AudioProject.Extension, StringComparison.OrdinalIgnoreCase))
-			{
-				assetPath += AudioProject.Extension;
-			}
-
-			string absolute = AssetDatabase.ToAbsolute(assetPath);
-			if (File.Exists(absolute))
-			{
-				SetStatus("A file with this name exists already: " + assetPath);
-				return;
-			}
-
-			AudioProject project = AudioProject.CreateDefault(Path.GetFileNameWithoutExtension(assetPath));
-			project.CreateEvent("New Event");
-			project.Save(assetPath);
-			AssetDatabase.EnsureMeta(assetPath);
-			editor.NotifyAssetsChanged();
-			AudioProject.Forget(assetPath);
-			OpenNow(assetPath);
 		}
 
 		// ---------------------------------------------------------------- edits and undo
@@ -1182,20 +1128,6 @@ namespace LELEngine.Editor.Audio
 
 			if (EditorMenu.Begin("File"))
 			{
-				if (EditorMenu.Item("New Audio Project...")) openNewProjectPopup = true;
-				if (EditorMenu.Begin("Open"))
-				{
-					List<string> projects = AssetDatabase.GetAllAssetPaths(AudioProject.Extension);
-					if (projects.Count == 0) ImGui.TextDisabled("No .lelaudio files in the project");
-					foreach (string path in projects)
-					{
-						if (EditorMenu.Item(path)) Open(path);
-					}
-
-					EditorMenu.End();
-				}
-
-				ImGui.Separator();
 				if (EditorMenu.Item("Save", "Ctrl+S", false, Project != null)) Save();
 				if (EditorMenu.Item("Revert", "", false, Project != null && Dirty)) Revert();
 				ImGui.Separator();
@@ -1415,12 +1347,6 @@ namespace LELEngine.Editor.Audio
 				openRenamePopup = false;
 			}
 
-			if (openNewProjectPopup)
-			{
-				ImGui.OpenPopup("New audio project");
-				openNewProjectPopup = false;
-			}
-
 			if (openNewFolderPopup)
 			{
 				ImGui.OpenPopup("New folder##audio");
@@ -1435,7 +1361,7 @@ namespace LELEngine.Editor.Audio
 			ImGui.SetNextWindowPos(EditorGui.ViewportCenter(), ImGuiCond.Appearing, new NVector2(0.5f, 0.5f));
 			if (ImGui.BeginPopupModal("Unsaved changes##audio", ImGuiWindowFlags.AlwaysAutoResize))
 			{
-				ImGui.Text("The audio project has unsaved changes.");
+				ImGui.Text("The project's audio has unsaved changes.");
 				if (EditorGui.Button("Save", new NVector2(110, 0)))
 				{
 					if (Save())
@@ -1514,25 +1440,6 @@ namespace LELEngine.Editor.Audio
 				if ((EditorGui.Button("Rename", new NVector2(110, 0)) || enter) && !string.IsNullOrWhiteSpace(renameBuffer))
 				{
 					ApplyRename(renameTarget, renameBuffer.Trim());
-					ImGui.CloseCurrentPopup();
-				}
-
-				ImGui.SameLine();
-				if (EditorGui.Button("Cancel", new NVector2(110, 0))) ImGui.CloseCurrentPopup();
-				ImGui.EndPopup();
-			}
-
-			ImGui.SetNextWindowPos(EditorGui.ViewportCenter(), ImGuiCond.Appearing, new NVector2(0.5f, 0.5f));
-			if (ImGui.BeginPopupModal("New audio project", ImGuiWindowFlags.AlwaysAutoResize))
-			{
-				ImGui.Text("Asset path of the new audio project (inside Assets):");
-				if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
-				ImGui.SetNextItemWidth(360);
-				bool enter = EditorGui.InputText("##projectpath", ref newProjectPath, 256, ImGuiInputTextFlags.EnterReturnsTrue);
-				ImGui.TextDisabled("A game has one audio project; a second one needs Project Settings > Audio to choose it.");
-				if ((EditorGui.Button("Create", new NVector2(110, 0)) || enter) && !string.IsNullOrWhiteSpace(newProjectPath))
-				{
-					CreateProject(newProjectPath.Trim());
 					ImGui.CloseCurrentPopup();
 				}
 

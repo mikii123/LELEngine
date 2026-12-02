@@ -16,7 +16,7 @@
     after it. Save All that cannot write something stops the close, nothing lost (a new UI document: Save As opens in its
     window). Don't save reverts them at once, whatever the scene's answer. `quit --discard` asks nothing, as for the scene.
   - Opening another document over unsaved changes asks too, in the tool's own question: `VfxGraphWindow.Show`,
-    `AudioStudio.Open` / `CreateProject` (also from an inspector: the event to show waits), `UIBuilder.Open` / `NewDocument` /
+    (the Audio Studio has one document only since 2026-12-02, the project's audio: nothing else to open), `UIBuilder.Open` / `NewDocument` /
     `OpenStyleSheet`, closing a style sheet. What waited runs after the answer (a new UI document goes through Save As
     first), Cancel keeps everything, the document already open asks nothing and keeps its changes.
   - Still lost without a question, as before: import settings not applied when the selection changes or the editor closes.
