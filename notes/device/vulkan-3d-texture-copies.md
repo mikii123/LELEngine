@@ -27,6 +27,12 @@
   on NVIDIA's developer forums (2026-11-24); related there, both without an answer from NVIDIA: `vkCmdClearColorImage`
   clearing only ~1025 slices of a 2048-slice 3D image (drivers 580-610), and a device lost on the RTX 5070 Ti with
   621.01 with the same fault signature (WRITE_INVALID at address 0, DMA page fault) but another trigger.
+- Reported to NVIDIA by the user, with the reproduction (link saved 2026-12-02):
+  https://forums.developer.nvidia.com/t/vulkan-windows-617-14-621-01-621-24-rtx-5070-ti-device-lost-upload-into-a-3d-image-deeper-than-2048-slices-after-vkcmdcopyimage-vkcmdbliti/390084
+  To follow up: a reply there, an internal bug ID, a driver whose release notes name the fix. On a new NVIDIA driver,
+  run the reproduction's `--matrix` again; if every row passes, write it here with the driver's number. The buffer
+  path below stays either way (it runs the same on every GPU, the user's rule; its cost is small): what a fix would
+  allow is copying into 3D images with `vkCmdCopyImage` again, only after measuring that it is worth it.
 - `VulkanCommandList.CopyTexture`: a copy into a 3D texture (`CopyVolumeThroughBuffer`) goes through frame memory:
   `vkCmdCopyImageToBuffer`, a transfer barrier on that memory (not tracked), `vkCmdCopyBufferToImage`; it counts as an
   upload (`BeforeUpload`). So 3D images are written only by uploads, shaders and draws. Copies into 2D textures and

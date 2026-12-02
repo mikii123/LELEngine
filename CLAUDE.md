@@ -104,7 +104,8 @@
 - `notes/device/frame-structure.md`: async compute by default, the frame graph, frames in flight as a setting.
 - `notes/device/vulkan-uploads-memory.md`: uploads' staging memory (flushed past 128 MB), the editor's textures from
   the builds' bakes (the Intel laptop, 2026-11-23).
-- `notes/device/vulkan-3d-texture-copies.md`: 3D texture copies through a buffer (device lost on an RTX 5070 Ti).
+- `notes/device/vulkan-3d-texture-copies.md`: 3D texture copies through a buffer (device lost on an RTX 5070 Ti;
+  reported on NVIDIA's developer forum, the thread's link there).
 - `notes/device/new-textures-zero.md`: new Vulkan images start zero (random colours after a GI switch).
 - `notes/device/shader-compile-immutable-textures.md`: OpenGL's parallel shader compile, programs compiled together,
   immutable textures.
