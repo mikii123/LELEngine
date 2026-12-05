@@ -108,6 +108,15 @@ lighting and the engine's other features. Octahedral impostors, baked into atlas
   errors (no source, no impostor, play mode), the three actions, the context menu and the inspector's button and picker
   by `click`, add-level with undo / redo and inside prefab mode (the prefab saved, its instances followed), play mode,
   a player build (atlases as KTX, the proxy as LELMODEL, 40 stage sources through glslang) and its frame.
+- Parts left out of a bake (2026-12-05, the user's ask: an object's turning and burning parts were switched off by
+  hand before every bake; "automatic, but settable, not hard-coded"): `ImpostorSettings.Exclude`, a list of object
+  names (whole name, case ignored, `*` any run of characters: "Turret*"); an object that matches is left out with
+  everything under it, the source's root never. `ImpostorBaker.CollectRenderers(root, settings)` applies it, so the
+  editor's bakes (Bake, Bake All, the CLI) and `Impostor.Bake(gameObject, settings)` alike; `AddToLODGroup` fills a new
+  group's first level the same way (the parts left out keep drawing at every distance, next to the impostor). The
+  inspector draws it as a list of strings with the other settings; an asset without the field reads an empty list.
+  Checked on a game's ship (a hull, turrets and engines under two named objects): the bake with the two names took
+  the hull's triangles only, the same bounds and triangles as the bake made with them switched off by hand.
 - Limits and not verified: no cross-fade (the engine has none: the switch is a pop; an impostor drawn larger than its
   frame size blurs, so keep the level's height under FrameSize / the view's height); transparent sub-meshes are not
   baked; a hemisphere impostor seen from below shows its horizon views; the shadow it casts is rebuilt from the light's

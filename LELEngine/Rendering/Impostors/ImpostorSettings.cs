@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using LELEngine.Mathematics;
 
 namespace LELEngine.Rendering.Impostors
@@ -45,6 +46,14 @@ namespace LELEngine.Rendering.Impostors
 		[Tooltip("Texels left empty around the object in every view")]
 		public int Border = 2;
 
+		/// <summary>
+		///     Objects left out of the bake by name, with everything under them (parts that move on their own and keep
+		///     drawing as meshes next to the impostor, effects): an entry matches an object's whole name, case ignored, and
+		///     <c>*</c> stands for any run of characters ("Turret*"). The source itself is never left out.
+		/// </summary>
+		[Tooltip("Objects left out of the bake by name, with everything under them (parts that move on their own, effects).\n\"*\" stands for any run of characters: \"Turret*\"")]
+		public List<string> Exclude = new List<string>();
+
 		#endregion
 
 		#region PublicMethods
@@ -61,13 +70,35 @@ namespace LELEngine.Rendering.Impostors
 				FrameSize = ValidFrameSize(FrameSize),
 				Hemisphere = Hemisphere,
 				Supersampling = Math.Clamp(Supersampling, 1, 4),
-				Border = Math.Clamp(Border, 1, 8)
+				Border = Math.Clamp(Border, 1, 8),
+				Exclude = Exclude != null ? new List<string>(Exclude) : new List<string>()
 			};
 		}
 
 		public ImpostorSettings Clone()
 		{
-			return (ImpostorSettings)MemberwiseClone();
+			var clone = (ImpostorSettings)MemberwiseClone();
+			clone.Exclude = Exclude != null ? new List<string>(Exclude) : new List<string>();
+			return clone;
+		}
+
+		/// <summary>Whether an object of this name is left out of the bake (<see cref="Exclude" />).</summary>
+		public bool Excludes(string objectName)
+		{
+			if (Exclude == null || objectName == null)
+			{
+				return false;
+			}
+
+			foreach (string pattern in Exclude)
+			{
+				if (!string.IsNullOrWhiteSpace(pattern) && Matches(objectName, pattern.Trim()))
+				{
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		/// <summary>The power of two nearest to <paramref name="size" />, from 16 to 1024.</summary>
@@ -82,6 +113,48 @@ namespace LELEngine.Rendering.Impostors
 
 			// The nearer of the two powers around it.
 			return power < 1024 && clamped - power > power * 2 - clamped ? power * 2 : power;
+		}
+
+		#endregion
+
+		#region PrivateMethods
+
+		// The whole name against a pattern whose '*' stands for any run of characters, case ignored.
+		private static bool Matches(string name, string pattern)
+		{
+			int n = 0;
+			int p = 0;
+			int star = -1;
+			int resume = 0;
+			while (n < name.Length)
+			{
+				if (p < pattern.Length && pattern[p] != '*' && char.ToUpperInvariant(pattern[p]) == char.ToUpperInvariant(name[n]))
+				{
+					n++;
+					p++;
+				}
+				else if (p < pattern.Length && pattern[p] == '*')
+				{
+					star = p++;
+					resume = n;
+				}
+				else if (star >= 0)
+				{
+					p = star + 1;
+					n = ++resume;
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			while (p < pattern.Length && pattern[p] == '*')
+			{
+				p++;
+			}
+
+			return p == pattern.Length;
 		}
 
 		#endregion

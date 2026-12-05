@@ -238,8 +238,8 @@ public sealed class Impostor : ScriptableObject
 	///     Adds the impostor to a LOD group as its last level: a child object of the group's draws it while the group is
 	///     smaller on screen than its last level so far and at least <paramref name="screenRelativeHeight" /> of the view's
 	///     height (below that nothing draws). The group must be on the object the impostor was baked of. A group
-	///     without levels gets its own mesh renderers (those the impostor stands for) as the first level, down to
-	///     <paramref name="firstLevelHeight" />. Returns the impostor's renderer; null when the impostor is not baked.
+	///     without levels gets its own mesh renderers (those the impostor stands for: not those its settings exclude,
+	///     which keep drawing at every distance) as the first level, down to <paramref name="firstLevelHeight" />. Returns the impostor's renderer; null when the impostor is not baked.
 	/// </summary>
 	public MeshRenderer AddToLODGroup(LODGroup group, float screenRelativeHeight = 0.01f, float firstLevelHeight = 0.15f)
 	{
@@ -258,7 +258,7 @@ public sealed class Impostor : ScriptableObject
 		bool fresh = levels.Count == 0;
 		if (fresh)
 		{
-			levels.Add(new LOD(firstLevelHeight, ImpostorBaker.CollectRenderers(group.gameObject).ToArray()));
+			levels.Add(new LOD(firstLevelHeight, ImpostorBaker.CollectRenderers(group.gameObject, Settings).ToArray()));
 		}
 
 		GameObject child = Instantiate(group.gameObject.scene, group.transform);

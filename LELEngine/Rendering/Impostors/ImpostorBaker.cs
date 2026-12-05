@@ -77,6 +77,16 @@ namespace LELEngine.Rendering.Impostors
 		/// </summary>
 		public static List<MeshRenderer> CollectRenderers(GameObject root)
 		{
+			return CollectRenderers(root, null);
+		}
+
+		/// <summary>
+		///     <see cref="CollectRenderers(GameObject)" /> without the objects <paramref name="settings" /> leaves out
+		///     (<see cref="ImpostorSettings.Exclude" />: by name, with everything under them; <paramref name="root" />
+		///     itself always counts).
+		/// </summary>
+		public static List<MeshRenderer> CollectRenderers(GameObject root, ImpostorSettings settings)
+		{
 			var result = new List<MeshRenderer>();
 			if (root == null)
 			{
@@ -102,7 +112,7 @@ namespace LELEngine.Rendering.Impostors
 
 			foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>())
 			{
-				if (!renderer.isActiveAndEnabled || renderer.Mesh == null || (lower.Contains(renderer) && !first.Contains(renderer)))
+				if (!renderer.isActiveAndEnabled || renderer.Mesh == null || (lower.Contains(renderer) && !first.Contains(renderer)) || IsExcluded(renderer, root, settings))
 				{
 					continue;
 				}
@@ -131,7 +141,7 @@ namespace LELEngine.Rendering.Impostors
 				throw new ArgumentNullException(nameof(root));
 			}
 
-			return Bake(CollectRenderers(root), root.transform.WorldToLocal, settings);
+			return Bake(CollectRenderers(root, settings), root.transform.WorldToLocal, settings);
 		}
 
 		/// <summary>
@@ -311,6 +321,25 @@ namespace LELEngine.Rendering.Impostors
 		#endregion
 
 		#region PrivateMethods
+
+		// The renderer is on an object the settings leave out, or under one (the root itself is not checked).
+		private static bool IsExcluded(MeshRenderer renderer, GameObject root, ImpostorSettings settings)
+		{
+			if (settings?.Exclude == null || settings.Exclude.Count == 0)
+			{
+				return false;
+			}
+
+			for (Transform node = renderer.transform; node != null && node != root.transform; node = node.parent)
+			{
+				if (settings.Excludes(node.gameObject.Name))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
 
 		private static void EnsurePrograms()
 		{
