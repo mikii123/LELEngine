@@ -40,6 +40,10 @@
   objects. Every new gizmo checks it, built-in drawers and editor scripts' `OnSceneGUI` alike (`SceneViewPanel.DrawGizmos`).
   Overlays of the scene's state (the navmesh) are not gizmos. The Scene view's Nav checkbox off hides all of the
   navigation, its components' gizmos too (`notes/physics/gizmos-2d.md`).
+- The progress bar is for work really being done (an import, a load, entering play mode), never for a check that may
+  find nothing, and the editor's own saves cost no look over the project (2026-12-05, after the bar showed at every
+  save): such a check begins `Progress.BeginQuiet`, and what follows a file written looks at that file's kind only
+  (`notes/editor/progress-bar.md`, `notes/assets/files-changed-on-disk.md`).
 
 ## Building and running on this machine
 

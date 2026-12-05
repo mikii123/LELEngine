@@ -132,7 +132,9 @@ namespace LELEngine.Editor
 				FindShaderWork();
 			}
 
-			using Progress.Scope look = Progress.Begin("Looking at the assets");
+			// A look shows no bar of its own (a quiet task: inside a load's or an import's task it counts on that one's bar;
+			// alone, after files changed on disk, only what it finds to import shows one).
+			using Progress.Scope look = Progress.BeginQuiet("Looking at the assets");
 			List<string> modelPaths = scope != null ? scope.FindAll(ModelAssets.IsModelFile) : AssetDatabase.GetAllAssetPaths(ModelAssets.Extensions);
 			List<string> imagePaths = ImageCandidates();
 			checkedCount = 0;

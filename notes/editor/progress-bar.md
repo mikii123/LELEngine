@@ -29,6 +29,21 @@
   `TextureAssets.ReloadChanged`, each beginning its task with the first file it imports), Force Reserialize All Assets
   (over frames), the distance-field bake before a build. Not: script builds (a process; the editor stays usable), game
   builds (their own thread and log window).
+- No bar for a check that finds nothing (2026-12-05, the user's report: every save of a scene, a prefab or an asset
+  showed the import's bar; "nie pokazuj go jeśli rzeczywiście nie jest robiony import / enter play mode"). The bar was
+  right about the time and wrong about the work: after any file written under Assets, the editor's own saves too, the
+  refresh looked at every asset of the project under "Importing changed files" (0.43 s on a large project, over
+  `ShowDelay`). Two changes: the look is narrowed to the files written (`notes/assets/files-changed-on-disk.md`), and
+  a check is a quiet task: `Progress.BeginQuiet(title)` reports like any task and no display shows it
+  (`Current.Running` false, `IsRunning` false); the first `Progress.Begin` inside it shows the whole from that moment
+  (`Seconds` counts from there, the quiet one is the outermost: its title, its bar) until the quiet one ends; begun
+  inside a shown task it is a part of it. Quiet: `RefreshAssetsIfChanged` ("Importing changed files") and
+  `AssetPreimport.FindWork` ("Looking at the assets": counted on a load's or an Apply's bar, silent alone). What they
+  find begins its own task and brings the bar: the assets' import, models and images imported again, the scene's
+  reload. A new check of the same kind (may find nothing) begins quiet too.
+  Verified: a console harness on `Progress` (14 checks: quiet alone and nested shows nothing, work inside shows under
+  the check's title with its own report and its own start, shown until the check ends, quiet inside a shown task is a
+  part of it). Not seen on screen: the bar's window itself after the change.
 - `EditorStyle`: `ModalWindowDimBg` black 0.55, `NavWindowingDimBg` black 0.45 in every preset (a theme may override).
 - Verified on a scratch project (scratchpad `multi/` of session 4837dc96, `watch.ps1` reading the windows from outside):
   an 8 s task blocking the main thread: the bar's window visible over exactly the client rect, right above the editor,

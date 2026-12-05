@@ -57,6 +57,32 @@
   tests-only result arriving while a game reload waits only gives that reload its tests (`OnBuildFinished`), never
   replaces it. Compiled only (`dotnet build` of the editor); not run. To check: in play mode change a game script and
   let it build, then change a test script and let it build, end play, run the tests: they see the new game code.
+- The refresh looks at what was written, not at the project (2026-12-05, the user's report: a progress bar and a
+  freeze at every save of a scene, a prefab or an asset). The asset watcher told only "something changed", also for
+  the editor's own writes, and `RefreshAssetsIfChanged` then read every meta file again (`AssetDatabase.Refresh`) and
+  ran the assets' import's look over every model, image, material and graph. Now the watcher notes which files
+  (`ChangedAssets`, `LELEngine.Editor/Project`): a Changed event gives the file's path; Created, Deleted, Renamed, the
+  watcher's Error (events lost), more than 256 files, `ImportChangesNow` (Assets > Refresh, CLI `refresh`, the test
+  hooks) and a file of a kind not known here (a shader's include, a model's side file) give `Everything`: the whole
+  look, as before. `ChangedAssets.Take` (main thread; the flag is cleared before, the notes are made before the flag
+  is set) sorts the written files: a meta file -> its asset, and the index is read again (`Set.Index`; it also drops
+  the meta cache); a model -> looked at (its import and its fields depend on the file and its meta only); an image ->
+  every image of its folder is looked at (a cubemap's faces and a volume's slices are files of one folder:
+  `TextureAssets.GetSourceFiles`); .shader, .material, .vfx -> the shaders' look, over the whole project (it lists
+  every unit anyway, and only a whole look drops the errors of units that are gone); scenes, prefabs, .asset, scripts,
+  .uss / .uxml / .svg, fonts, clips, controllers, timelines, physics materials, audio -> no import's look at all
+  (`ChangedAssets.NotImported`). The rest of the refresh is as it was (the caches' stamps: UI assets, ScriptableObjects,
+  shaders, materials, textures, VFX, clips, prefabs, audio, the open scene's check), so a file changed outside still
+  reloads whatever its kind.
+  Measured on New Frontier (7,426 files under Assets, Flight.scene open; Debug editor, 780M, hidden, the frame trace's
+  slowest frame of the refresh, three rounds each): the whole look 423-452 ms (what every save cost before); a
+  ScriptableObject's file written 13-14 ms; a material's 70-72 ms (the shaders' look reads every material file).
+  Verified on a scratch project (hidden editor, files written from PowerShell, a command each time): an image's
+  pixels written -> 1 image baked; its meta file written -> baked again; a model written -> imported and its field
+  built; a material and the open scene written with the same bytes -> nothing imported; an image added -> its meta
+  made and it baked; an object renamed in the scene's file -> the scene reloaded with the new name. Not checked: the
+  GUI editor in front (the watcher's own timing instead of a command), a six-file cubemap's face written, a checkout
+  of thousands of files (falls to `Everything`).
 - Already worked: `ProjectSettings/Project.json` (`ReloadSettingsFile`, every field), `ProjectSettings.asset`
   (`ProjectSettings.Use`), models (`ImportChangedModels`), prefabs (`PrefabCache.ReloadChanged`, instances rebuilt),
   ScriptableObjects (`ScriptableObjectAssets.ReloadChanged`), .uss / .uxml (`UIAssets.ReloadChanged`), audio clips and

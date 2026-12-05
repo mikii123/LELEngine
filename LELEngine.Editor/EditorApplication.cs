@@ -214,6 +214,9 @@ namespace LELEngine.Editor
 		private volatile bool assetsChanged;
 		private double assetsChangedAt;
 
+		// Which files the watcher saw written since the last import: the import looks at those, not at the whole project.
+		private readonly ChangedAssets changedAssets = new ChangedAssets();
+
 		// Changes made outside the editor (git, Explorer, a text editor): the ProjectSettings folder is watched too, and
 		// the stamps of the files the editor read or wrote last tell its own writes from someone else's.
 		private FileSystemWatcher settingsWatcher;
@@ -1251,11 +1254,13 @@ namespace LELEngine.Editor
 			SceneView.LoadState(project);
 
 			assetWatcher = new FileSystemWatcher(project.AssetsPath) { IncludeSubdirectories = true };
-			assetWatcher.Created += (s, e) => OnAssetsChanged();
-			assetWatcher.Deleted += (s, e) => OnAssetsChanged();
-			assetWatcher.Renamed += (s, e) => OnAssetsChanged();
-			// Edited files: UI style sheets and documents reload in place.
-			assetWatcher.Changed += (s, e) => OnAssetsChanged();
+			// Files made, deleted or moved (and events lost: too many at once) are not followed one by one: the import
+			// looks at the whole project. A file written is noted by its path: the import looks at what its kind asks for.
+			assetWatcher.Created += (s, e) => OnAssetsChanged(null);
+			assetWatcher.Deleted += (s, e) => OnAssetsChanged(null);
+			assetWatcher.Renamed += (s, e) => OnAssetsChanged(null);
+			assetWatcher.Error += (s, e) => OnAssetsChanged(null);
+			assetWatcher.Changed += (s, e) => OnAssetsChanged(e.FullPath);
 			assetWatcher.EnableRaisingEvents = true;
 
 			// Project.json and ProjectSettings.asset (git checkouts, edits in a text editor).
@@ -1609,6 +1614,8 @@ namespace LELEngine.Editor
 			Extensions.Reset();
 			assetWatcher?.Dispose();
 			assetWatcher = null;
+			assetsChanged = false;
+			changedAssets.Clear();
 			settingsWatcher?.Dispose();
 			settingsWatcher = null;
 			settingsChanged = false;
@@ -3569,8 +3576,22 @@ namespace LELEngine.Editor
 			}
 		}
 
-		private void OnAssetsChanged()
+		/// <summary>
+		///     The asset watcher's word (its thread): <paramref name="written" /> is the file whose contents changed, null for
+		///     anything else (made, deleted, moved, events lost). Noted before the flag: the import clears the flag, then takes
+		///     the notes, so a change is never left behind.
+		/// </summary>
+		private void OnAssetsChanged(string written)
 		{
+			if (written != null)
+			{
+				changedAssets.Written(written);
+			}
+			else
+			{
+				changedAssets.Everything();
+			}
+
 			assetsChangedAt = Time.timeD;
 			assetsChanged = true;
 		}
@@ -3637,6 +3658,8 @@ namespace LELEngine.Editor
 				return;
 			}
 
+			// Asked for: the whole project is looked at, whatever the watcher told.
+			changedAssets.Everything();
 			assetsChanged = true;
 			ImportNow(true);
 		}
@@ -3725,12 +3748,24 @@ namespace LELEngine.Editor
 		///     materials extracted when their settings ask, images baked, the meshes' distance fields), not when something
 		///     first uses them; a loaded model is replaced by its new import (the scene reloads, not in play mode).
 		/// </summary>
-		private void ImportChangedAssets()
+		/// <param name="changes">
+		///     What the watcher saw written: the look goes over those models, the images of those folders and, when a shader,
+		///     a material or a graph is among them, the shaders; over every asset when it is not known file by file.
+		/// </param>
+		private void ImportChangedAssets(ChangedAssets.Set changes)
 		{
-			AssetPreimport preimport = CreatePreimport(null, false, false);
-			preimport.FindWork();
-			preimport.RunNow("Importing assets");
-			List<string> loaded = preimport.ImportedModels.FindAll(ModelAssets.IsLoaded);
+			var loaded = new List<string>();
+			if (changes.AnyImport)
+			{
+				AssetPreimport preimport = changes.Everything
+					? CreatePreimport(null, false, false)
+					: new AssetPreimport(HasUI ? textureBakes : null, HasUI ? distanceFields : null, changes.ImportScope(), false, false,
+						changes.Shaders && HasUI && ShaderImport.Enabled ? new ShaderImport(Project, null, false) : null);
+				preimport.FindWork();
+				preimport.RunNow("Importing assets");
+				loaded = preimport.ImportedModels.FindAll(ModelAssets.IsLoaded);
+			}
+
 			if (!IsPlaying)
 			{
 				// Mesh assets (.mesh) are not imported: the loaded ones whose file changed (a checkout, another program)
@@ -3759,12 +3794,18 @@ namespace LELEngine.Editor
 			}
 
 			assetsChanged = false;
-			// The bar shows when it takes a while (models and images imported again report inside it; the assets' full import
-			// fills it).
-			using Progress.Scope progress = Progress.Begin("Importing changed files");
-			AssetDatabase.Refresh(true);
+			ChangedAssets.Set changes = changedAssets.Take();
+			// A quiet task: looking at what changed shows no bar (the editor's own saves come here too, with nothing to
+			// import). The bar shows once something is imported (the assets' full import, models and images imported again,
+			// the scene's reload: each begins its task inside this one, which the import fills).
+			using Progress.Scope progress = Progress.BeginQuiet("Importing changed files");
+			if (changes.Index)
+			{
+				AssetDatabase.Refresh(true);
+			}
+
 			progress.Report(0, 1);
-			ImportChangedAssets();
+			ImportChangedAssets(changes);
 			progress.Report(-1f);
 			AssetsVersion++;
 			// Hot reload of .uss / .uxml files: the documents using them rebuild.

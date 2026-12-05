@@ -35,8 +35,9 @@
   else runs it with its own bar over the window (hidden runs: `hidden=1` has no window to show). Batch editors (no UI)
   import models only, as before: a build bakes what it ships, and a CI's fresh Library would bake every image and field
   of the project, the fields on a software renderer.
-- After the start: `RefreshAssetsIfChanged` -> `ImportChangedAssets` (over the project: only what changed has work;
-  loaded models reload as before; the import fills the "Importing changed files" bar), texture Apply (per image, before
+- After the start: `RefreshAssetsIfChanged` -> `ImportChangedAssets` (over the files the watcher saw written, the
+  whole project only when that is not known file by file: `notes/assets/files-changed-on-disk.md`, 2026-12-05; loaded
+  models reload as before; the look shows no bar, the import fills the "Importing changed files" one), texture Apply (per image, before
   `TextureAssets.Reimport`), model Apply (one and several, before the scene's reload), the Project panel's Reimport of an
   image (forced: `TextureBaker.Forget`, then the bake). The bakes on a load's worker thread or in the background stay for
   a texture loaded before its import (changed while the editor was in the background).

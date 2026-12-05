@@ -55,7 +55,7 @@ namespace LELEngine
 		/// <summary>A cancel was asked for and the task has not ended yet.</summary>
 		public bool CancelRequested { get; }
 
-		/// <summary>Seconds since the outermost task began.</summary>
+		/// <summary>Seconds since the tasks show: since the outermost began, or the first one inside a quiet check (<see cref="Progress.BeginQuiet" />).</summary>
 		public double Seconds { get; }
 
 		/// <summary>Changes with every begin, report and end.</summary>
@@ -70,6 +70,11 @@ namespace LELEngine
 	///     is a part of the outer one's current step (an outer <c>Report(3, 10)</c> gives the inner one the 0.3..0.4 of the
 	///     whole bar). The editor shows the running task over its window from a thread of its own, so the bar moves while the
 	///     work blocks the main thread; games show nothing. Any thread may report; reads are copies (<see cref="Current" />).
+	///     <para>
+	///         A check that may find nothing to do (a look at the files that changed) is a quiet task
+	///         (<see cref="BeginQuiet" />): no display shows it. The work it finds begins a task of its own inside it, and from
+	///         then on the whole is shown, the check as its outermost task.
+	///     </para>
 	/// </summary>
 	public static class Progress
 	{
@@ -81,18 +86,21 @@ namespace LELEngine
 		private static long started;
 		private static bool cancelRequested;
 
+		// The running tasks are shown: one of them was begun with Begin (quiet ones alone show nothing).
+		private static bool shown;
+
 		#endregion
 
 		#region PublicFields
 
-		/// <summary>A task is running.</summary>
+		/// <summary>A task a display shows is running (quiet tasks alone are not: <see cref="BeginQuiet" />).</summary>
 		public static bool IsRunning
 		{
 			get
 			{
 				lock (sync)
 				{
-					return scopes.Count > 0;
+					return scopes.Count > 0 && shown;
 				}
 			}
 		}
@@ -104,7 +112,7 @@ namespace LELEngine
 			{
 				lock (sync)
 				{
-					if (scopes.Count == 0)
+					if (scopes.Count == 0 || !shown)
 					{
 						return new ProgressState(false, null, null, 0, 0, -1f, false, false, 0, version);
 					}
@@ -157,12 +165,33 @@ namespace LELEngine
 			var scope = new Scope(title, cancelable);
 			lock (sync)
 			{
-				if (scopes.Count == 0)
+				if (!shown)
 				{
+					// The first task to show (alone, or the work a quiet check found): the display counts from here.
+					shown = true;
 					started = Stopwatch.GetTimestamp();
 					cancelRequested = false;
 				}
 
+				scopes.Add(scope);
+				version++;
+			}
+
+			Reported?.Invoke();
+			return scope;
+		}
+
+		/// <summary>
+		///     Begins a check that may find nothing to do (looking at the files that changed on disk): it reports like any task
+		///     and no display shows it, however long it takes. When a task begins inside it (<see cref="Begin" />: the work it
+		///     found), the display shows from that moment, this one as the outermost task (its title, its bar), until it ends.
+		///     Begun inside a task that is shown, it is a part of it like any other.
+		/// </summary>
+		public static Scope BeginQuiet(string title)
+		{
+			var scope = new Scope(title, false);
+			lock (sync)
+			{
 				scopes.Add(scope);
 				version++;
 			}
@@ -176,7 +205,7 @@ namespace LELEngine
 		{
 			lock (sync)
 			{
-				if (scopes.Count > 0)
+				if (scopes.Count > 0 && shown)
 				{
 					cancelRequested = true;
 					version++;
@@ -210,6 +239,7 @@ namespace LELEngine
 				if (scopes.Count == 0)
 				{
 					cancelRequested = false;
+					shown = false;
 				}
 
 				version++;
