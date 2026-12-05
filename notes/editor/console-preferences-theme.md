@@ -59,6 +59,11 @@
   followed last frame's content width and kept the content wider than the window).
   Project frames bright, engine dim, libraries hidden, logging wrappers (`HiddenFrames` prefixes) skipped as the open
   target; lambdas / iterators shown as their method.
+- A row's last line is filled to the column's edge before its "..." (2026-12-05, the user's report: "[Scripts]
+  C:\Unity..." with the rest of the row empty). `ConsolePanel.Wrap` broke every line at the last space that fit and put
+  the "..." after it, so a path with a space early ("Unity Projects") ended there. Now the last line cuts anywhere;
+  the lines before it break at a space or after `\` / `/`, inside a word when that would leave the line less than two
+  thirds full (`Break`). Verified by batch-editor screenshots of a build warning's row at 420 / 700 / 1000 / 1400 px.
 - `SourceFiles` + `CSharpLexer`: frames' files (cached, reloaded on change), C# highlighting with line states for
   multi-line comments / strings; double-click opens the line. `ExternalScriptEditor` opens files at a line (Auto: Rider, Visual Studio,
   VS Code where they install; Custom with `$(File) $(Line) $(Column) $(ProjectPath) $(SolutionPath)`); script assets

@@ -1609,8 +1609,9 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>
-		///     The text's lines broken to <paramref name="width" /> pixels at spaces (inside long words when none fits),
-		///     at most <paramref name="maxLines" />; the last one shown ends with "..." when text is left.
+		///     The text's lines broken to <paramref name="width" /> pixels at spaces or after a path's separators (inside a
+		///     word when that would leave a line less than two thirds full: paths are long words), at most
+		///     <paramref name="maxLines" />; the last one shown is filled to the width and ends with "..." when text is left.
 		/// </summary>
 		private static List<string> Wrap(string text, float width, int maxLines)
 		{
@@ -1627,20 +1628,44 @@ namespace LELEngine.Editor
 					}
 
 					int fit = Fit(rest, width);
-					int cut = fit;
-					if (fit < rest.Length)
+					if (fit < rest.Length && lines.Count == maxLines - 1)
 					{
-						int space = rest.LastIndexOf(' ', Math.Max(0, fit - 1), fit);
-						cut = space > 0 ? space : Math.Max(1, fit);
+						// The last line: as much as fits, cut anywhere (a break at a word would leave the rest of it empty).
+						lines.Add(Ellipsis(rest, width));
+						return lines;
 					}
 
-					lines.Add(rest.Substring(0, cut));
+					int cut = fit < rest.Length ? Break(rest, fit) : fit;
+					lines.Add(rest.Substring(0, cut).TrimEnd(' '));
 					rest = rest.Substring(cut).TrimStart(' ');
 				}
 				while (rest.Length > 0);
 			}
 
 			return lines;
+		}
+
+		/// <summary>
+		///     Where a line of <paramref name="fit" /> characters breaks: after the last space or path separator, unless that
+		///     leaves it less than two thirds full; then at the fit.
+		/// </summary>
+		private static int Break(string text, int fit)
+		{
+			if (text[fit] == ' ')
+			{
+				return fit;
+			}
+
+			for (int i = fit; i > fit * 2 / 3; i--)
+			{
+				char c = text[i - 1];
+				if (c == ' ' || c == '\\' || c == '/')
+				{
+					return i;
+				}
+			}
+
+			return Math.Max(1, fit);
 		}
 
 		/// <summary>How many leading characters of the text fit in the width.</summary>
