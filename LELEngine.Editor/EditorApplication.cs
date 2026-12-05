@@ -3014,8 +3014,38 @@ namespace LELEngine.Editor
 			Undo.Clear();
 		}
 
+		/// <summary>The file is a scene's (its extension): only those open as the scene.</summary>
+		private static bool IsSceneFile(string assetPath)
+		{
+			return !string.IsNullOrEmpty(assetPath) && assetPath.EndsWith(SceneSerializer.Extension, StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		///     A scene can be saved to the path (a missing extension is added): not a prefab's, nor another existing file's
+		///     (it would become "Name.prefab.scene" next to it).
+		/// </summary>
+		private static bool CanSaveSceneTo(string assetPath)
+		{
+			if (string.IsNullOrWhiteSpace(assetPath))
+			{
+				return false;
+			}
+
+			assetPath = assetPath.Replace('\\', '/').TrimStart('/');
+			return IsSceneFile(assetPath)
+			       || (!assetPath.EndsWith(Prefab.Extension, StringComparison.OrdinalIgnoreCase) && !File.Exists(AssetDatabase.ToAbsolute(assetPath)));
+		}
+
 		private void OpenSceneNow(string assetPath)
 		{
+			if (!IsSceneFile(assetPath))
+			{
+				// A prefab's document reads as a scene, but the scene would keep its path and be saved next to it.
+				Debug.LogError($"[Editor] Cannot open {assetPath} as the scene: it is no scene's file" +
+				               (assetPath != null && assetPath.EndsWith(Prefab.Extension, StringComparison.OrdinalIgnoreCase) ? " (a prefab opens in prefab mode)." : "."));
+				return;
+			}
+
 			if (IsPlaying)
 			{
 				ExitPlayMode();
@@ -3064,6 +3094,13 @@ namespace LELEngine.Editor
 
 		private void SaveSceneTo(string assetPath)
 		{
+			if (!CanSaveSceneTo(assetPath))
+			{
+				Debug.LogError($"[Editor] The scene is not saved to {assetPath}: give a .scene path (a prefab is saved in prefab mode).");
+				pendingAfterSave = null;
+				return;
+			}
+
 			assetPath = assetPath.Replace('\\', '/').TrimStart('/');
 			if (!assetPath.EndsWith(SceneSerializer.Extension, StringComparison.OrdinalIgnoreCase))
 			{

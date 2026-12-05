@@ -30,6 +30,15 @@
   anything changes; prefab stages are left either way), Save Scene As (`scene save <path>`), `play` with a prefab that
   has unsaved changes and no Auto Save, a disabled action. Only commands acting on windows touch the UI (click, input,
   key, type, context, scroll, focus, screenshot, elements).
+- `scene open` of a prefab (2026-12-05, found while setting up LOD groups in a batch editor): it opened any file as the
+  scene (a prefab's document reads as one) and kept its path, so `scene save` wrote `Name.prefab.scene` next to the
+  prefab and added it to the build's scenes. Now `scene open <file.prefab>` opens prefab mode, as a double click does
+  (`OpenPrefab`; the scene stays under it, `--save` / `--discard` do not count), `scene save` there saves the prefab,
+  and the reply names it ("Prefab Box.prefab"; `EditorAutomation.PrefabPath`); any other file than `.scene` is refused.
+  Behind every path: `OpenSceneNow` opens only `.scene` files (`IsSceneFile`), `SaveSceneTo` writes no scene to a
+  `.prefab` path or next to another existing file (`CanSaveSceneTo`; `scene save <path>` fails with the reason, Save
+  As logs it). Checked on a scratch project's batch editor: a prefab opened, saved in place, a text file and a `.prefab`
+  target refused, `scene save Scenes/Second` still writing `Second.scene`, no `.prefab.scene` anywhere.
 - One command at a time (`AutomationServer.RunQueue`, a channel of every connection's commands in arrival order): the
   next starts when the one before has answered; before, connections ran in parallel and interleaved at their awaits. And
   commands start only `EditorAutomation.SettleFrames` (8) ticks after a project's load: in its first frames the windows

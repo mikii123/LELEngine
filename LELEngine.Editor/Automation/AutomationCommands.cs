@@ -98,7 +98,9 @@ namespace LELEngine.Editor.Automation
 			"  impostor add-level <object> <asset>    the baked impostor as the last level of the object's LOD group (an\n" +
 			"                                         object without a group gets one); one undo step\n" +
 			"  scene open <path> [--save|--discard] | scene new [--save|--discard] | scene save [path]\n" +
-			"                                         unsaved changes (scene, prefab) without --save / --discard: it fails\n" +
+			"                                         unsaved changes (scene, prefab) without --save / --discard: it fails.\n" +
+			"                                         open <file.prefab>: prefab mode (as a double click; the scene stays under\n" +
+			"                                         it), where scene save saves the prefab; other files than .scene fail\n" +
 			"  play | stop | pause | step | undo | redo\n" +
 			"  refresh                                import changed files now, also those the watchers have not reported yet\n" +
 			"                                         (every command first imports what changed since the last one)\n" +
@@ -503,7 +505,8 @@ namespace LELEngine.Editor.Automation
 					}
 
 					await EditorAutomation.NextFrame(3);
-					text.Append("Scene ").Append(EditorAutomation.ScenePath ?? "(unsaved)").Append(EditorAutomation.IsSceneDirty ? " *" : "").Append('\n');
+					text.Append(EditorAutomation.PrefabPath != null ? "Prefab " + EditorAutomation.PrefabPath : "Scene " + (EditorAutomation.ScenePath ?? "(unsaved)"))
+						.Append(EditorAutomation.IsSceneDirty ? " *" : "").Append('\n');
 					break;
 
 				case "play":

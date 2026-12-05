@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using LELEngine.Navigation;
 using LELEngine.Mathematics;
+using LELEngine.Serialization;
 
 namespace LELEngine.Editor
 {
@@ -98,12 +99,39 @@ namespace LELEngine.Editor
 			NewSceneNow();
 		}
 
-		/// <summary>Opens the scene at <paramref name="assetPath" /> as an action: the unsaved changes as <paramref name="unsaved" /> says.</summary>
+		/// <summary>
+		///     Opens the scene at <paramref name="assetPath" /> as an action: the unsaved changes as <paramref name="unsaved" />
+		///     says. A prefab opens in prefab mode instead, as a double click on it does (the scene stays under it, so nothing
+		///     is lost and <paramref name="unsaved" /> does not count; saving saves the prefab). Any other file is refused: a
+		///     prefab or another document read as a scene would be saved as a new scene file next to it.
+		/// </summary>
 		public void OpenSceneAction(string assetPath, UnsavedChanges unsaved)
 		{
-			if (!File.Exists(AssetDatabase.ToAbsolute(assetPath)))
+			assetPath = assetPath?.Replace('\\', '/').TrimStart('/');
+			if (string.IsNullOrEmpty(assetPath) || !File.Exists(AssetDatabase.ToAbsolute(assetPath)))
 			{
 				throw new InvalidOperationException("No scene at " + assetPath);
+			}
+
+			if (assetPath.EndsWith(Prefab.Extension, StringComparison.OrdinalIgnoreCase))
+			{
+				if (IsPlaying)
+				{
+					throw new InvalidOperationException("Play mode: stop it to edit a prefab.");
+				}
+
+				OpenPrefab(assetPath);
+				if (!string.Equals(Stage?.AssetPath, assetPath, StringComparison.OrdinalIgnoreCase))
+				{
+					throw new InvalidOperationException("The prefab " + assetPath + " did not open (the console says why).");
+				}
+
+				return;
+			}
+
+			if (!IsSceneFile(assetPath))
+			{
+				throw new InvalidOperationException(assetPath + " is no scene: a scene's file ends in " + SceneSerializer.Extension + " (a prefab opens in prefab mode).");
 			}
 
 			SettleUnsaved(unsaved, false);
@@ -131,6 +159,11 @@ namespace LELEngine.Editor
 
 			if (assetPath != null)
 			{
+				if (!CanSaveSceneTo(assetPath))
+				{
+					throw new InvalidOperationException("A scene is not saved over or next to " + assetPath + ": give a .scene path (a prefab is saved in prefab mode).");
+				}
+
 				SaveSceneTo(assetPath);
 				return;
 			}
@@ -138,6 +171,11 @@ namespace LELEngine.Editor
 			if (string.IsNullOrEmpty(Scene?.Path))
 			{
 				throw new InvalidOperationException("The scene has no file yet: give it one (scene save <path>).");
+			}
+
+			if (!CanSaveSceneTo(Scene.Path))
+			{
+				throw new InvalidOperationException("The open scene came from " + Scene.Path + ", which is no scene's file: give it one (scene save <path>).");
 			}
 
 			SaveScene();

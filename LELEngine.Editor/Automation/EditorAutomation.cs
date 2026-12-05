@@ -60,6 +60,9 @@ namespace LELEngine.Editor
 		/// <summary>The open scene's asset path (null for an unsaved scene).</summary>
 		public static string ScenePath => Editor.Scene?.Path;
 
+		/// <summary>The prefab open in prefab mode (the innermost stage), or null.</summary>
+		public static string PrefabPath => Editor.Stage?.AssetPath;
+
 		public static bool IsPlaying => Editor.IsPlaying;
 		public static bool IsPaused => Editor.PlayState == PlayState.Paused;
 
