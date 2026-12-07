@@ -137,6 +137,14 @@ namespace LELEngine.UIElements
 			isActive = true;
 			finished = false;
 			startTime = -1;
+			// An item that ended (a single run, Until, ForDuration) was dropped from its element's list: put back, or it
+			// would be active and never run again.
+			VisualElementScheduler scheduler = element.scheduler;
+			if (scheduler != null && !scheduler.items.Contains(this))
+			{
+				scheduler.items.Add(this);
+			}
+
 			element.elementPanel?.RegisterScheduler(element);
 		}
 

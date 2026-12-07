@@ -83,3 +83,12 @@ texture read back), see the port's `PORTING.md` "UI".
   `MainMenuScreen.SetSettings`; focus on `TransitionEndEvent` of opacity). Verified in the GUI editor (a probe sampling
   `resolvedStyle` each frame): out 0-150 ms in, both `none` at 150, in 150-300 ms, focus moved at the end, both ways.
   Batch editors update a runtime panel only when its view renders (a screenshot): per-frame UI checks need the GUI editor.
+- A scheduled item resumed after it ended (2026-12-07, the user's ask after it was found and worked around in NF's
+  station screen): `VisualElementScheduler.Update` drops the items that ended (a single run, `Until`, `ForDuration`)
+  from their element's list, and `Resume()` only set the item's flags and registered the element again: the item read
+  as active and never ran. Seen on a plate's blend ticker (`schedule.Execute(...).Every(0).Until(...)`, resumed for
+  every change of its look): only the first blend was redrawn to its end, a card kept its lit look after the pointer
+  left it. `ScheduledItem.Resume` now puts the item back into its element's list when it is not there (an item still
+  listed, resumed from a callback of the same update, is only marked active again). NF's
+  `StationScreenTests.APlateBlendsEveryChangeOfItsLookToTheEnd` covers it (four changes of one plate in a row, each
+  blended to the look asked for), and its plates went back to one ticker resumed per blend.

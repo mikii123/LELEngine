@@ -190,7 +190,7 @@
 - `notes/audio/audio-studio.md`: audio: FMOD-like events, banks, Audio Studio; the audio built into every project
   (`ProjectSettings/Audio.lelaudio`, no audio project to make or choose).
 - `notes/ui/runtime-ui-additions.md`: `Time.timeScale`, panel navigation, Painter2D, SVG, render textures in the UI,
-  layout fixes, drop downs, USS transitions (made for a game's station UI).
+  layout fixes, drop downs, USS transitions, scheduled items resumed after they ended (made for a game's station UI).
 - `notes/ui/text-distance-field.md`: UI text: distance field range, shadows and outlines.
 
 ### assets: import, files, caches
