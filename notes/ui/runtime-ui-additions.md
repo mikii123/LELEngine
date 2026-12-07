@@ -92,3 +92,27 @@ texture read back), see the port's `PORTING.md` "UI".
   listed, resumed from a callback of the same update, is only marked active again). NF's
   `StationScreenTests.APlateBlendsEveryChangeOfItsLookToTheEnd` covers it (four changes of one plate in a row, each
   blended to the look asked for), and its plates went back to one ticker resumed per blend.
+- A scroller's thumb that never settled (2026-12-07, the user's report "non-stop layout warning", found in a remote play
+  session: "The layout did not settle in 5 passes ... unity-dragger (1, 110, 6 x 907 -> 1, 110, 6 x 906)", once, on a
+  wheel event; the panel warns once, the passes went on). `BaseSlider.UpdateDragger` set a scroller thumb's length from
+  the track (a fraction of a unit) and placed it from the thumb's rounded layout length; the pixel grid rounds that
+  length one way or the other by where the thumb starts, so the new place rounded it the other way, the thumb moved
+  again: 5 passes in every update for as long as the list stayed scrolled there. Now the place comes from the unrounded
+  length (the one just set, else the last layout's before rounding: `layoutNode.lastLayoutWidth / Height`), and the
+  pointer paths read the same length, so a drag stays the inverse of the placement. NF's
+  `ScrollBarTests.AThumbSettlesInTheLayoutPassThatMovedIt` (its thin bars, three list lengths, ten places a tenth of a
+  unit apart, the whole range scrolled: 1,140 cases) failed on its first list (1140.7 long, scrolled 69.81) with the thumb still moving a frame later
+  (5 geometry events in that update); now at most one in the update of the scroll, none after.
+- Smooth scrolling (2026-12-07, the user's ask: "smooth scroll in the engine's UI if it is missing"; a wheel notch
+  jumped the view). `ScrollView.smoothScrolling` (UXML `smooth-scrolling`, off by default) with `smoothScrollTime`
+  (`smooth-scroll-time`, 0.16 s): wheel notches, `ScrollTo(child)` and the new `ScrollToOffset(offset)` glide to their
+  place. The glide is a critically damped spring solved exactly over the time since its last step (`Glide`, a scheduled
+  item `Every(0)` while it lasts, on the panel's clock `timeMs`), so it takes the same path at any frame rate, moves in
+  the update of the frame the notch came in (it starts from the panel's last update), never overshoots, and ends within
+  0.25 units at under 4 units/s, snapped to its target. A notch during a glide adds to where it goes
+  (`targetScrollOffset`; `isGliding`); new content clamps the target. Dragging or paging a scroll bar and setting
+  `scrollOffset` stay immediate and end a glide (the scrollers' changes the view makes itself, a glide's steps and the
+  clamps to new content, are told apart by `ownChange`). Without it a notch jumps as before (`OnWheel` now clamps first:
+  at the end the wheel goes on to what is under the view, as before). NF's `SmoothScrollTests` (a notch gliding from
+  its frame and arriving exactly, the same path at 7, 16-17, 33 ms and uneven frames, notches adding up and held to the
+  content, the bar and code taking over, the jump without it).

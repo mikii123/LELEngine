@@ -255,10 +255,12 @@ namespace LELEngine.UIElements
 			return horizontal ? r.width : r.height;
 		}
 
+		// The dragger's laid-out length before the pixel grid: its rounded length (layout) depends on where it starts on
+		// the grid, so a position from it moves the dragger, which rounds its length the other way, and so on: a scroller's
+		// thumb flipped between two heights in every layout pass and frame.
 		private float DraggerLength()
 		{
-			Rect r = dragElement.layout;
-			return horizontal ? r.width : r.height;
+			return horizontal ? dragElement.layoutNode.lastLayoutWidth : dragElement.layoutNode.lastLayoutHeight;
 		}
 
 		private void UpdateDragger()
@@ -269,11 +271,17 @@ namespace LELEngine.UIElements
 			}
 
 			float track = TrackLength();
+			float dragger;
 			if (m_DraggerFactor > 0f && track > 0f)
 			{
-				float length = Math.Max(draggerMinSize, track * m_DraggerFactor);
-				if (horizontal) dragElement.style.width = length;
-				else dragElement.style.height = length;
+				// The length set here, not the last layout's (not laid out yet).
+				dragger = Math.Max(draggerMinSize, track * m_DraggerFactor);
+				if (horizontal) dragElement.style.width = dragger;
+				else dragElement.style.height = dragger;
+			}
+			else
+			{
+				dragger = DraggerLength();
 			}
 
 			float normalized = SliderNormalizeValue(rawValue, m_LowValue, m_HighValue);
@@ -284,7 +292,6 @@ namespace LELEngine.UIElements
 				normalized = 1f - normalized;
 			}
 
-			float dragger = DraggerLength();
 			float position = (track - dragger) * normalized;
 			if (horizontal)
 			{
