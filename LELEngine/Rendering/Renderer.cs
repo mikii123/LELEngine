@@ -315,12 +315,13 @@ namespace LELEngine.Rendering
 		}
 
 		/// <summary>
-		///     The scene's size from the output's and the super sampling's factor (a camera's texture renderer never
-		///     super samples); its targets and the passes' resized when it changed (or <paramref name="always" />).
+		///     The scene's size from the output's and the super sampling's factor (a camera's texture renderer takes the
+		///     camera's: <see cref="Camera.targetSuperSampling" />); its targets and the passes' resized when it changed (or
+		///     <paramref name="always" />).
 		/// </summary>
 		private void ResizeScene(bool always)
 		{
-			float factor = isTargetRenderer || Settings.SuperSampling == null ? 1f : Settings.SuperSampling.Factor;
+			float factor = Settings.SuperSampling == null ? 1f : Settings.SuperSampling.Factor;
 			(int width, int height) = SuperSamplingSettings.RenderSize(Width, Height, factor);
 			float scale = SuperSamplingSettings.AxisScale(factor);
 			if (!always && width == RenderWidth && height == RenderHeight)
@@ -328,7 +329,7 @@ namespace LELEngine.Rendering
 				return;
 			}
 
-			if (scale != SuperSamplingScale)
+			if (scale != SuperSamplingScale && !isTargetRenderer)
 			{
 				Console.WriteLine(scale > 1f
 					? $"[Renderer] Super sampling {SuperSamplingSettings.Label(factor)}: the scene at {width}x{height} for {Width}x{Height}"
@@ -987,6 +988,8 @@ namespace LELEngine.Rendering
 					settings.FrustumCulling = Settings.FrustumCulling;
 					settings.RenderUI = false;
 					settings.DebugPrimitives = false;
+					// The camera's own (none unless asked): the window's super sampling is not the texture's.
+					settings.SuperSampling = camera.targetSuperSampling;
 					target.Renderer.RenderFrame(camera, renderers, Array.Empty<Behaviour>(), queue);
 					targetFrame[camera] = FrameIndex;
 				}

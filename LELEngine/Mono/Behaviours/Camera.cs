@@ -80,6 +80,13 @@ public sealed class Camera : Behaviour
 	/// <summary>Clear color of <see cref="targetTexture" /> (alpha included); the screen's clear color comes from the scene.</summary>
 	[System.NonSerialized] public Color4 backgroundColor = new Color4(0f, 0f, 0f, 0f);
 
+	/// <summary>
+	///     Super sampling of <see cref="targetTexture" /> (null: none): the camera's scene renders at the factor times the
+	///     texture's pixels and is filtered down into it as the window's is (<see cref="LELEngine.Rendering.SuperSamplingSettings" />),
+	///     its alpha kept. A texture sized to where it is shown gets the window's sharpness with anti-aliased edges.
+	/// </summary>
+	[System.NonSerialized] public LELEngine.Rendering.SuperSamplingSettings targetSuperSampling;
+
 	public Matrix4 ViewMatrix { get; private set; } = Matrix4.Identity;
 	public Matrix4 ProjectionMatrix { get; private set; } = Matrix4.Identity;
 	public Matrix4 ViewProjectionMatrix { get; private set; } = Matrix4.Identity;

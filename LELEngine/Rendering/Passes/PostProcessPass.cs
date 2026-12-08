@@ -5,8 +5,9 @@ namespace LELEngine.Rendering.Passes
 {
 	/// <summary>
 	///     Resolves the HDR scene color to the window backbuffer: exposure, tonemapping, gamma. A super sampled scene
-	///     (<see cref="RenderSettings.SuperSampling" />) is filtered down to the window here, after the tonemap and in
-	///     linear light (Engine/SuperSampling.shader: across, then down, each in one pass).
+	///     (<see cref="RenderSettings.SuperSampling" />; a camera's texture: <see cref="Camera.targetSuperSampling" />) is
+	///     filtered down to the window here, after the tonemap and in linear light (Engine/SuperSampling.shader: across,
+	///     then down, each in one pass), the alpha with it when <see cref="RenderSettings.PreserveAlpha" />.
 	///     Further screen-space effects (SSAO, bloom, GI composition) plug in before this pass.
 	/// </summary>
 	public sealed class PostProcessPass : RenderPass
@@ -109,6 +110,9 @@ namespace LELEngine.Rendering.Passes
 			superSampleAcross.SetFloat("ssSigma", sigma);
 			superSampleAcross.SetFloat("Exposure", context.Settings.Exposure);
 			superSampleAcross.SetInt("TonemapEnabled", context.Settings.Tonemap ? 1 : 0);
+			// A camera's texture keeps the scene's alpha (filtered premultiplied, divided back at the end).
+			int keepAlpha = context.Settings.PreserveAlpha ? 1 : 0;
+			superSampleAcross.SetInt("ssKeepAlpha", keepAlpha);
 			context.Fullscreen.Draw();
 
 			context.Renderer.BeginOutput();
@@ -117,6 +121,7 @@ namespace LELEngine.Rendering.Passes
 			superSampleDown.SetFloat("ssRatio", context.Height / (float)context.OutputHeight);
 			superSampleDown.SetInt("ssFilter", filter);
 			superSampleDown.SetFloat("ssSigma", sigma);
+			superSampleDown.SetInt("ssKeepAlpha", keepAlpha);
 			context.Fullscreen.Draw();
 		}
 

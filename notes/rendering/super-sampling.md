@@ -37,6 +37,17 @@
   `-build`, the player without arguments (2.25x Lanczos from the build), `ssaa=4 ssaafilter=area`, `ssaa=1`,
   `ssaafilter=gaussian ssaasmooth=0.5`, invalid values (ignored). Not saved anywhere by the engine: a player's own
   choice between runs is the game's to keep (its options file).
+- A camera's texture (2026-12-08): `Camera.targetSuperSampling` (a `SuperSamplingSettings`, null = none) makes the
+  camera's texture renderer render its scene at the factor times the texture's pixels and filter it down into the
+  texture as the window's is (`RenderTargetCameras` hands it to the renderer's settings; `ResizeScene` no longer leaves
+  texture renderers out; their scale changes are not logged). The window's super sampling never reaches a texture. With
+  `PreserveAlpha` (every camera texture) the resolve keeps the alpha: the across pass writes colour x alpha and alpha
+  (premultiplied, RGBA16F), the down pass filters both and divides back before the sRGB transfer (`ssKeepAlpha`), so an
+  edge against a transparent clear colour has no dark fringe over the UI; Lanczos' lobes are clamped (alpha 0..1, colour
+  0..1 after the division). Without it the numbers are the old ones (alpha 1). Meant for a texture sized to where the
+  UI shows it: the window's sharpness, anti-aliased edges. Measured on a game's ship preview (780M, the texture renderer's passes
+  summed): 527 x 259 at 1x 0.78 ms, 1.78x 1.18, 2.25x 1.34; 855 x 371 at 1x 1.19, 1.78x 2.00, 2.25x
+  2.29-2.36 (the resolve 0.20 / 0.40 / 0.47 ms of it at 1.78x and 2.25x).
 - TestGame `ssaa=2.25 ssaafilter=gaussian|area|lanczos ssaasmooth=0.33`. Measured once (780M, 1280 x 720 window,
   default room, Lumen; pass times in ms, off / 2.25x Gaussian / 4x Area): GeometryPrepass 0.16 / 0.23 / 0.33, Opaque
   0.59 / 1.31 / 1.70, Transparent 1.12 / 1.62 / 1.96, PostProcess 0.09 / 0.36 / 0.36, ProbeGather.trace 3.1 / 2.4 /

@@ -23,11 +23,15 @@ void main()
 //   default        that, filtered along y down to the window's height, then the sRGB transfer and the output's dither.
 // The filter (ssFilter) over the window pixel's footprint, distances in window pixels: 0 Gaussian (sigma ssSigma), 1 the
 // exact area average (each source texel weighted by its overlap with the footprint), 2 Lanczos-2.
+// ssKeepAlpha (a camera's texture shown over other content): the scene's alpha is filtered with the colour, both
+// premultiplied (the across target holds colour x alpha), and the colour divided back at the end: an edge against the
+// clear colour blends over what is behind the image without a dark fringe. Off, the alpha is 1 and nothing changes.
 
 uniform sampler2D ssSource;
 uniform float ssRatio;      // source pixels per window pixel along this pass's axis (above 1)
 uniform int ssFilter;
 uniform float ssSigma;      // the Gaussian's, in window pixels
+uniform int ssKeepAlpha;
 #ifdef SS_HORIZONTAL
 uniform float Exposure;
 uniform int TonemapEnabled;
@@ -89,7 +93,7 @@ void main()
 	int last = int(ceil(centre + reach * ssRatio)) - 1;
 	last = min(last, first + 31);
 
-	vec3 sum = vec3(0.0);
+	vec4 sum = vec4(0.0);
 	float weights = 0.0;
 	for (int j = first; j <= last; j++)
 	{
@@ -111,23 +115,27 @@ void main()
 
 		int k = clamp(j, 0, size - 1);
 #ifdef SS_HORIZONTAL
-		vec3 value = Tonemap(texelFetch(ssSource, ivec2(k, line), 0).rgb);
+		vec4 texel = texelFetch(ssSource, ivec2(k, line), 0);
+		float alpha = ssKeepAlpha != 0 ? clamp(texel.a, 0.0, 1.0) : 1.0;
+		vec4 value = vec4(Tonemap(texel.rgb) * alpha, alpha);
 #else
-		vec3 value = texelFetch(ssSource, ivec2(line, k), 0).rgb;
+		vec4 value = texelFetch(ssSource, ivec2(line, k), 0);
 #endif
 		sum += value * w;
 		weights += w;
 	}
 
-	vec3 color = sum / max(weights, 1e-6);
+	vec4 filtered = sum / max(weights, 1e-6);
 #ifdef SS_HORIZONTAL
-	FragColor = vec4(color, 1.0);
+	FragColor = filtered;
 #else
 	// Lanczos' lobes may step outside 0..1 at hard edges.
+	float alpha = ssKeepAlpha != 0 ? clamp(filtered.a, 0.0, 1.0) : 1.0;
+	vec3 color = ssKeepAlpha != 0 ? (alpha > 1e-4 ? filtered.rgb / alpha : vec3(0.0)) : filtered.rgb;
 	color = LinearToSrgb(clamp(color, 0.0, 1.0));
 	// Half an 8-bit step of static dither before quantisation, as the plain tonemap's (at the window's pixels).
 	color += (Dither(gl_FragCoord.xy) - 0.5) / 255.0;
-	FragColor = vec4(color, 1.0);
+	FragColor = vec4(color, alpha);
 #endif
 }
 
