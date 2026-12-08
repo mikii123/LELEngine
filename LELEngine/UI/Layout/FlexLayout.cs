@@ -848,7 +848,18 @@ namespace LELEngine.UIElements
 					}
 
 					Align alignItem = AlignItem(style, cs);
-					if (alignItem == Align.Stretch && !IsMarginAuto(cs, crossAxis, true) && !IsMarginAuto(cs, crossAxis, false) && !IsDimDefined(cs, crossAxis, availableInnerCrossDim) && extraPerLine != 0f)
+					bool autoMargin = IsMarginAuto(cs, crossAxis, true) || IsMarginAuto(cs, crossAxis, false);
+					// Centred and end-aligned items are aligned within their line (as Yoga's step 8 does): step 7 aligned them
+					// against the whole container when its cross size is given (a wrapping row stretched to a height by a
+					// column), which put every line's items off by the container's spare room: two lines of words in a box
+					// two lines high were drawn half a box down, the second line out of it.
+					if (!autoMargin && (alignItem == Align.Center || alignItem == Align.FlexEnd))
+					{
+						float spare = lineHeight - DimWithMargin(child, crossAxis, availableInnerWidth);
+						positionInLine = LeadingMarginValue(cs, crossAxis, availableInnerWidth) + (alignItem == Align.Center ? spare / 2f : spare);
+					}
+
+					if (alignItem == Align.Stretch && !autoMargin && !IsDimDefined(cs, crossAxis, availableInnerCrossDim) && extraPerLine != 0f)
 					{
 						float childMainSize = GetMeasured(child, mainAxis);
 						float childCrossSize = BoundAxisWithinMinAndMax(cs, crossAxis, lineHeight - MarginForAxis(cs, crossAxis, availableInnerWidth), crossAxisOwnerSize);

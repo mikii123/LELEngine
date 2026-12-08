@@ -59,6 +59,13 @@ texture read back), see the port's `PORTING.md` "UI".
   stopped at `max-width` shifted left by that child's growth. Seen on NF's SHIP page on wide screens (the hangar capped
   at 540 px pushed the weapon slot over the ship list). Now Yoga's `original - distributed`; only justify-content and
   auto margins read it.
+- Wrapped lines aligned within their line (fixed 2026-12-08): a wrapping row (`flex-wrap: wrap`, `align-items:
+  center`) whose height is given (a row of word labels that a column parent sizes to two lines) had its items
+  aligned in step 7 against the whole container's height (as Yoga does there), and step 8 kept that offset in every
+  line: the words started half the spare room low and the last line ran out of the box. Step 8 now aligns centred and
+  end-aligned items within their own line (Yoga's step 8). A row with an undefined height never showed it (step 7
+  aligns against the line itself then). Checked with a two-line text in a column of known width: 9 px low before, at
+  the top after; a game's whole UI suite passes.
 - Scene documents: objects must follow their parent in the file (`[Scene] 'X': parent N not found ... kept at the
   root` otherwise); hand-written objects go after the parent's entry.
 - Drop down lists (`GenericDropdownMenu`, 2026-11-19, the user's report: "a click on the drop down takes the same click
