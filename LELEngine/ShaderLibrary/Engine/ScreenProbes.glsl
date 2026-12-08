@@ -9,11 +9,12 @@
 
 #define PROBE_RESOLUTION 8
 
+#include "Engine/DepthReadBack.glsl"
+
 uniform sampler2D SceneDepth;
 uniform sampler2D NormalRoughness;
 uniform sampler2D ProbeAnchorPosition; // xyz world position, w = 1 when the probe lies on geometry
 uniform sampler2D ProbeAnchorNormal;
-uniform mat4 invViewProjection;
 uniform ivec2 screenSize;
 uniform ivec2 probeCount;      // uniform probes per axis
 uniform int probeAtlasRows;    // uniform rows plus adaptive rows
@@ -57,12 +58,10 @@ ivec2 UnpackPixel(uint packedPixel)
 	return ivec2(int(packedPixel & 0xFFFFu), int(packedPixel >> 16u));
 }
 
+// The world position of a pixel's depth, read back relative to the camera (Engine/DepthReadBack.glsl).
 vec3 ReconstructPosition(ivec2 pixel, float depth)
 {
-	vec2 uv = (vec2(pixel) + 0.5) / vec2(screenSize);
-	vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-	vec4 world = invViewProjection * clip;
-	return world.xyz / world.w;
+	return LelReadBackPosition((vec2(pixel) + 0.5) / vec2(screenSize), depth);
 }
 
 // World position and normal of a probe from the anchor textures. False when the probe falls on the sky.

@@ -48,8 +48,6 @@ namespace LELEngine.Rendering.Passes
 		private ComputeShader adaptiveSnapshot;
 		private ComputeShader placement;
 		private GpuBuffer adaptiveLevelBuffer;
-		private Matrix4 cachedViewProjection;
-		private Matrix4 cachedInverseViewProjection = Matrix4.Identity;
 		private ComputeShader importance;
 		private ShaderProgram trace;
 
@@ -321,7 +319,6 @@ namespace LELEngine.Rendering.Passes
 			trace.SetMatrix4("viewProjection", context.ViewProjection);
 			trace.SetVector3("cameraPosition", context.CameraPosition);
 			trace.SetVector3("cameraForward", context.Camera.transform.forward);
-			trace.SetVector2("cameraClipPlanes", new Vector2(context.Camera.NearClip, context.Camera.FarClip));
 			trace.SetFloat("screenTraceDistance", gi.ScreenTraceDistance);
 			trace.SetInt("screenTraceSteps", Math.Max(1, gi.ScreenTraceSteps));
 			trace.SetFloat("screenTraceThickness", gi.ScreenTraceThickness);
@@ -561,13 +558,8 @@ namespace LELEngine.Rendering.Passes
 			program.SetTexture("NormalRoughness", context.NormalRoughness);
 			program.SetTexture("ProbeAnchorPosition", anchorTarget.ColorAttachments[0]);
 			program.SetTexture("ProbeAnchorNormal", anchorTarget.ColorAttachments[1]);
-			// Inverted once per frame, not once per shader.
-			if (context.ViewProjection != cachedViewProjection)
-			{
-				cachedViewProjection = context.ViewProjection;
-				cachedInverseViewProjection = Matrix4.Invert(cachedViewProjection);
-			}
-			program.SetMatrix4("invViewProjection", cachedInverseViewProjection);
+			// The probes' points read back relative to the camera (inverted once per frame, not once per shader).
+			DepthReadBack.SetUniforms(program, context);
 			program.SetInt2("screenSize", context.Width, context.Height);
 			program.SetInt2("probeCount", probesX, probesY);
 			program.SetInt("probeAtlasRows", atlasRows);

@@ -139,7 +139,7 @@ namespace LELEngine.Rendering.Passes
 			program.SetTexture("FinalLighting", scene.SurfaceCache.FinalLightingCurrent);
 			program.SetTexture("HistoryReflection", history[previous]);
 			program.SetTexture("HistoryMeta", meta[previous]);
-			program.SetMatrix4("invViewProjection", Matrix4.Invert(context.ViewProjection));
+			DepthReadBack.SetUniforms(program, context);
 			program.SetMatrix4("previousViewProjection", previousViewProjection);
 			program.SetVector3("cameraPosition", context.CameraPosition);
 			program.SetVector3("cameraForward", context.CameraForward);

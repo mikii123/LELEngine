@@ -10,6 +10,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "Engine/SceneObjects.glsl"
 #include "Engine/SurfaceCache.glsl"
 #include "Engine/SceneRayQuery.glsl"
+#include "Engine/DepthReadBack.glsl"
 #include "Engine/Sampling.glsl"
 #include "Engine/HistoryMeta.glsl"
 #include "Engine/Sky.glsl"
@@ -40,7 +41,6 @@ uniform sampler2D HistoryReflection;   // the previous frame's traced reflection
 uniform usampler2D HistoryMeta;        // the previous frame's meta (0: none)
 uniform sampler2D SceneDepth;
 
-uniform mat4 invViewProjection;
 uniform mat4 previousViewProjection;
 uniform vec3 cameraPosition;
 uniform vec3 cameraForward;
@@ -124,12 +124,12 @@ void main()
 
 	vec4 probe = texelFetch(ProbeSpecular, texel, 0);
 
+	// The pixel's point relative to the camera (Engine/DepthReadBack.glsl).
 	vec2 uv = (vec2(pixel) + 0.5) / vec2(screenSize);
-	vec4 world = invViewProjection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-	vec3 position = world.xyz / world.w;
+	vec3 position = LelReadBackPosition(uv, depth);
 	vec3 N = normalize(nr.xyz);
 	vec3 V = normalize(cameraPosition - position);
-	float viewDepth = dot(position - cameraPosition, cameraForward);
+	float viewDepth = LelReadBackViewDepth(depth);
 
 	// ---- one ray of the surface's lobe (the mirror direction below a roughness of 0.05)
 	vec3 tangent, bitangent;
@@ -147,7 +147,9 @@ void main()
 		direction = dot(sampled, N) > 0.0 ? sampled : direction;
 	}
 
-	vec3 origin = SceneRayOrigin(position, N, DepthRayBias(viewDepth));
+	// The start moved towards the camera by the depth's error, then off the surface: a start inside the surface reflected
+	// the surface itself (dark, in patches changing with the camera's moves where the depth is coarse).
+	vec3 origin = SceneRayOrigin(LelDepthRayStart(position), N, DepthRayBias(viewDepth));
 	SceneHit hit;
 	vec3 traced = TraceSceneRay(origin, direction, 0.0, 2.0 * sdfGridSize, hit) ? SceneHitRadiance(hit, origin, direction, FinalLighting) : SkyRadiance(direction);
 	float limit = SampleClamp * (dot(probe.rgb, vec3(0.2126, 0.7152, 0.0722)) + 1.0);

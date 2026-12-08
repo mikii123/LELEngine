@@ -12,6 +12,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "Engine/Sampling.glsl"
 #include "Engine/HistoryMeta.glsl"
 #include "Engine/RayOrigin.glsl"
+#include "Engine/DepthReadBack.glsl"
 
 // Traced shadows of the lighting camera's view (Rendering.Passes.RayTracedShadowPass), step 1: for every pixel of the
 // view's depth (the geometry prepass), rays towards each traced light that reaches the surface there (the local lights
@@ -39,9 +40,6 @@ layout(binding = 1) uniform accelerationStructureEXT ShadowScene;
 uniform sampler2D SceneDepth;
 uniform sampler2D NormalRoughness;
 
-uniform mat4 invViewProjection;
-uniform vec3 cameraPosition;
-uniform vec3 cameraForward;
 uniform ivec2 screenSize;
 uniform int localLayers;             // layers of local slots (0..2)
 uniform int directionalLayer;        // the directional lights' layer (-1: none traced)
@@ -133,12 +131,13 @@ void main()
 	}
 
 	int layers = localLayers + (directionalLayer >= 0 ? 1 : 0);
+	// The pixel's point relative to the camera, the rays' start moved towards the camera by the depth's error, then off the
+	// surface (Engine/DepthReadBack.glsl).
 	vec2 uv = (vec2(pixel) + 0.5) / vec2(screenSize);
-	vec4 world = invViewProjection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-	vec3 position = world.xyz / world.w;
+	float viewDepth = LelReadBackViewDepth(depth);
+	vec3 position = LelReadBackPosition(uv, depth);
 	vec3 N = normalize(texelFetch(NormalRoughness, pixel, 0).xyz);
-	float viewDepth = dot(position - cameraPosition, cameraForward);
-	vec3 origin = SceneRayOrigin(position, N, DepthRayBias(viewDepth));
+	vec3 origin = SceneRayOrigin(LelDepthRayStart(position), N, DepthRayBias(viewDepth));
 	int rays = softRays > 0 ? min(softRays, MaxSoftRays) : 1;
 	float perRay = 1.0 / float(rays);
 

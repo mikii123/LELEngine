@@ -62,6 +62,37 @@
   kept unshadowed local lights and the maps, and with directional shadows traced the shadow maps were still drawn for
   transparent surfaces, particles and clouds (since 2026-11-24 transparent surfaces trace theirs and the maps are drawn
   only for what reads them: `notes/lighting/ray-tracing-third-round.md`).
+- The traced shadows flickered in the editor's Scene view, not in the game's camera (the user's report, 2026-12-08):
+  patches of a surface's own shadow coming and going with every small move of the view. The trace read its pixels'
+  points back from the depth through the inverse of the whole view-projection, and started its rays
+  `DepthRayBias` (0.01 + 0.001 x the view depth) off them along the normal. The Scene view's camera has near 0.05 and
+  far 100000 (a game's camera here near 1): with a standard (not reversed) float depth the error of a point read back
+  grows as 1 / near, and at coordinates thousands of units off the origin it was larger still. Measured with the
+  engine's `Matrix4` and the vertex shaders' order of products (`projectionMatrix * viewMatrix * model`): up to 2 units
+  behind the surface at a depth of 100 in the Scene view (the bias 0.11), changing sign with camera steps of 0.01, and
+  0.15 at the game's near 1 with coordinates of 10000. Two parts of it: (1) the read-back's own float rounding (w's
+  rounding times the coordinates' size), (2) the rasterized depth itself (the clip position's z and w rows differ by
+  (f + n) / (f - n) and round apart at large coordinates; no read-back can remove it). Now (`Engine/DepthReadBack.glsl`,
+  its uniforms `Rendering.DepthReadBack.SetUniforms`): the point is read back relative to the camera
+  (`LelReadBackPosition`: the view without its translation times the projection, inverted in double; the view depth from
+  the depth with the projection's near and near / far: `near / ((1 - d) + d * near / far)`, exact for d past one half;
+  the ray from the near plane's point, where w does not cancel), which halves (1); and the rays start
+  `LelDepthPositionError` (4 x 2^-24 x z (z + the point's largest coordinate) / near) back along the pixel's ray towards
+  the camera (`LelDepthRayStart`), where nothing is since the camera sees the surface, then `DepthRayBias` along the
+  normal as before. The factor 4 from 320,000 random points (near 0.05 to 1, coordinates to 20000, depths 3 to 1250):
+  at most 3.5 needed beyond the base 0.01. A game's camera (near 1, depth 180, coordinates ~2000) pulls back ~0.09; the
+  Scene view at depth 100, coordinates 3000, ~1.5. The same read-back and start (the user's yes, the same day): the
+  traced reflections (`Engine/RayTracedReflections.shader`: a start inside the surface reflected the surface itself), the
+  screen probes (`Engine/ScreenProbes.glsl` `ReconstructPosition`: anchors, placement, integration, screen trace hits;
+  `Engine/ProbeTraceCore.glsl`: the probes' rays start at `LelDepthRayStart` in both the ray query and the distance field
+  paths, a screen trace hit's object is looked for as far as the depth's error, at least `ScreenHitReach`, and
+  `LinearViewDepth` is the exact form: `2nf / (f + n - z (f - n))` took two numbers of the far plane's size apart; the
+  pass's `cameraClipPlanes` is gone). Not changed: VCT's resolve (`Engine/GIResolve.shader`, the main GI: its cones'
+  start points still read through the whole inverse; not asked), the debug views. Verified: `dotnet build`; the
+  shadows', reflections' (with and without tiles) and probe trace's ray query variants and all twelve screen probe
+  shaders compiled to SPIR-V by shaderc as `VulkanProgram.Compile` does; the probe shaders and the shadow trace's
+  stand-in through the editor's `ShaderValidator` (OpenGL 4.5, three kinds of GPU) and linked by NVIDIA's OpenGL driver
+  in a hidden context; a broken probe failed in each. Not looked at in the editor.
 - Traced reflections (`Rendering/Passes/RayTracedReflectionPass`, after the screen probe gather;
   `Lighting.RayTracedReflections`: Lumen with hardware ray tracing): per resolve pixel below `ReflectionMaxRoughness`
   one ray of the surface's GGX lobe (visible normals; the mirror direction below 0.05) through Lumen's top level, lit

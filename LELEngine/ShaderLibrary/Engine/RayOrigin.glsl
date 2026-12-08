@@ -19,8 +19,9 @@ vec3 SceneRayOrigin(vec3 position, vec3 normal, float bias)
 		abs(p.z) < nearOrigin ? p.z + floatScale * normal.z : moved.z);
 }
 
-// How far off a point of the depth buffer its rays start (world units), by its view depth: above the depth's error and
-// a normal map's tilt, far below a distance field voxel.
+// How far off a point of the depth buffer its rays start (world units), by its view depth: above a normal map's tilt,
+// far below a distance field voxel. The depth's own error (large with a small near plane) is the start's move towards
+// the camera before it (Engine/DepthReadBack.glsl: LelDepthRayStart).
 float DepthRayBias(float viewDepth)
 {
 	return 0.01 + 0.001 * viewDepth;

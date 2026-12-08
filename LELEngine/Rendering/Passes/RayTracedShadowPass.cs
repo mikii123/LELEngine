@@ -120,9 +120,7 @@ namespace LELEngine.Rendering.Passes
 			commands.SetAccelerationStructure(SceneBinding, scene.TopLevel);
 			program.SetTexture("SceneDepth", context.SceneDepth);
 			program.SetTexture("NormalRoughness", context.NormalRoughness);
-			program.SetMatrix4("invViewProjection", Matrix4.Invert(context.ViewProjection));
-			program.SetVector3("cameraPosition", context.CameraPosition);
-			program.SetVector3("cameraForward", context.CameraForward);
+			DepthReadBack.SetUniforms(program, context);
 			program.SetInt2("screenSize", width, height);
 			program.SetInt("localLayers", localLayers);
 			program.SetInt("directionalLayer", directionalLayer);

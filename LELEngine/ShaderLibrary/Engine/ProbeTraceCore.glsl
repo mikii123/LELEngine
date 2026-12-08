@@ -46,14 +46,11 @@ uniform int screenTraceSteps;
 uniform float screenTraceThickness; // world units
 uniform int frameIndex;
 
-uniform vec2 cameraClipPlanes; // near, far: linearise depth-buffer values without a matrix multiply
-
+// The view depth of a depth-buffer value, as the probes' points are read back (Engine/DepthReadBack.glsl: exact where
+// 2nf / (f + n - z (f - n)) took two numbers of the far plane's size apart).
 float LinearViewDepth(float depth)
 {
-	float z = depth * 2.0 - 1.0;
-	float n = cameraClipPlanes.x;
-	float f = cameraClipPlanes.y;
-	return 2.0 * n * f / (f + n - z * (f - n));
+	return LelReadBackViewDepth(depth);
 }
 
 // Marches the depth buffer along the ray. Returns true on a hit (position and normal from the G-buffer).
@@ -109,23 +106,27 @@ bool ScreenTrace(vec3 origin, vec3 direction, float jitter, out vec3 hitPos, out
 // Full trace of one ray: screen space first, then the distance field. Returns radiance and hit distance; reached is
 // how far along the ray what the radiance comes from lies (negative: the sky).
 #ifdef LEL_RAY_QUERY
-// How far off its depth buffer point a probe's rays start (world units): above the depth's error and the tilt of a
-// normal map, far below a distance field voxel.
+// How far off its depth buffer point a probe's rays start (world units): above the tilt of a normal map, far below a
+// distance field voxel. The depth's own error is the start's move towards the camera before it (LelDepthRayStart).
 const float ProbeRayBias = 0.02;
 
-// How far off a triangle a screen trace's hit (a depth buffer point) may lie (SceneRayTracing.SurfaceReach).
+// How far off a triangle a screen trace's hit (a depth buffer point) may lie at least (SceneRayTracing.SurfaceReach); more
+// where the depth's error is larger (LelDepthPositionError).
 const float ScreenHitReach = 0.1;
 #endif
 
 vec4 TraceSurfaces(vec3 position, vec3 normal, vec3 direction, float jitter, out float reached)
 {
+	// The probe's point is read back from the depth: its rays start in front of the drawn surface whatever the depth's
+	// error (Engine/DepthReadBack.glsl), then off it.
+	vec3 start = LelDepthRayStart(position);
 #ifdef LEL_RAY_QUERY
-	vec3 origin = SceneRayOrigin(position, normal, ProbeRayBias);
+	vec3 origin = SceneRayOrigin(start, normal, ProbeRayBias);
 	// Where along the ray the triangles are traced from (after a screen trace: shortly before where it stopped).
 	float tStart = 0.0;
 #else
 	float voxel = SdfVoxelSize();
-	vec3 origin = position + normal * voxel * 0.5;
+	vec3 origin = start + normal * voxel * 0.5;
 #endif
 
 	if (screenTraceDistance > 0.0)
@@ -137,8 +138,9 @@ vec4 TraceSurfaces(vec3 position, vec3 normal, vec3 direction, float jitter, out
 			vec3 radiance;
 			int objectIndex;
 #ifdef LEL_RAY_QUERY
-			// The object under the depth buffer's point: a short ray into its triangle.
-			objectIndex = SceneObjectAtSurface(hitPos, hitNormal, ScreenHitReach);
+			// The object under the depth buffer's point: a short ray into its triangle, as far as the depth's error.
+			float hitReach = max(ScreenHitReach, LelDepthPositionError(dot(hitPos - lelReadBackCamera, lelReadBackForward), hitPos));
+			objectIndex = SceneObjectAtSurface(hitPos, hitNormal, hitReach);
 			radiance = objectIndex >= 0 ? SampleSurfaceCacheAtSceneHit(objectIndex, hitPos, hitNormal, FinalLighting) : vec3(0.0);
 #else
 			if (!SampleSurfaceCacheAtHitObject(hitPos, hitNormal, voxel * 2.0, FinalLighting, radiance, objectIndex))
