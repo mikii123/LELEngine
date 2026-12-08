@@ -33,6 +33,18 @@ namespace LELEngine
 		/// <summary>The window's frame pacing (its refresh period, what it still owes the real clock).</summary>
 		public FramePacing Pacing { get; } = new FramePacing();
 
+		/// <summary>When the swap of the last frame returned (<see cref="Stopwatch.GetTimestamp" />; 0: none yet).</summary>
+		public long LastPresentTimestamp => lastPresent;
+
+		/// <summary>Seconds between the last two presents, as measured (before <see cref="Pacing" /> makes them even); 0 when not known.</summary>
+		public double LastPresentInterval => previousPresent != 0 && lastPresent > previousPresent ? (lastPresent - previousPresent) / (double)Stopwatch.Frequency : 0.0;
+
+		/// <summary>
+		///     Called right after each swap returns, with its <see cref="Stopwatch.GetTimestamp" /> (a recording reads where the
+		///     display is at that moment). Null unless something records: nothing is done then.
+		/// </summary>
+		public Action<long> Presented { get; set; }
+
 		/// <summary>The game's image is the window: its pixels are the window's.</summary>
 		public void WarpCursor(Vector2 position) => MousePosition = position;
 
@@ -242,6 +254,7 @@ namespace LELEngine
 			Time.swapMs = (after - before) * 1000.0 / Stopwatch.Frequency;
 			FrameProfiler.AddWait(after - before);
 			MarkPresented(after);
+			Presented?.Invoke(after);
 		}
 
 		/// <summary>
@@ -287,22 +300,7 @@ namespace LELEngine
 		{
 			try
 			{
-				Vector2i location = ClientLocation;
-				Vector2i size = ClientSize;
-				int centerX = location.X + size.X / 2;
-				int centerY = location.Y + size.Y / 2;
-				GlfwMonitor chosen = Glfw.PrimaryMonitor;
-				foreach (GlfwMonitor monitor in Glfw.GetMonitors())
-				{
-					GlfwVidMode candidate = monitor.VideoMode;
-					Brutal.Numerics.int2 origin = monitor.Position;
-					if (centerX >= origin.X && centerX < origin.X + candidate.Width && centerY >= origin.Y && centerY < origin.Y + candidate.Height)
-					{
-						chosen = monitor;
-						break;
-					}
-				}
-
+				GlfwMonitor chosen = MonitorAtCentre();
 				if (chosen.IsNull())
 				{
 					return 0.0;
@@ -315,6 +313,26 @@ namespace LELEngine
 			{
 				return 0.0;
 			}
+		}
+
+		/// <summary>The monitor the window's middle is on (the primary monitor when none is found; null without monitors).</summary>
+		internal GlfwMonitor MonitorAtCentre()
+		{
+			Vector2i location = ClientLocation;
+			Vector2i size = ClientSize;
+			int centerX = location.X + size.X / 2;
+			int centerY = location.Y + size.Y / 2;
+			foreach (GlfwMonitor monitor in Glfw.GetMonitors())
+			{
+				GlfwVidMode candidate = monitor.VideoMode;
+				Brutal.Numerics.int2 origin = monitor.Position;
+				if (centerX >= origin.X && centerX < origin.X + candidate.Width && centerY >= origin.Y && centerY < origin.Y + candidate.Height)
+				{
+					return monitor;
+				}
+			}
+
+			return Glfw.PrimaryMonitor;
 		}
 
 		#endregion

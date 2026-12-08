@@ -78,6 +78,47 @@
   exits by itself (code 0, 11 s), no crash event. Start agents' batch editors hidden: a console window of its own
   shows on the user's screen otherwise.
 
+### More per frame: the display's side, the fixed steps, the game's own values (2026-12-08)
+
+- The user's ask, after a session where a game was seen stuttering at half its speed while every number recorded was
+  even: record more, also for other causes, as it is hard to reproduce; and nothing of it may cost a built game.
+- frames.csv has 24 more columns at the end (readers take columns by their names; the server's three files are the
+  same): `game_time`, `fixed_steps` and `fixed_alpha` (`Time.fixedSteps`, `Time.fixedInterpolation`, set by
+  `Scene.UpdateScenes`), `teleports` (bodies put somewhere without the simulation this frame: `Rigidbody2D.Teleports`,
+  counted in `Teleported`); `present_ms` (between the last two swaps as measured: `Window.LastPresentInterval`;
+  `delta_ms` is that made even), `refresh_hz` and `pacing_debt_ms` (the frame pacing's); `scan_line` / `scan_vblank`
+  (where the window's monitor was scanning when the frame's swap returned: `Window.Presented`, a hook the recorder
+  sets, reads `D3DKMTGetScanLine` at once, ~11 µs), `compositor_hz`, `compositor_frames` (frames DWM composed since the
+  row before), `compositor_phase` (where in DWM's refresh the swap returned, 0..1: `DwmGetCompositionTimingInfo`, no
+  window, the compositor's own); `start_ms`, `fixed_ms`, `physics_ms`, `update_cb_ms`, `late_update_cb_ms`,
+  `editor_ui_ms` (the hitch profiler's parts of the frame so far: `FrameProfiler.PartMilliseconds`; the recorder has
+  the profiler on unless Hitch reports is off) and `stall_ms` (how late its 1 ms sleeper woke since the frame started:
+  the machine held up; `FrameProfiler.StallMilliseconds`); `cpu_process_pct` (of every core) and `cpu_system_pct`
+  (`GetSystemTimes` / `GetProcessTimes`), `vram_mb` / `vram_budget_mb` (VMA's device local heaps:
+  `VulkanDevice.DeviceMemory`), four times a second; `probes`: the game's values, "name=x y;name=x" (`FrameProbes`).
+  The Windows reads are `DisplayTiming` (`LELEngine.Editor/PlaySessions`); elsewhere the columns stay empty.
+- `FrameProbes` (engine, `Mono/FrameProbes.cs`): `Set(name, float | Vector2 | Vector3)`, up to 32 a frame, a name set
+  twice keeps the last; `Recording` is true only while the editor records, so a game calls it every frame and it
+  returns at once. Queued with the frame's row under one lock (`PlaySessionWriter.Add(frame, values)`), so the
+  writer's drain never parts a row from its values.
+- events.jsonl: `display` when the session starts and whenever it changed (looked at once a second through a hash of
+  it; names read only then): every monitor (name, place, size, Hz, primary), the window's monitor and its GDI device,
+  the window's place, size and state, focus, vsync, the compositor's rate. The scan line follows the monitor under the
+  window's middle (`Window.MonitorAtCentre`, also the frame pacing's refresh).
+- session.json: `settings.vsync`, `settings.framesInFlight`; the summary `presentMs` (statistics), `fixedSteps` (frames
+  with 0, 1, 2, 3+ steps), `teleports`, `worstStallMs`, `peakVramMB`, `displayChanges`; the files' description names
+  the new columns.
+- A built game: what runs there are two stores a frame in `Scene.UpdateScenes`, an increment per teleport, a null check
+  of `Window.Presented` after each swap and the game's `FrameProbes.Recording` check; the rest is the editor's and only
+  while it records. Not measured in a running game (reasoned from the code).
+- Verified: the engine, the editor and the game's scripts build (0 errors); the writer alone (through reflection,
+  scratchpad harness): 5 rows with values, a display event, the end, every row 63 fields as the header, names with
+  forbidden characters written with '_', NaN as "nan", the summary's new numbers; `DwmGetCompositionTimingInfo`'s
+  struct (292 bytes, pack 1) and `D3DKMTGetScanLine` on both monitors of WORKSTATION offline (74.97 Hz with 1492 lines,
+  240 Hz). Not checked: a recorded play session in the editor (the user plays it), the GUI's columns in a real stutter.
+- Found with it on WORKSTATION: DWM composes at 240 Hz (the second monitor) while the editor's is 74.97 Hz, which GLFW
+  reports as 75 (the pacing snaps to 13.333 ms against 13.339 real: its debt pays the 0.006 ms back).
+
 ### Play session server, remote sessions for agents (2026-11-28)
 
 - The user's ask: the play sessions sent to the portal's debug tracing, set up in the editor, so an AI agent driving an

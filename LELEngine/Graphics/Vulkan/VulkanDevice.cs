@@ -84,6 +84,9 @@ namespace LELEngine.Graphics.Vulkan
 		private long lastLargeChunkSerial;
 		private readonly int memoryHeapCount;
 
+		// The memory heaps on the GPU itself (a bit per heap index): its own memory, as against the system's it can reach.
+		private readonly uint deviceLocalHeaps;
+
 		// Timestamps.
 		private readonly List<VkQueryPool> queryPools = new List<VkQueryPool>();
 		private readonly Stack<int> freeQueries = new Stack<int>();
@@ -408,6 +411,13 @@ namespace LELEngine.Graphics.Vulkan
 				VkPhysicalDeviceMemoryProperties memoryProperties;
 				InstanceVk->vkGetPhysicalDeviceMemoryProperties.Invoke(PhysicalHandle, &memoryProperties);
 				memoryHeapCount = (int)memoryProperties.MemoryHeapCount;
+				for (int heap = 0; heap < Math.Min(memoryHeapCount, 16); heap++)
+				{
+					if ((memoryProperties.MemoryHeaps[heap].Flags & VkMemoryHeapFlags.DeviceLocalBit) != 0)
+					{
+						deviceLocalHeaps |= 1u << heap;
+					}
+				}
 
 				formats = new FormatInfo[(int)TextureFormat.BC7SRGB + 1];
 				for (TextureFormat format = TextureFormat.R8; format <= TextureFormat.BC7SRGB; format++)

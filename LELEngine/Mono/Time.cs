@@ -75,6 +75,15 @@
 		/// <summary>Time the last SwapBuffers blocked for, milliseconds (GPU / display wait).</summary>
 		public static double swapMs;
 
+		/// <summary>Fixed steps (FixedUpdate and the physics step) the last game frame ran: 0, 1 or more as the frame's time asks.</summary>
+		public static int fixedSteps;
+
+		/// <summary>
+		///     Where the last game frame stands between the last two fixed steps (0..1): what the interpolated rigidbodies show
+		///     of the step's movement this frame.
+		/// </summary>
+		public static float fixedInterpolation;
+
 		/// <summary>Restarts the game clock (the editor does this when play mode starts).</summary>
 		public static void ResetTime()
 		{

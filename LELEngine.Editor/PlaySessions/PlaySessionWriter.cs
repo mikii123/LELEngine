@@ -43,6 +43,8 @@ namespace LELEngine.Editor
 		public float SuperSampling;
 		public double FixedDeltaTime;
 		public double MaximumDeltaTime;
+		public string VSync;
+		public int FramesInFlight;
 	}
 
 	/// <summary>The counters a session ends with that only the main thread knows.</summary>
@@ -72,7 +74,9 @@ namespace LELEngine.Editor
 		/// <summary>The columns of frames.csv, in order.</summary>
 		public const string FrameColumns = "row,seconds,game_frame,state,delta_ms,time_scale,frame_ms,update_ms,render_ms,gpu_ms,scene_view_ms,swap_ms,"
 			+ "alloc_kb,process_alloc_kb,gc,gc_pause_ms,jit_methods,jit_ms,draw_calls,indirect_draws,triangles,opaque,transparent,culled,gpu_instances,lights,"
-			+ "objects,behaviours,bodies,particles,heap_mb,process_mb,pool_threads,pool_queue,camera_x,camera_y,camera_z,mouse_x,mouse_y";
+			+ "objects,behaviours,bodies,particles,heap_mb,process_mb,pool_threads,pool_queue,camera_x,camera_y,camera_z,mouse_x,mouse_y,"
+			+ "game_time,fixed_steps,fixed_alpha,teleports,present_ms,refresh_hz,pacing_debt_ms,scan_line,scan_vblank,compositor_hz,compositor_frames,compositor_phase,"
+			+ "start_ms,fixed_ms,physics_ms,update_cb_ms,late_update_cb_ms,editor_ui_ms,stall_ms,cpu_process_pct,cpu_system_pct,vram_mb,vram_budget_mb,probes";
 
 		public const string HeaderFile = "session.json";
 		public const string FramesFile = "frames.csv";
@@ -110,6 +114,11 @@ namespace LELEngine.Editor
 		private List<SessionFrame> framesOut = new List<SessionFrame>(1024);
 		private List<SessionEvent> events = new List<SessionEvent>(256);
 		private List<SessionEvent> eventsOut = new List<SessionEvent>(256);
+
+		// The game's values of the queued frames, in their order (each frame says how many are its own).
+		private List<SessionProbe> probes = new List<SessionProbe>(1024);
+		private List<SessionProbe> probesOut = new List<SessionProbe>(1024);
+		private int probeCursor;
 		private volatile bool ending;
 		private volatile bool finished;
 		private volatile string failure;
@@ -137,6 +146,12 @@ namespace LELEngine.Editor
 		private float peakProcessMB;
 		private int hitches;
 		private int hitchReports;
+		private readonly List<float> presentTimes = new List<float>(4096);
+		private readonly long[] fixedStepFrames = new long[4];
+		private long teleports;
+		private float worstStallMs;
+		private float peakVramMB;
+		private int displayChanges;
 		private readonly int[] messages = new int[5];
 		private SessionLogEvent firstError;
 		private SessionLogEvent firstException;
@@ -169,6 +184,25 @@ namespace LELEngine.Editor
 
 			lock (queueSync)
 			{
+				frames.Add(frame);
+			}
+		}
+
+		/// <summary>A frame with the game's values of it (the first <see cref="SessionFrame.ProbeCount" /> of <paramref name="values" />), queued together.</summary>
+		public void Add(in SessionFrame frame, SessionProbe[] values)
+		{
+			if (ending)
+			{
+				return;
+			}
+
+			lock (queueSync)
+			{
+				for (int i = 0; i < frame.ProbeCount; i++)
+				{
+					probes.Add(values[i]);
+				}
+
 				frames.Add(frame);
 			}
 		}
@@ -292,7 +326,10 @@ namespace LELEngine.Editor
 				{
 					(frames, framesOut) = (framesOut, frames);
 					(events, eventsOut) = (eventsOut, events);
+					(probes, probesOut) = (probesOut, probes);
 				}
+
+				probeCursor = 0;
 
 				try
 				{
@@ -326,6 +363,7 @@ namespace LELEngine.Editor
 				{
 					framesOut.Clear();
 					eventsOut.Clear();
+					probesOut.Clear();
 				}
 			}
 		}
@@ -409,7 +447,102 @@ namespace LELEngine.Editor
 			Float(f.MouseX, "0");
 			w.Write(',');
 			Float(f.MouseY, "0");
+			w.Write(',');
+			Decimal(f.GameTime, "0.0000");
+			w.Write(',');
+			Integer(f.FixedSteps);
+			w.Write(',');
+			Float(f.FixedAlpha, "0.###");
+			w.Write(',');
+			Integer(f.Teleports);
+			w.Write(',');
+			Float(f.PresentMs, "0.###");
+			w.Write(',');
+			Float(f.RefreshHz, "0.###");
+			w.Write(',');
+			Float(f.PacingDebtMs, "0.###");
+			w.Write(',');
+			Count(f.ScanLine);
+			w.Write(',');
+			Count(f.ScanVBlank);
+			w.Write(',');
+			Float(f.CompositorHz, "0.###");
+			w.Write(',');
+			Count(f.CompositorFrames);
+			w.Write(',');
+			Float(f.CompositorPhase, "0.###");
+			w.Write(',');
+			Float(f.StartMs, "0.###");
+			w.Write(',');
+			Float(f.FixedMs, "0.###");
+			w.Write(',');
+			Float(f.PhysicsMs, "0.###");
+			w.Write(',');
+			Float(f.UpdateCallbacksMs, "0.###");
+			w.Write(',');
+			Float(f.LateUpdateMs, "0.###");
+			w.Write(',');
+			Float(f.EditorUIMs, "0.###");
+			w.Write(',');
+			Float(f.StallMs, "0.###");
+			w.Write(',');
+			Float(f.CpuProcessPercent, "0.#");
+			w.Write(',');
+			Float(f.CpuSystemPercent, "0.#");
+			w.Write(',');
+			Float(f.VramMB, "0");
+			w.Write(',');
+			Float(f.VramBudgetMB, "0");
+			w.Write(',');
+			WriteProbes(f.ProbeCount);
 			w.WriteLine();
+		}
+
+		/// <summary>
+		///     The frame's values from the game, the next <paramref name="count" /> queued: "name=x y;name=x" (spaces between a
+		///     value's components, no commas: one field of the CSV). Characters a name must not have are written as '_'.
+		/// </summary>
+		private void WriteProbes(int count)
+		{
+			StreamWriter w = framesWriter;
+			for (int i = 0; i < count && probeCursor < probesOut.Count; i++)
+			{
+				SessionProbe probe = probesOut[probeCursor++];
+				if (i > 0)
+				{
+					w.Write(';');
+				}
+
+				foreach (char c in probe.Name ?? "?")
+				{
+					w.Write(c == ',' || c == ';' || c == '=' || c == ' ' || c == '"' || c < ' ' ? '_' : c);
+				}
+
+				w.Write('=');
+				ProbeNumber(probe.X);
+				if (probe.Components > 1)
+				{
+					w.Write(' ');
+					ProbeNumber(probe.Y);
+				}
+
+				if (probe.Components > 2)
+				{
+					w.Write(' ');
+					ProbeNumber(probe.Z);
+				}
+			}
+		}
+
+		private void ProbeNumber(float value)
+		{
+			if (float.IsNaN(value) || float.IsInfinity(value))
+			{
+				framesWriter.Write("nan");
+				return;
+			}
+
+			Float(value, "0.####");
 		}
 
 		private void WriteEvent(SessionEvent record)
@@ -433,6 +566,9 @@ namespace LELEngine.Editor
 					break;
 				case SessionTextEvent text when text.What == "hitchReport":
 					hitchReports++;
+					break;
+				case SessionDisplayEvent:
+					displayChanges++;
 					break;
 				// Play mode's own scene is not loaded but made the active one.
 				case SessionSceneEvent scene when (scene.Action == "loaded" || scene.Action == "active") && scene.Name != null && !scenes.Contains(scene.Name):
@@ -465,6 +601,22 @@ namespace LELEngine.Editor
 
 			peakHeapMB = Math.Max(peakHeapMB, f.HeapMB);
 			peakProcessMB = Math.Max(peakProcessMB, f.ProcessMB);
+			if (!float.IsNaN(f.PresentMs))
+			{
+				presentTimes.Add(f.PresentMs);
+			}
+
+			fixedStepFrames[Math.Clamp(f.FixedSteps, 0, fixedStepFrames.Length - 1)]++;
+			teleports += f.Teleports;
+			if (!float.IsNaN(f.StallMs))
+			{
+				worstStallMs = Math.Max(worstStallMs, f.StallMs);
+			}
+
+			if (!float.IsNaN(f.VramMB))
+			{
+				peakVramMB = Math.Max(peakVramMB, f.VramMB);
+			}
 
 			// The ten longest frames, longest first (the first frame, the scene's start, is one of them on purpose).
 			int at = worst.Count;
@@ -593,12 +745,19 @@ namespace LELEngine.Editor
 				w.WriteNumber("superSampling", header.SuperSampling);
 				w.WriteNumber("fixedDeltaTime", header.FixedDeltaTime);
 				w.WriteNumber("maximumDeltaTime", header.MaximumDeltaTime);
+				w.WriteString("vsync", header.VSync ?? "");
+				w.WriteNumber("framesInFlight", header.FramesInFlight);
 				w.WriteEndObject();
 
 				w.WriteStartObject("files");
-				w.WriteString("frames", FramesFile + ": a row per frame of the game, columns as its first line names them; an empty field is not known that frame");
+				w.WriteString("frames", FramesFile + ": a row per frame of the game, columns as its first line names them; an empty field is not known that frame. "
+					+ "present_ms: between the last two swaps as measured (delta_ms is that made even); refresh_hz: the window's monitor as the frame pacing knows it; "
+					+ "scan_line / scan_vblank: where that monitor was scanning when the frame's swap returned (Windows); compositor_*: DWM's clock (its refresh rate, "
+					+ "frames it composed since the row before, where in its refresh the swap returned, 0..1); *_ms of the parts and stall_ms: the hitch profiler's "
+					+ "(stall_ms: how late a thread sleeping 1 ms woke, the whole machine held up); teleports: bodies put somewhere without the simulation (no "
+					+ "interpolation for them that frame); probes: the game's own values (FrameProbes), \"name=x y;name=x\"");
 				w.WriteString("events", EventsFile + ": an object per line (t: seconds since the start; row: the frames.csv row of the frame it happened in, row 0 the frame that entered play mode; "
-					+ "frame: Time.frameCount; kind: log, input, scene, state, view, gpu, hitch, hitchReport, controller, crash)");
+					+ "frame: Time.frameCount; kind: log, input, scene, state, view, display, gpu, hitch, hitchReport, controller, crash)");
 				w.WriteEndObject();
 
 				if (final)
@@ -630,6 +789,18 @@ namespace LELEngine.Editor
 			Statistics(w, "frameMs", frameTimes);
 			Statistics(w, "updateMs", updateTimes);
 			Statistics(w, "gpuMs", gpuTimes);
+			Statistics(w, "presentMs", presentTimes);
+			w.WriteStartObject("fixedSteps");
+			w.WriteNumber("0", fixedStepFrames[0]);
+			w.WriteNumber("1", fixedStepFrames[1]);
+			w.WriteNumber("2", fixedStepFrames[2]);
+			w.WriteNumber("3+", fixedStepFrames[3]);
+			w.WriteEndObject();
+			w.WriteNumber("teleports", teleports);
+			w.WriteNumber("worstStallMs", MathF.Round(worstStallMs, 2));
+			w.WriteNumber("peakVramMB", MathF.Round(peakVramMB));
+			// The first display event is how the session found them.
+			w.WriteNumber("displayChanges", Math.Max(0, displayChanges - 1));
 			w.WriteNumber("hitches", hitches);
 			w.WriteNumber("hitchReports", hitchReports);
 			w.WriteStartArray("worstFrames");

@@ -405,6 +405,8 @@ namespace LELEngine
 			}
 
 			float interpolation = (float)(fixedAccumulator / step);
+			Time.fixedSteps = steps;
+			Time.fixedInterpolation = interpolation;
 			using (FrameProfiler.Begin("Physics interpolation"))
 			{
 				foreach (Scene scene in scenes)

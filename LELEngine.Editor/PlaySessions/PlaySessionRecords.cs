@@ -50,6 +50,50 @@ namespace LELEngine.Editor
 		public float CameraZ;
 		public float MouseX;
 		public float MouseY;
+
+		// The game's clock and its fixed steps.
+		public double GameTime;
+		public int FixedSteps;
+		public float FixedAlpha;
+		public int Teleports;
+
+		// The swaps and the display (NaN, -1: not known).
+		public float PresentMs;
+		public float RefreshHz;
+		public float PacingDebtMs;
+		public int ScanLine;
+		public sbyte ScanVBlank;
+		public float CompositorHz;
+		public int CompositorFrames;
+		public float CompositorPhase;
+
+		// The hitch profiler's parts of the frame (NaN while it is off).
+		public float StartMs;
+		public float FixedMs;
+		public float PhysicsMs;
+		public float UpdateCallbacksMs;
+		public float LateUpdateMs;
+		public float EditorUIMs;
+		public float StallMs;
+
+		// The machine, read four times a second.
+		public float CpuProcessPercent;
+		public float CpuSystemPercent;
+		public float VramMB;
+		public float VramBudgetMB;
+
+		/// <summary>The values the game reported this frame (<see cref="FrameProbes" />): this many, queued with the frame.</summary>
+		public int ProbeCount;
+	}
+
+	/// <summary>A value the game reported for a frame (<see cref="FrameProbes" />).</summary>
+	internal struct SessionProbe
+	{
+		public string Name;
+		public float X;
+		public float Y;
+		public float Z;
+		public int Components;
 	}
 
 	/// <summary>
@@ -248,6 +292,77 @@ namespace LELEngine.Editor
 			json.WriteNumber("renderWidth", RenderWidth);
 			json.WriteNumber("renderHeight", RenderHeight);
 			json.WriteNumber("cameras", Cameras);
+		}
+	}
+
+	/// <summary>
+	///     The displays as the session found them, and again whenever they changed (looked at once a second): every monitor
+	///     (its mode and place), the one the editor's window is on and the window itself, vsync, and the compositor's clock
+	///     (with monitors of different refresh rates it runs at the fastest one's).
+	/// </summary>
+	internal sealed class SessionDisplayEvent : SessionEvent
+	{
+		public struct Monitor
+		{
+			public string Name;
+			public int X;
+			public int Y;
+			public int Width;
+			public int Height;
+			public int RefreshHz;
+			public bool Primary;
+		}
+
+		public Monitor[] Monitors;
+		public string WindowMonitor;
+		public string WindowMonitorDevice;
+		public int WindowX;
+		public int WindowY;
+		public int WindowWidth;
+		public int WindowHeight;
+		public string WindowState;
+		public bool Focused;
+		public string VSync;
+		public double CompositorHz;
+
+		public override string Kind => "display";
+
+		protected override void WriteFields(Utf8JsonWriter json)
+		{
+			json.WriteStartArray("monitors");
+			foreach (Monitor monitor in Monitors ?? Array.Empty<Monitor>())
+			{
+				json.WriteStartObject();
+				json.WriteString("name", monitor.Name ?? "");
+				json.WriteNumber("x", monitor.X);
+				json.WriteNumber("y", monitor.Y);
+				json.WriteNumber("width", monitor.Width);
+				json.WriteNumber("height", monitor.Height);
+				json.WriteNumber("hz", monitor.RefreshHz);
+				json.WriteBoolean("primary", monitor.Primary);
+				json.WriteEndObject();
+			}
+
+			json.WriteEndArray();
+			json.WriteStartObject("window");
+			json.WriteString("monitor", WindowMonitor ?? "");
+			if (WindowMonitorDevice != null)
+			{
+				json.WriteString("device", WindowMonitorDevice);
+			}
+
+			json.WriteNumber("x", WindowX);
+			json.WriteNumber("y", WindowY);
+			json.WriteNumber("width", WindowWidth);
+			json.WriteNumber("height", WindowHeight);
+			json.WriteString("state", WindowState ?? "");
+			json.WriteBoolean("focused", Focused);
+			json.WriteEndObject();
+			json.WriteString("vsync", VSync ?? "");
+			if (CompositorHz > 0)
+			{
+				json.WriteNumber("compositorHz", Math.Round(CompositorHz, 3));
+			}
 		}
 	}
 

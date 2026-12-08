@@ -838,9 +838,17 @@ namespace LELEngine
 
 		#region PrivateMethods
 
+		/// <summary>
+		///     Bodies put somewhere without the simulation moving them (made, their position or rotation set, their transform
+		///     moved by a script), counted since the process started: a recording tells per frame how many were (each shows its
+		///     pose without interpolation until its next step). Main thread.
+		/// </summary>
+		internal static long Teleports;
+
 		/// <summary>The body was put somewhere: the transform shows that pose until the next step moves on from it.</summary>
 		private void Teleported()
 		{
+			Teleports++;
 			teleported = true;
 			interpolationLag = 0f;
 		}

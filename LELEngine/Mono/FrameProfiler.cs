@@ -574,6 +574,36 @@ namespace LELEngine
 		/// <summary><see cref="Stopwatch.GetTimestamp" /> when the profiler is on (0 when off: pair it with <see cref="EventSince" />).</summary>
 		public static long Timestamp => Enabled ? Stopwatch.GetTimestamp() : 0;
 
+		/// <summary>
+		///     Milliseconds the frame being measured spent so far in the parts named <paramref name="name" /> (every depth,
+		///     scopes closed by now; a scope still open counts nothing yet). NaN while the profiler is off or between frames.
+		///     Main thread.
+		/// </summary>
+		public static double PartMilliseconds(string name)
+		{
+			if (!Enabled || !inFrame || Environment.CurrentManagedThreadId != mainThread)
+			{
+				return double.NaN;
+			}
+
+			long ticks = 0;
+			for (int i = 0; i < entryCount; i++)
+			{
+				if (ReferenceEquals(entries[i].Name, name) || entries[i].Name == name)
+				{
+					ticks += entries[i].Ticks;
+				}
+			}
+
+			return Milliseconds(ticks);
+		}
+
+		/// <summary>
+		///     The longest the stall watch's thread overslept its millisecond since the frame being measured started: the whole
+		///     process (or the machine) held up, which no part of the frame explains. NaN while the profiler is off.
+		/// </summary>
+		public static double StallMilliseconds => Enabled && inFrame ? Milliseconds(Interlocked.Read(ref stallMaxTicks)) : double.NaN;
+
 		/// <summary>Starts the worst-frame and hitch counters again (a test measures a stretch of the game).</summary>
 		public static void ResetStatistics()
 		{

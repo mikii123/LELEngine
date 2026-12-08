@@ -232,4 +232,5 @@
 - `notes/automation/unit-tests.md`: games' unit tests: Tests folders, the Test Runner.
 - `notes/profiling/hitch-profiler.md`: the hitch profiler (`FrameProfiler`, `LEL_HITCH`).
 - `notes/profiling/play-sessions.md`: play session recording, the play session server, other devices' sessions
-  through the CLI.
+  through the CLI; the display's side per frame (scan line, DWM), fixed steps, teleports, CPU and GPU memory, the
+  game's own values (`FrameProbes`).

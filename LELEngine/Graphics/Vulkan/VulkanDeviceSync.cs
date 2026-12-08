@@ -165,6 +165,34 @@ namespace LELEngine.Graphics.Vulkan
 
 		private long statsFallbacks;
 
+		/// <summary>
+		///     The GPU's own memory (its device local heaps together): bytes in use by this process and what the system gives it
+		///     (the budget: past it the system starts moving memory out). False when the device has no such heap.
+		/// </summary>
+		internal bool DeviceMemory(out ulong usage, out ulong budget)
+		{
+			usage = 0;
+			budget = 0;
+			if (deviceLocalHeaps == 0)
+			{
+				return false;
+			}
+
+			VmaBudget* budgets = stackalloc VmaBudget[16];
+			Vma.PInvoke.vmaGetHeapBudgets(Allocator, budgets);
+			int heaps = (int)Math.Min(16u, (uint)memoryHeapCount);
+			for (int i = 0; i < heaps; i++)
+			{
+				if ((deviceLocalHeaps & (1u << i)) != 0)
+				{
+					usage += budgets[i].Usage.Value;
+					budget += budgets[i].Budget.Value;
+				}
+			}
+
+			return true;
+		}
+
 		/// <summary>"memory 812 MB in 14 blocks (790 MB allocated) of 8270 MB the system gives, uploads in flight 3 MB" (VMA's heaps together).</summary>
 		internal string MemoryStatistics()
 		{

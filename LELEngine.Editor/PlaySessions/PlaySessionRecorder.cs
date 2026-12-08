@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Brutal.GlfwApi;
 using LELEngine.InputSystem;
+using LELEngine.Mathematics;
 using LELEngine.Rendering;
 
 namespace LELEngine.Editor
@@ -20,6 +22,15 @@ namespace LELEngine.Editor
 	///     its GPU passes once a second, hitches and the hitch profiler's reports of them, controllers, an exception that
 	///     ends the editor. The main thread only copies numbers into a queue; a <see cref="PlaySessionWriter" /> thread per
 	///     session formats and writes them.
+	///     <para>
+	///         For problems the frame times do not show (2026-12-08: a game seen stuttering at half its speed while every
+	///         number recorded was even), per frame also: the game's clock, its fixed steps and their interpolation, the
+	///         bodies teleported; the swaps as measured and the refresh the frame pacing knows; where the window's monitor
+	///         was scanning when the swap returned and the compositor's clock (<see cref="DisplayTiming" />, Windows); the
+	///         hitch profiler's parts of the frame and how late its stall watch woke; the process's and the system's CPU
+	///         load and the GPU's memory; the game's own values (<see cref="FrameProbes" />). As events the displays (every
+	///         monitor, the window's, vsync, the compositor's rate) when the session starts and whenever they change.
+	///     </para>
 	///     <para>
 	///         Automated runs record only with a preferences file of their own (preferencesfile=), as they save no other
 	///         preference.
@@ -57,9 +68,18 @@ namespace LELEngine.Editor
 
 		#region PrivateFields
 
-		// The slow numbers are read four times a second (as the overlay does), the GPU passes once a second.
+		// The slow numbers are read four times a second (as the overlay does), the GPU passes and the displays once a second.
 		private const double SlowSeconds = 0.25;
 		private const double GpuSeconds = 1.0;
+		private const double DisplaySeconds = 1.0;
+
+		// The hitch profiler's parts of a frame recorded per row (the names its scopes have).
+		private const string PartStart = "Start, UI input";
+		private const string PartFixed = "Fixed steps";
+		private const string PartPhysics = "Physics2D step";
+		private const string PartUpdate = "Update callbacks";
+		private const string PartLateUpdate = "LateUpdate callbacks";
+		private const string PartEditorUI = "Editor UI";
 
 		private readonly EditorApplication editor;
 		private readonly object writersSync = new object();
@@ -136,6 +156,22 @@ namespace LELEngine.Editor
 		private float[] actionWritten = Array.Empty<float>();
 		private bool actionsSampled;
 
+		// Past what the engine measures: the display and the machine (DisplayTiming), the game's values of the frame, the
+		// bodies teleported and the swaps seen so far, the displays' state as last written.
+		private readonly DisplayTiming display = new DisplayTiming();
+		private readonly Action<long> onPresented;
+		private readonly SessionProbe[] probeValues = new SessionProbe[FrameProbes.Capacity];
+		private long teleportsSeen;
+		private long presentSeen;
+		private long compositorFrames;
+		private long nextDisplay;
+		private int displaySignature;
+		private bool displayWritten;
+		private float cpuProcess;
+		private float cpuSystem;
+		private float vramMB;
+		private float vramBudgetMB;
+
 		#endregion
 
 		#region Constructors
@@ -143,6 +179,7 @@ namespace LELEngine.Editor
 		public PlaySessionRecorder(EditorApplication editor)
 		{
 			this.editor = editor;
+			onPresented = display.SampleScanLine;
 			editor.Log.EntryAdded += OnEntry;
 			FrameProfiler.HitchReported += OnHitchReport;
 			SceneManager.SceneLoaded += OnSceneLoaded;
@@ -224,6 +261,22 @@ namespace LELEngine.Editor
 			ClearInput();
 			actionsConfiguration = null;
 			actionsPlayers = -1;
+
+			MainWindow window = editor.Window;
+			teleportsSeen = Rigidbody2D.Teleports;
+			presentSeen = window?.LastPresentTimestamp ?? 0;
+			compositorFrames = -1;
+			nextDisplay = 0;
+			displayWritten = false;
+			cpuProcess = cpuSystem = vramMB = vramBudgetMB = float.NaN;
+			display.CpuLoad(out _, out _);
+			FrameProbes.Clear();
+			FrameProbes.Recording = true;
+			if (window != null && editor.HasUI)
+			{
+				// The scan line is read right as each swap returns (a recording only: the window does nothing otherwise).
+				window.Presented = onPresented;
+			}
 
 			var writer = new PlaySessionWriter(PlaySessionStore.NewFolder(Root, now.LocalDateTime, scenePath), header);
 			lock (writersSync)
@@ -369,12 +422,14 @@ namespace LELEngine.Editor
 				}
 			}
 
+			CheckDisplay(now);
 			bool step = stepped;
 			stepped = false;
 			if ((editor.PlayState != PlayState.Playing && !step) || stats.Taken == statsTaken || stats.Count == 0)
 			{
 				// Paused (no frame of the game), or no sample yet.
 				statsTaken = stats.Taken;
+				FrameProbes.Clear();
 				return;
 			}
 
@@ -488,8 +543,19 @@ namespace LELEngine.Editor
 
 			frame.MouseX = Input.mousePosition.X;
 			frame.MouseY = Input.mousePosition.Y;
+			FillClockAndDisplay(ref frame);
 
-			writer.Add(frame);
+			// The game's own values of the frame (FrameProbes), queued with it.
+			int probeCount = Math.Min(FrameProbes.Count, probeValues.Length);
+			for (int i = 0; i < probeCount; i++)
+			{
+				string name = FrameProbes.Get(i, out Vector4 value, out int components);
+				probeValues[i] = new SessionProbe { Name = name, X = value.X, Y = value.Y, Z = value.Z, Components = components };
+			}
+
+			frame.ProbeCount = probeCount;
+			FrameProbes.Clear();
+			writer.Add(frame, probeValues);
 			WriteInput();
 			DetectHitch(frame);
 			Interlocked.Increment(ref rows);
@@ -513,6 +579,14 @@ namespace LELEngine.Editor
 			writer.Add(new SessionNoteEvent { Seconds = Seconds(), Row = Interlocked.Read(ref rows), Frame = Time.frameCount, What = "ended", Detail = reason });
 			current = null;
 			EndReason = null;
+			FrameProbes.Recording = false;
+			FrameProbes.Clear();
+			if (editor.Window != null && editor.Window.Presented == onPresented)
+			{
+				editor.Window.Presented = null;
+			}
+
+			display.Dispose();
 			var totals = new SessionTotals
 			{
 				Gen0 = GC.CollectionCount(0) - collectionsStart[0],
@@ -742,7 +816,9 @@ namespace LELEngine.Editor
 				DiscreteGpu = caps?.DiscreteGpu ?? false,
 				SuperSampling = QualitySettings.superSampling,
 				FixedDeltaTime = Time.fixedDeltaTimeD,
-				MaximumDeltaTime = Time.maximumDeltaTimeD
+				MaximumDeltaTime = Time.maximumDeltaTimeD,
+				VSync = editor.Window?.VSync.ToString(),
+				FramesInFlight = caps?.FramesInFlight ?? 0
 			};
 		}
 
@@ -774,6 +850,179 @@ namespace LELEngine.Editor
 			processMB = Environment.WorkingSet / (1024f * 1024f);
 			poolThreads = ThreadPool.ThreadCount;
 			poolQueue = ThreadPool.PendingWorkItemCount;
+			if (display.CpuLoad(out float own, out float system))
+			{
+				cpuProcess = own;
+				cpuSystem = system;
+			}
+
+			if (LELEngine.Graphics.GraphicsDevice.Current is LELEngine.Graphics.Vulkan.VulkanDevice vulkan && vulkan.DeviceMemory(out ulong usage, out ulong budget))
+			{
+				vramMB = usage / (1024f * 1024f);
+				vramBudgetMB = budget / (1024f * 1024f);
+			}
+		}
+
+		/// <summary>
+		///     The row's clock, fixed steps, swaps and display, the hitch profiler's parts and the machine's load (the numbers
+		///     a frame time does not show: a stutter the display makes, a body teleported every frame, the machine held up).
+		/// </summary>
+		private void FillClockAndDisplay(ref SessionFrame frame)
+		{
+			frame.GameTime = Time.timeD;
+			frame.FixedSteps = Time.fixedSteps;
+			frame.FixedAlpha = Time.fixedInterpolation;
+			long teleports = Rigidbody2D.Teleports;
+			frame.Teleports = (int)Math.Clamp(teleports - teleportsSeen, 0, int.MaxValue);
+			teleportsSeen = teleports;
+
+			frame.PresentMs = frame.RefreshHz = frame.PacingDebtMs = frame.CompositorHz = frame.CompositorPhase = float.NaN;
+			frame.ScanLine = -1;
+			frame.ScanVBlank = -1;
+			frame.CompositorFrames = -1;
+			MainWindow window = editor.Window;
+			long presented = window?.LastPresentTimestamp ?? 0;
+			bool newPresent = presented != 0 && presented != presentSeen;
+			presentSeen = presented;
+			if (window != null)
+			{
+				double interval = window.LastPresentInterval;
+				if (newPresent && interval > 0)
+				{
+					frame.PresentMs = (float)(interval * 1000.0);
+				}
+
+				double period = window.Pacing.RefreshPeriod;
+				frame.RefreshHz = period > 0 ? (float)(1.0 / period) : float.NaN;
+				frame.PacingDebtMs = (float)(window.Pacing.Debt * 1000.0);
+				if (newPresent && display.ScanTimestamp == presented && display.ScanLine >= 0)
+				{
+					frame.ScanLine = display.ScanLine;
+					frame.ScanVBlank = (sbyte)(display.InVerticalBlank ? 1 : 0);
+				}
+			}
+
+			if (display.ReadCompositor(out CompositorTiming compositor))
+			{
+				frame.CompositorHz = (float)compositor.RefreshHz;
+				frame.CompositorFrames = compositorFrames >= 0 ? (int)Math.Clamp(compositor.Frames - compositorFrames, 0, int.MaxValue) : -1;
+				compositorFrames = compositor.Frames;
+				if (newPresent && compositor.RefreshPeriod > 0)
+				{
+					// Where in the compositor's refresh the swap returned (Stopwatch ticks are the QPC's on Windows, as DWM's are).
+					double phase = (presented - compositor.VBlank) / (double)compositor.RefreshPeriod;
+					frame.CompositorPhase = (float)(phase - Math.Floor(phase));
+				}
+			}
+
+			frame.StartMs = (float)FrameProfiler.PartMilliseconds(PartStart);
+			frame.FixedMs = (float)FrameProfiler.PartMilliseconds(PartFixed);
+			frame.PhysicsMs = (float)FrameProfiler.PartMilliseconds(PartPhysics);
+			frame.UpdateCallbacksMs = (float)FrameProfiler.PartMilliseconds(PartUpdate);
+			frame.LateUpdateMs = (float)FrameProfiler.PartMilliseconds(PartLateUpdate);
+			frame.EditorUIMs = editor.HasUI ? (float)FrameProfiler.PartMilliseconds(PartEditorUI) : float.NaN;
+			frame.StallMs = (float)FrameProfiler.StallMilliseconds;
+			frame.CpuProcessPercent = cpuProcess;
+			frame.CpuSystemPercent = cpuSystem;
+			frame.VramMB = vramMB;
+			frame.VramBudgetMB = vramBudgetMB;
+		}
+
+		/// <summary>
+		///     Once a second: the scan line follows the monitor the window's middle is on, and the displays are written as an
+		///     event when they changed (a monitor's mode or place, the window's place, size or state, vsync, the compositor's
+		///     rate) and when the session starts.
+		/// </summary>
+		private void CheckDisplay(long now)
+		{
+			if (now < nextDisplay)
+			{
+				return;
+			}
+
+			nextDisplay = now + (long)(DisplaySeconds * Stopwatch.Frequency);
+			MainWindow window = editor.Window;
+			if (window == null || !editor.HasUI)
+			{
+				return;
+			}
+
+			try
+			{
+				Vector2i location = window.ClientLocation;
+				Vector2i size = window.ClientSize;
+				display.FollowMonitorAt(location.X + size.X / 2, location.Y + size.Y / 2);
+				GlfwMonitor at = window.MonitorAtCentre();
+				display.ReadCompositor(out CompositorTiming compositor);
+
+				// What the event would say, cheaply (the monitors' names are read only when it is written).
+				var hash = new HashCode();
+				ReadOnlySpan<GlfwMonitor> monitors = Glfw.GetMonitors();
+				foreach (GlfwMonitor monitor in monitors)
+				{
+					GlfwVidMode mode = monitor.VideoMode;
+					Brutal.Numerics.int2 origin = monitor.Position;
+					hash.Add(monitor.NativeHandle);
+					hash.Add(origin.X);
+					hash.Add(origin.Y);
+					hash.Add(mode.Width);
+					hash.Add(mode.Height);
+					hash.Add(mode.RefreshRate);
+				}
+
+				hash.Add(at.NativeHandle);
+				hash.Add(location.X);
+				hash.Add(location.Y);
+				hash.Add(size.X);
+				hash.Add(size.Y);
+				hash.Add(window.WindowState);
+				hash.Add(window.VSync);
+				hash.Add(Math.Round(compositor.RefreshHz, 1));
+				int signature = hash.ToHashCode();
+				if (displayWritten && signature == displaySignature)
+				{
+					return;
+				}
+
+				displayWritten = true;
+				displaySignature = signature;
+				IntPtr primary = Glfw.PrimaryMonitor.NativeHandle;
+				var list = new SessionDisplayEvent.Monitor[monitors.Length];
+				for (int i = 0; i < monitors.Length; i++)
+				{
+					GlfwVidMode mode = monitors[i].VideoMode;
+					Brutal.Numerics.int2 origin = monitors[i].Position;
+					list[i] = new SessionDisplayEvent.Monitor
+					{
+						Name = monitors[i].Name,
+						X = origin.X,
+						Y = origin.Y,
+						Width = mode.Width,
+						Height = mode.Height,
+						RefreshHz = mode.RefreshRate,
+						Primary = monitors[i].NativeHandle == primary
+					};
+				}
+
+				Add(new SessionDisplayEvent
+				{
+					Monitors = list,
+					WindowMonitor = at.NativeHandle != IntPtr.Zero ? at.Name : null,
+					WindowMonitorDevice = display.MonitorDevice,
+					WindowX = location.X,
+					WindowY = location.Y,
+					WindowWidth = size.X,
+					WindowHeight = size.Y,
+					WindowState = window.WindowState.ToString(),
+					Focused = EditorFocus.IsInFront(window),
+					VSync = window.VSync.ToString(),
+					CompositorHz = compositor.RefreshHz
+				});
+			}
+			catch (Exception e) when (!(e is OutOfMemoryException))
+			{
+				// The window system not there (closing): looked at again next second.
+			}
 		}
 
 		/// <summary>The input read in the frame's update, as an event when anything happened or an action changed.</summary>
