@@ -32,6 +32,12 @@ namespace LELEngine.Editor
 
 		public string StartScene;
 		public List<string> Scenes = new List<string>();
+
+		/// <summary>
+		///     Documents shipped in place of their assets' files, by asset path: the copies the editor scripts' build steps
+		///     changed (<see cref="BuildPreprocess.Run" />, before the build); null: none.
+		/// </summary>
+		public Dictionary<string, byte[]> EditedDocuments;
 	}
 
 	/// <summary>
@@ -50,7 +56,9 @@ namespace LELEngine.Editor
 	///       Splash.bmp        the splash screen's logo baked over its background color (when it has one)
 	///       boot.json         start scene, window title, graphics API, splash screen
 	///     </code>
-	///     Runs on a background thread; <paramref name="log" /> is called from it.
+	///     Runs on a background thread; <paramref name="log" /> is called from it. The editor scripts' build steps
+	///     (<see cref="IPreprocessBuild" />) ran before it, on the main thread (<see cref="BuildPreprocess.Run" />): the
+	///     assets they changed ship as their copies (<see cref="BuildSettings.EditedDocuments" />).
 	/// </summary>
 	internal static class GameBuilder
 	{
@@ -231,6 +239,7 @@ namespace LELEngine.Editor
 
 			int copied = 0;
 			int converted = 0;
+			int shippedEdited = 0;
 			int models = 0;
 			var batching = new BatchingStats();
 			var textures = new TextureBakeStats();
@@ -299,7 +308,14 @@ namespace LELEngine.Editor
 						batch = bytes => BatchScene(project, bytes, scenePath, data, batching, log);
 					}
 
-					if (ConvertDocument(file, target, relative, log, batch))
+					// An asset the editor scripts' build steps changed ships as their copy (IPreprocessBuild).
+					byte[] edited = null;
+					if (settings.EditedDocuments != null && settings.EditedDocuments.TryGetValue(assetPath, out edited))
+					{
+						shippedEdited++;
+					}
+
+					if (ConvertDocument(file, target, relative, log, batch, edited))
 					{
 						converted++;
 					}
@@ -313,6 +329,10 @@ namespace LELEngine.Editor
 			}
 
 			log($"Converted {converted} documents to binary, imported {models} models.");
+			if (settings.EditedDocuments != null && settings.EditedDocuments.Count > 0)
+			{
+				log($"Shipped {shippedEdited} of the {settings.EditedDocuments.Count} assets the build steps changed (the others are not part of the build).");
+			}
 			if (settings.StaticBatching)
 			{
 				log(batching.ToString());
@@ -507,12 +527,13 @@ namespace LELEngine.Editor
 		///     A document converted to binary into the build (copied as is when it cannot be); false when it was copied.
 		///     <paramref name="process" /> reworks the document first (a scene's static batching).
 		/// </summary>
-		private static bool ConvertDocument(string source, string target, string relative, Action<string> log, Func<byte[], byte[]> process = null)
+		// content: what to ship in place of the source file (an asset changed by a build step); null: the file.
+		private static bool ConvertDocument(string source, string target, string relative, Action<string> log, Func<byte[], byte[]> process = null, byte[] content = null)
 		{
 			try
 			{
 				// Scenes and prefabs go without the editor scripts' components (a player has no such class).
-				byte[] bytes = EditorScriptComponents.Strip(File.ReadAllBytes(source), out int editorComponents);
+				byte[] bytes = EditorScriptComponents.Strip(content ?? File.ReadAllBytes(source), out int editorComponents);
 				if (editorComponents > 0)
 				{
 					log($"{relative}: {editorComponents} editor script component{(editorComponents == 1 ? "" : "s")} left out");
@@ -535,7 +556,16 @@ namespace LELEngine.Editor
 			catch (Exception e)
 			{
 				log("Warning: " + relative + " could not be converted to binary (" + e.Message + "); copied as is.");
-				Copy(source, target);
+				if (content != null)
+				{
+					Directory.CreateDirectory(Path.GetDirectoryName(target));
+					File.WriteAllBytes(target, content);
+				}
+				else
+				{
+					Copy(source, target);
+				}
+
 				return false;
 			}
 		}

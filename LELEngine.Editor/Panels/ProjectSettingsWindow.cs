@@ -1737,6 +1737,12 @@ namespace LELEngine.Editor
 				lines.Clear();
 			}
 
+			// The editor scripts' build steps run on this thread, before anything is built (they load and copy assets).
+			if (!BuildPreprocess.Run(editor.Scripts?.EditorAssembly, settings, Append))
+			{
+				return;
+			}
+
 			// The GI distance fields need the GL context, which is this thread's: baked now into the cache the build
 			// thread reads (usually fast: the fields of unchanged meshes are cached).
 			try

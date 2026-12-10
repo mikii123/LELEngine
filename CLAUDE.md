@@ -94,6 +94,8 @@
 - `notes/platform/brutal-framework.md`: the engine on BRUTAL instead of OpenTK (2026-11-22): windowing, input, math.
 - `notes/platform/player-startup.md`: the player's start, boot.json, the hidden window, the splash screen.
 - `notes/platform/player-build.md`: what `GameBuilder` ships (`BuildDependencies`), always included shaders, batch builds.
+- `notes/platform/build-preprocess.md`: the editor scripts' build steps (`IPreprocessBuild`): run before a build, they
+  ship changed copies of assets (`BuildPreprocess.Edit`) while the project's own stay as they are.
 - `notes/platform/frame-pacing-vsync.md`: frame pacing and vsync (a game's "stuttering", 2026-11-12).
 
 ### device: the graphics device, OpenGL and Vulkan

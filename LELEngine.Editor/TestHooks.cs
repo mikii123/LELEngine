@@ -519,7 +519,8 @@ namespace LELEngine.Editor
 					}
 					else
 					{
-						ok = GameBuilder.Build(editor.Project, settings, line => Console.WriteLine("[Build] " + line));
+						Action<string> log = line => Console.WriteLine("[Build] " + line);
+						ok = BuildPreprocess.Run(editor.Scripts?.EditorAssembly, settings, log) && GameBuilder.Build(editor.Project, settings, log);
 					}
 					Debug.Log("[Test] Game build " + (ok ? "succeeded" : "failed"));
 				}

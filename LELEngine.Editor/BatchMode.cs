@@ -63,6 +63,9 @@ namespace LELEngine.Editor
 
 		private static NativeWindow graphics;
 
+		// The editor scripts loaded by the light path (CompileScripts) for the build's steps (IPreprocessBuild).
+		private static Assembly editorScripts;
+
 		#endregion
 
 		#region PublicMethods
@@ -228,7 +231,11 @@ namespace LELEngine.Editor
 			}
 
 			var settings = new BuildSettings { OutputFolder = Path.GetFullPath(output), Release = release, SelfContained = selfContained, ReadyToRun = readyToRun, StaticBatching = staticBatching, StartScene = project.StartScene, Scenes = new List<string>(project.BuildScenes) };
-			return GameBuilder.Build(project, settings, line => Console.WriteLine((line.StartsWith("Error", StringComparison.Ordinal) ? "[Error] " : "") + "[Build] " + line));
+			Action<string> log = line => Console.WriteLine((line.StartsWith("Error", StringComparison.Ordinal) ? "[Error] " : "") + "[Build] " + line);
+			// The editor scripts' build steps: those of the whole editor (-executeMethod / -listen with -build), else the
+			// ones the light path loaded.
+			Assembly steps = EditorApplication.Instance?.Scripts?.EditorAssembly ?? editorScripts;
+			return BuildPreprocess.Run(steps, settings, log) && GameBuilder.Build(project, settings, log);
 		}
 
 		/// <summary>
@@ -291,9 +298,11 @@ namespace LELEngine.Editor
 			}
 
 			// The game's types (scenes read for the build). The editor scripts are compiled (a build with errors there fails
-			// too) but not loaded: methods and commands run in the editor itself (BatchEditor).
+			// too) and loaded into the same context (they resolve Game.dll there) for the build's steps (IPreprocessBuild)
+			// alone, not registered: methods and commands run in the editor itself (BatchEditor).
 			var context = new ScriptDomain.GameLoadContext(Path.GetDirectoryName(dll));
 			TypeRegistry.Register(context.Load(assembly, symbols));
+			editorScripts = withEditor && File.Exists(editorDll) ? context.Load(File.ReadAllBytes(editorDll), ReadSymbols(editorDll)) : null;
 			return true;
 		}
 
