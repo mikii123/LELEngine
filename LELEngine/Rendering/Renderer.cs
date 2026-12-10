@@ -819,7 +819,8 @@ namespace LELEngine.Rendering
 				}
 
 				bool opaque = renderer.HasOpaqueParts;
-				bool transparent = renderer.HasTransparentParts;
+				// Overlays (MeshRenderer.AddOverlay) draw in the transparent pass, over the renderer's own parts.
+				bool transparent = renderer.HasTransparentParts || renderer.HasOverlays;
 
 				// A part of a static batch (a game build's static batching): the batch's renderer draws its mesh for the
 				// cameras and the shadow maps, the GI keeps the part itself (the batch's renderer is not in the GI), so the

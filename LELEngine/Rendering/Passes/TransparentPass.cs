@@ -77,6 +77,9 @@ namespace LELEngine.Rendering.Passes
 			public Mesh Mesh;
 			public MaterialPropertyBlock Block;
 
+			/// <summary>A renderer's overlay (<see cref="MeshRenderer.AddOverlay" />): drawn with <see cref="Block" />, not the renderer's own values.</summary>
+			public bool Overlay;
+
 			/// <summary>The material drawn (mesh, trail and custom entries).</summary>
 			public Material Material;
 			public int Queue;
@@ -473,7 +476,7 @@ namespace LELEngine.Rendering.Passes
 			}
 
 			// The renderer's own values (property block) go on top of the material's.
-			material.SetUniforms(program, custom != null ? entry.Block : renderer?.PropertyBlock);
+			material.SetUniforms(program, custom != null || entry.Overlay ? entry.Block : renderer?.PropertyBlock);
 			if (material.OverridesSharedUniforms())
 			{
 				resend = true;
@@ -587,6 +590,40 @@ namespace LELEngine.Rendering.Passes
 					bool grab = material.RenderState.GrabPass;
 					grabs |= grab;
 					entries.Add(new Entry { Renderer = renderer, SubMesh = i, Material = material, Queue = material.renderQueue, DistanceSquared = distanceSquared, Order = renderer.Id * 64 + (ulong)i, World = world, Grab = grab, GrabCopy = -1 });
+				}
+
+				grabs |= CollectOverlays(renderer, mesh, world, distanceSquared);
+			}
+
+			return grabs;
+		}
+
+		// A renderer's overlays (MeshRenderer.AddOverlay): each over every sub-mesh whose own material is opaque, with the
+		// overlay's own values, sorted where the renderer is (after its own parts among equals). True when one grabs.
+		private bool CollectOverlays(MeshRenderer renderer, Mesh mesh, Matrix4 world, float distanceSquared)
+		{
+			bool grabs = false;
+			for (int k = 0; k < renderer.OverlayCount; k++)
+			{
+				Material overlay = renderer.GetOverlay(k);
+				if (overlay?.Program == null || !overlay.Program.IsLinked)
+				{
+					continue;
+				}
+
+				MaterialPropertyBlock block = renderer.OverlayBlock(k);
+				bool grab = overlay.RenderState.GrabPass;
+				for (int i = 0; i < mesh.SubMeshCount; i++)
+				{
+					Material own = renderer.GetMaterial(i);
+					if ((own != null && own.IsTransparent) || mesh.SubMeshes[i].IndexCount == 0)
+					{
+						continue;
+					}
+
+					grabs |= grab;
+					ulong slot = (ulong)System.Math.Min(31, k * 4 + i);
+					entries.Add(new Entry { Renderer = renderer, SubMesh = i, Material = overlay, Block = block, Overlay = true, Queue = overlay.renderQueue, DistanceSquared = distanceSquared, Order = renderer.Id * 64 + 32 + slot, World = world, Grab = grab, GrabCopy = -1 });
 				}
 			}
 

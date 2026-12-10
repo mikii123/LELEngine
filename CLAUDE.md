@@ -128,8 +128,10 @@
 - `notes/rendering/refraction.md`: GrabPass, REFRACTION of LitTransparent / ParticlesUnlit, refracting VFX outputs.
 - `notes/rendering/trails-gradients-soft-particles.md`: TrailRenderer, Gradient, ParticlesUnlit tiling, soft particles.
 - `notes/rendering/skybox.md`: the skybox's tilt and rotation, the GI's sky lookup.
-- `notes/rendering/impostors.md`: impostor bakes, a material shader's own passes.
-- `notes/rendering/material-property-block.md`: MaterialPropertyBlock, `[PerRendererData]`, `ICustomRenderer` (what a
+- `notes/rendering/impostors.md`: impostor bakes, a material shader's own passes, drawing over an impostor (its
+  billboard and surface as includes: `Engine/ImpostorBillboard.glsl`, `Engine/ImpostorSurface.glsl`).
+- `notes/rendering/material-property-block.md`: MaterialPropertyBlock, `[PerRendererData]`, overlay materials
+  (`MeshRenderer.AddOverlay`: a layer over a renderer's own mesh, with its LOD level), `ICustomRenderer` (what a
   game's own effects build on).
 - `notes/rendering/mesh-baker.md`: the Mesh Baker window, `MeshCombiner`, .mesh assets.
 - `notes/rendering/mirrored-transforms.md`: mirroring transforms drawn wound the other way.

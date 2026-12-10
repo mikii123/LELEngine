@@ -1,3 +1,21 @@
+## Drawing over an impostor (2026-12-10)
+
+- The ask: an overlay laid over an object's meshes (`MeshRenderer.AddOverlay`, `notes/rendering/material-property-block.md`)
+  seen from far too, where the object's LOD group shows its impostor. The impostor's billboard and its surface rebuilt
+  from the atlases moved out of `Engine/Impostor.shader` into two includes any shader can use:
+  `Engine/ImpostorBillboard.glsl` (`LelImpostorBillboard(texCoord, model, inverseModel, sphere, projection, view)`: the
+  billboard's clip position, world and impostor-space points, the eye) and `Engine/ImpostorSurface.glsl` (the
+  `ImpostorSurface` struct, `ImpostorTrace(position, ray)`: the billboard's point is a parameter now, `ImpostorBlend`,
+  and the uniforms they read: `ShapeMap`, `ImpostorFrames`, `Parallax`, `ParallaxSteps`, `Agreement`). The impostor's
+  own passes use them unchanged (the same expressions: its depth and its look are what they were; seen in a batch
+  editor's capture of an impostor from far, and the game's suite).
+- An overlay over an impostor: its shader lays out the billboard with the first and draws on the surface the second
+  rebuilds (discarding below the material's `Cutoff`, its depth the surface's, a hair nearer), with the impostor
+  material's values given in the overlay's block (the texture and the settings by name: `Material.GetTexture` /
+  `GetVector` / `GetFloat` into `MaterialPropertyBlock.SetTexture` / ...). The surface point in the object's space is
+  `ImpostorSphere.xyz + (position + ray * surface.travel) * ImpostorSphere.w`: an effect placed in the object's space
+  lands where it lands on the meshes (the impostor is baked in its object's space).
+
 ## Impostors, a material shader's own passes (2026-11-19)
 
 The user's ask: an impostor system (a few quads in place of the whole mesh that look like the mesh), integrated with the

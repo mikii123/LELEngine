@@ -6,6 +6,7 @@ using LELEngine.Shaders;
 ///     Draws a <see cref="Mesh" /> with one material per sub-mesh: sub-mesh i uses <see cref="Materials" />[i] (the
 ///     last material when there are fewer materials than sub-meshes). Opaque sub-meshes draw in the opaque passes,
 ///     transparent ones (see <see cref="Material.IsTransparent" />) in the transparent pass; a renderer can have both.
+///     Overlay materials (<see cref="AddOverlay" />) draw over the mesh as layers of their own in the transparent pass.
 /// </summary>
 [ExecuteAlways]
 [InspectorColor(InspectorColorKind.Rendering)]
@@ -107,6 +108,15 @@ public sealed class MeshRenderer : Behaviour
 		}
 	}
 
+	/// <summary>
+	///     The renderer has overlay materials (<see cref="AddOverlay" />): layers drawn over its mesh in the transparent
+	///     pass.
+	/// </summary>
+	public bool HasOverlays => overlays != null && overlays.Count > 0;
+
+	/// <summary>How many overlay materials it has (<see cref="AddOverlay" />).</summary>
+	public int OverlayCount => overlays?.Count ?? 0;
+
 	/// <summary>Some sub-mesh has an opaque material (or none).</summary>
 	public bool HasOpaqueParts
 	{
@@ -149,6 +159,15 @@ public sealed class MeshRenderer : Behaviour
 
 	// The renderer's own shader values (a copy of the block given to SetPropertyBlock); not saved, as in Unity.
 	[System.NonSerialized] private MaterialPropertyBlock propertyBlock;
+
+	// Layers drawn over the mesh (AddOverlay), each with its own shader values; not saved: a script's, while it runs.
+	[System.NonSerialized] private List<Overlay> overlays;
+
+	private sealed class Overlay
+	{
+		public Material Material;
+		public MaterialPropertyBlock Block;
+	}
 
 	// The static batch holding this renderer as a part (set by the batch when it is read; see Batch).
 	[System.NonSerialized] internal StaticBatch batch;
@@ -268,6 +287,98 @@ public sealed class MeshRenderer : Behaviour
 
 	/// <summary>The renderer's own values as drawn (null when it has none); read only.</summary>
 	internal MaterialPropertyBlock PropertyBlock => propertyBlock;
+
+	/// <summary>
+	///     Draws <paramref name="material" /> over the renderer's mesh as a layer of its own (an overlay: a glow, a heat or
+	///     a hit on the surface), with <paramref name="block" />'s values on top of the material's (copied, as
+	///     <see cref="SetPropertyBlock" /> does; null: none). Given again, the same material only takes the new values. It is
+	///     drawn in the transparent pass, in the material's queue, over every sub-mesh whose own material is opaque (the
+	///     surface it lies on, not the glass), with the renderer's transform: wherever, whenever and however the renderer
+	///     draws (its LOD level shown, not forced off, in the camera's view), and nowhere else. Its geometry is the mesh's
+	///     own, so a shader that writes <c>gl_Position</c> as the opaque passes do (<c>invariant</c>, the same expression)
+	///     lies exactly on the surface (ZTest LEqual). The renderer's own opaque parts keep their path (GPU-driven where they
+	///     can be): an overlay adds draws, it changes nothing of them. Not saved. A part of a static batch leaves the batch
+	///     (it draws itself again).
+	/// </summary>
+	public void AddOverlay(Material material, MaterialPropertyBlock block = null)
+	{
+		if (material == null)
+		{
+			return;
+		}
+
+		overlays ??= new List<Overlay>();
+		Overlay overlay = null;
+		foreach (Overlay existing in overlays)
+		{
+			if (existing.Material == material)
+			{
+				overlay = existing;
+				break;
+			}
+		}
+
+		if (overlay == null)
+		{
+			overlay = new Overlay { Material = material };
+			overlays.Add(overlay);
+			batch?.Leave(this);
+		}
+
+		if (block == null || block.isEmpty)
+		{
+			overlay.Block = null;
+			return;
+		}
+
+		overlay.Block ??= new MaterialPropertyBlock();
+		overlay.Block.CopyFrom(block);
+	}
+
+	/// <summary>Stops drawing an overlay (<see cref="AddOverlay" />); false when the renderer did not have it.</summary>
+	public bool RemoveOverlay(Material material)
+	{
+		if (overlays == null || material == null)
+		{
+			return false;
+		}
+
+		for (int i = 0; i < overlays.Count; i++)
+		{
+			if (overlays[i].Material == material)
+			{
+				overlays.RemoveAt(i);
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>The renderer has <paramref name="material" /> as an overlay (<see cref="AddOverlay" />).</summary>
+	public bool HasOverlay(Material material)
+	{
+		if (overlays == null || material == null)
+		{
+			return false;
+		}
+
+		foreach (Overlay overlay in overlays)
+		{
+			if (overlay.Material == material)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>The material of overlay <paramref name="index" /> (<see cref="OverlayCount" />), in the order they were added.</summary>
+	public Material GetOverlay(int index) => overlays != null && index >= 0 && index < overlays.Count ? overlays[index].Material : null;
+
+	/// <summary>The values overlay <paramref name="index" /> draws with (null: none); read only.</summary>
+	internal MaterialPropertyBlock OverlayBlock(int index) => overlays != null && index >= 0 && index < overlays.Count ? overlays[index].Block : null;
 
 	/// <summary>
 	///     Full material draw of the opaque sub-meshes: per sub-mesh its material shader is activated and gets the
