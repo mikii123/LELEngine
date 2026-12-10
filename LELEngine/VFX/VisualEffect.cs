@@ -230,17 +230,16 @@ namespace LELEngine.VFX
 			return asset?.FindProperty(propertyName)?.Value;
 		}
 
-		/// <summary>Overrides a property for this component (kept in <see cref="propertyOverrides" />, so it is saved with the scene).</summary>
+		/// <summary>
+		///     Overrides a property for this component (kept in <see cref="propertyOverrides" />, so it is saved with the scene):
+		///     a copy of <paramref name="value" />. A number the property already has changes nothing.
+		/// </summary>
 		public void SetProperty(string propertyName, VfxValue value)
 		{
-			VfxPropertyOverride existing = null;
-			foreach (VfxPropertyOverride entry in propertyOverrides)
+			VfxPropertyOverride existing = FindOverride(propertyName);
+			if (existing != null && existing.Enabled && value != null && existing.Value != null && existing.Value.Type == value.Type && IsNumber(value.Type) && existing.Value.Vector == value.Vector)
 			{
-				if (entry != null && entry.Name == propertyName)
-				{
-					existing = entry;
-					break;
-				}
+				return;
 			}
 
 			if (existing == null)
@@ -250,17 +249,19 @@ namespace LELEngine.VFX
 			}
 
 			existing.Enabled = true;
-			existing.Value = value;
-			instance?.SetOverrides(propertyOverrides);
+			existing.Value = value?.Clone();
+			instance?.SetProperty(propertyName, existing.Value);
 		}
 
-		public void SetFloat(string propertyName, float value) => SetProperty(propertyName, VfxValue.FromFloat(value));
+		// Numbers set every frame (a beam's length, a reach) neither allocate nor change anything when they stay the same:
+		// the override's value is changed in place, and the instance told only of a new number.
+		public void SetFloat(string propertyName, float value) => SetNumber(propertyName, VfxValueType.Float, new Vector4(value, 0f, 0f, 0f));
 		public void SetInt(string propertyName, int value) => SetProperty(propertyName, VfxValue.FromInt(value));
 		public void SetBool(string propertyName, bool value) => SetProperty(propertyName, VfxValue.FromBool(value));
-		public void SetVector2(string propertyName, Vector2 value) => SetProperty(propertyName, VfxValue.FromVector2(value));
-		public void SetVector3(string propertyName, Vector3 value) => SetProperty(propertyName, VfxValue.FromVector3(value));
-		public void SetVector4(string propertyName, Vector4 value) => SetProperty(propertyName, VfxValue.FromVector4(value));
-		public void SetColor(string propertyName, Color4 value) => SetProperty(propertyName, VfxValue.FromColor(value));
+		public void SetVector2(string propertyName, Vector2 value) => SetNumber(propertyName, VfxValueType.Vector2, new Vector4(value.X, value.Y, 0f, 0f));
+		public void SetVector3(string propertyName, Vector3 value) => SetNumber(propertyName, VfxValueType.Vector3, new Vector4(value.X, value.Y, value.Z, 0f));
+		public void SetVector4(string propertyName, Vector4 value) => SetNumber(propertyName, VfxValueType.Vector4, value);
+		public void SetColor(string propertyName, Color4 value) => SetNumber(propertyName, VfxValueType.Color, new Vector4(value.R, value.G, value.B, value.A));
 		public void SetTexture(string propertyName, Texture2D value) => SetProperty(propertyName, VfxValue.FromTexture(value));
 		public void SetGradient(string propertyName, VfxGradient value) => SetProperty(propertyName, VfxValue.FromGradient(value));
 		public void SetCurve(string propertyName, VfxCurve value) => SetProperty(propertyName, VfxValue.FromCurve(value));
@@ -295,6 +296,46 @@ namespace LELEngine.VFX
 		#endregion
 
 		#region PrivateMethods
+
+		private VfxPropertyOverride FindOverride(string propertyName)
+		{
+			foreach (VfxPropertyOverride entry in propertyOverrides)
+			{
+				if (entry != null && entry.Name == propertyName)
+				{
+					return entry;
+				}
+			}
+
+			return null;
+		}
+
+		private static bool IsNumber(VfxValueType type)
+		{
+			return type == VfxValueType.Float || type == VfxValueType.Int || type == VfxValueType.Uint || type == VfxValueType.Bool || type == VfxValueType.Vector2 ||
+			       type == VfxValueType.Vector3 || type == VfxValueType.Vector4 || type == VfxValueType.Color;
+		}
+
+		// A number of a float type: the override's own value changed in place (SetProperty keeps copies), nothing when it
+		// is already that.
+		private void SetNumber(string propertyName, VfxValueType type, Vector4 vector)
+		{
+			VfxPropertyOverride existing = FindOverride(propertyName);
+			if (existing?.Value == null || existing.Value.Type != type)
+			{
+				SetProperty(propertyName, new VfxValue { Type = type, Vector = vector });
+				return;
+			}
+
+			if (existing.Enabled && existing.Value.Vector == vector)
+			{
+				return;
+			}
+
+			existing.Enabled = true;
+			existing.Value.Vector = vector;
+			instance?.SetProperty(propertyName, existing.Value);
+		}
 
 		private void EnsureInstance()
 		{

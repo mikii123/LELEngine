@@ -221,6 +221,9 @@ namespace LELEngine.VFX
 		/// <summary>Refraction: the alpha above which the particle's own colour shows over the bent scene (1: never).</summary>
 		public float RefractionBlend = 0.5f;
 
+		/// <summary>How far the output draws round a particle (its shape at the size and scale its blocks leave).</summary>
+		public readonly VfxOutputReach Reach = new VfxOutputReach();
+
 		public bool IsTransparent => Blend != VfxBlendMode.Opaque && Blend != VfxBlendMode.AlphaClip;
 		public bool Sorted => IsTransparent && (Sort == VfxSortMode.ByDistance || (Sort == VfxSortMode.Auto && Blend != VfxBlendMode.Additive));
 
@@ -269,6 +272,74 @@ namespace LELEngine.VFX
 		public int DrawCountField => Kind == VfxOutputKind.Mesh ? 1 : 0;
 	}
 
+	/// <summary>
+	///     How far an output draws round a particle's position, worked out from its blocks when the graph compiles, so the
+	///     system's automatic bounds hold its particles as drawn (the update kernel widens them by it:
+	///     <see cref="VfxCodegen" />), not only their positions. The size drawn is the update's size times
+	///     <see cref="SizeMultiplier" /> plus <see cref="SizeAdded" />, or <see cref="SizeSet" /> once a block sets it; the
+	///     scale's largest axis the same; times <see cref="Shape" />, the farthest point of the shape at size 1 (half a
+	///     quad's diagonal, a mesh's farthest vertex); plus half the particle's speed times <see cref="VelocityStretch" />
+	///     (quads stretched along their velocity). Not <see cref="Known" /> when a block changes the size, scale, position
+	///     or pivot in a way not followed here (a value that is not a constant, a blend, custom code), or for strips,
+	///     lines and points.
+	/// </summary>
+	public sealed class VfxOutputReach
+	{
+		public bool Known = true;
+		public bool SizeFromUpdate = true;
+		public float SizeMultiplier = 1f;
+		public float SizeAdded;
+		public float SizeSet;
+		public bool ScaleFromUpdate = true;
+		public float ScaleMultiplier = 1f;
+		public float ScaleAdded;
+		public float ScaleSet;
+		public float Shape = 0.7072f;
+		public float VelocityStretch;
+
+		/// <summary>A block of the output sets, adds to or multiplies the size (<paramref name="scale" />: the scale) by values up to <paramref name="largest" />.</summary>
+		public void Compose(bool scale, string composition, float largest)
+		{
+			ref bool fromUpdate = ref scale ? ref ScaleFromUpdate : ref SizeFromUpdate;
+			ref float multiplier = ref scale ? ref ScaleMultiplier : ref SizeMultiplier;
+			ref float added = ref scale ? ref ScaleAdded : ref SizeAdded;
+			ref float set = ref scale ? ref ScaleSet : ref SizeSet;
+			switch (composition)
+			{
+				case "Set":
+					fromUpdate = false;
+					set = largest;
+					break;
+				case "Multiply":
+					if (fromUpdate)
+					{
+						multiplier *= largest;
+						added *= largest;
+					}
+					else
+					{
+						set *= largest;
+					}
+
+					break;
+				case "Add":
+					if (fromUpdate)
+					{
+						added += largest;
+					}
+					else
+					{
+						set += largest;
+					}
+
+					break;
+				default:
+					Known = false;
+					break;
+			}
+		}
+	}
+
 	/// <summary>One particle system of a graph as compiled: capacity, storage layout, kernels, outputs and spawners.</summary>
 	public sealed class VfxSystemDescription
 	{
@@ -312,6 +383,14 @@ namespace LELEngine.VFX
 		public float StripSpacing;
 		public string InitSource;
 		public string UpdateSource;
+
+		/// <summary>
+		///     Automatic bounds whose reach round the particles is not known (an output's <see cref="VfxOutputReach" /> is not,
+		///     or a kernel moves the quads off their particles by the pivot): the system is never culled by them, so it is
+		///     never frozen or left out of a view while it may show there. A refracting one keeps bounds for its scene copy
+		///     (the update's size alone).
+		/// </summary>
+		public bool ReachUnknown;
 
 		/// <summary>Attributes stored in the buffer by name.</summary>
 		public VfxStoredAttribute FindStored(string attributeName)
@@ -819,6 +898,11 @@ namespace LELEngine.VFX
 				}
 			}
 
+			// How far its particles draw round their places is known when every output's is and no kernel moves the shapes
+			// off them by the pivot.
+			bool pivoted = system.InitWriter.AttributesWritten.Contains(VfxAttributes.Pivot.Name) || system.UpdateWriter.AttributesWritten.Contains(VfxAttributes.Pivot.Name);
+			system.ReachUnknown = system.BoundsMode == VfxBoundsMode.Automatic && (pivoted || system.Outputs.Exists(o => !o.Reach.Known));
+
 			foreach (VfxGlslWriter writer in AllWriters(system))
 			{
 				foreach (string error in writer.Errors)
@@ -847,8 +931,11 @@ namespace LELEngine.VFX
 			}
 		}
 
-		/// <summary>Runs every enabled block of a context through its definition into the writer.</summary>
-		private void CompileBlocks(VfxGlslWriter writer, VfxNodeData context, VfxKernelKind kernel, VfxSpawnerDescription spawner)
+		/// <summary>
+		///     Runs every enabled block of a context through its definition into the writer; an output's blocks also into
+		///     its <paramref name="reach" /> (what each does to the size and scale drawn).
+		/// </summary>
+		private void CompileBlocks(VfxGlslWriter writer, VfxNodeData context, VfxKernelKind kernel, VfxSpawnerDescription spawner, VfxOutputReach reach = null)
 		{
 			foreach (VfxNodeData block in Graph.GetBlocks(context))
 			{
@@ -888,6 +975,18 @@ namespace LELEngine.VFX
 					writer.Comment(definition.GetTitle(block));
 				}
 
+				// Which of the attributes that place the drawn shape this block writes: taken out of the written set
+				// before it runs (and put back after), so a second write shows too.
+				bool[] writtenBefore = null;
+				if (reach != null)
+				{
+					writtenBefore = new bool[ReachAttributes.Length];
+					for (int r = 0; r < ReachAttributes.Length; r++)
+					{
+						writtenBefore[r] = writer.AttributesWritten.Remove(ReachAttributes[r]);
+					}
+				}
+
 				try
 				{
 					definition.Block?.Invoke(build);
@@ -896,6 +995,105 @@ namespace LELEngine.VFX
 				{
 					Error(block, definition.Name + ": " + e.Message);
 				}
+
+				if (reach != null)
+				{
+					FollowReach(reach, block, definition, slots, inputs, writer);
+					for (int r = 0; r < ReachAttributes.Length; r++)
+					{
+						if (writtenBefore[r])
+						{
+							writer.AttributesWritten.Add(ReachAttributes[r]);
+						}
+					}
+				}
+			}
+		}
+
+		// The attributes that place an output's shape round its particle: size, scale, position, pivot.
+		private static readonly string[] ReachAttributes = { VfxAttributes.Size.Name, VfxAttributes.Scale.Name, VfxAttributes.Position.Name, VfxAttributes.Pivot.Name };
+
+		// What an output's block did to the size and scale it draws: the over-life curves and the Set blocks with constant
+		// values are followed (their largest magnitude), anything else that writes them leaves the reach unknown.
+		private static void FollowReach(VfxOutputReach reach, VfxNodeData block, VfxNodeDefinition definition, List<VfxSlotDefinition> slots, VfxExpression[] inputs, VfxGlslWriter writer)
+		{
+			bool size = writer.AttributesWritten.Contains(VfxAttributes.Size.Name);
+			bool scale = writer.AttributesWritten.Contains(VfxAttributes.Scale.Name);
+			if (writer.AttributesWritten.Contains(VfxAttributes.Position.Name) || writer.AttributesWritten.Contains(VfxAttributes.Pivot.Name))
+			{
+				reach.Known = false;
+				return;
+			}
+
+			if (!size && !scale)
+			{
+				return;
+			}
+
+			bool followed = block.Type == "Block.SizeOverLife" || block.Type == "Block.ScaleOverLife" || block.Type == "Block.Set.size" || block.Type == "Block.Set.scale";
+			float largest = 0f;
+			for (int i = 0; followed && i < slots.Count; i++)
+			{
+				string name = slots[i].Name;
+				if (name != "Value" && name != "Min" && name != "Max" && name != "Size" && name != "X" && name != "Y" && name != "Z")
+				{
+					continue;
+				}
+
+				if (!LargestMagnitude(inputs[i], out float magnitude))
+				{
+					followed = false;
+					break;
+				}
+
+				largest = MathF.Max(largest, magnitude);
+			}
+
+			if (!followed || (size && scale))
+			{
+				reach.Known = false;
+				return;
+			}
+
+			reach.Compose(scale, block.GetSetting("Composition", definition.FindSetting("Composition")?.Default ?? "Set"), largest);
+		}
+
+		// The largest magnitude a constant takes: a number's, a vector's largest component's, a curve's over the life
+		// (sampled finely: a curve's tangents may overshoot its keys). False for values that are not constants.
+		private static bool LargestMagnitude(VfxExpression value, out float magnitude)
+		{
+			magnitude = 0f;
+			if (value == null || value.Kind != VfxExprKind.Constant || value.Constant == null)
+			{
+				return false;
+			}
+
+			VfxValue constant = value.Constant;
+			switch (constant.Type)
+			{
+				case VfxValueType.Curve:
+					if (constant.Curve == null)
+					{
+						return false;
+					}
+
+					for (int i = 0; i <= 128; i++)
+					{
+						magnitude = MathF.Max(magnitude, MathF.Abs(constant.Curve.Evaluate(i / 128f)));
+					}
+
+					return true;
+				case VfxValueType.Float:
+					magnitude = MathF.Abs(constant.Vector.X);
+					return true;
+				case VfxValueType.Vector2:
+					magnitude = MathF.Max(MathF.Abs(constant.Vector.X), MathF.Abs(constant.Vector.Y));
+					return true;
+				case VfxValueType.Vector3:
+					magnitude = MathF.Max(MathF.Abs(constant.Vector.X), MathF.Max(MathF.Abs(constant.Vector.Y), MathF.Abs(constant.Vector.Z)));
+					return true;
+				default:
+					return false;
 			}
 		}
 
@@ -1064,9 +1262,60 @@ namespace LELEngine.VFX
 
 			// The output's own inputs (texture, flipbook, soft particle distance, ...) first, then its blocks.
 			VfxCodegen.EmitOutputInputs(this, system, output, node, definition);
-			CompileBlocks(output.Writer, node, VfxKernelKind.Output, null);
+			CompileBlocks(output.Writer, node, VfxKernelKind.Output, null, output.Reach);
+			FollowShape(output, node, definition);
 			VfxCodegen.EmitOutputBody(system, output);
 			return output;
+		}
+
+		// How far the output's shape reaches at size 1 (VfxOutputReach.Shape), and how much a quad stretches along its velocity.
+		private void FollowShape(VfxOutputDescription output, VfxNodeData node, VfxNodeDefinition definition)
+		{
+			VfxOutputReach reach = output.Reach;
+			switch (output.Kind)
+			{
+				case VfxOutputKind.Quad:
+				{
+					// Corners round the particle at (corner - 0.5) x size: a quad's at half its diagonal, the one triangle
+					// round the texture's (VfxTriangleCorner) up to 1.5 away; an octagon's lie inside the quad.
+					reach.Shape = output.Primitive == VfxQuadPrimitive.Triangle ? 1.5f : 0.7072f;
+					if (output.Orient == VfxOrientMode.AlongVelocity)
+					{
+						VfxSlotDefinition stretch = definition.FindInput(node, "Velocity Scale");
+						if (stretch != null)
+						{
+							if (LargestMagnitude(ResolveInput(node, stretch), out float largest))
+							{
+								reach.VelocityStretch = largest;
+							}
+							else
+							{
+								reach.Known = false;
+							}
+						}
+					}
+
+					break;
+				}
+				case VfxOutputKind.Mesh:
+				{
+					Mesh mesh = output.Mesh != null && output.Mesh.Kind == VfxExprKind.Constant ? output.Mesh.Constant?.Mesh : null;
+					if (mesh == null)
+					{
+						reach.Known = false;
+						break;
+					}
+
+					// The mesh's farthest corner from its origin, the particle's place.
+					Vector3 far = Vector3.ComponentMax(Vector3.Abs(mesh.BoundsMin), Vector3.Abs(mesh.BoundsMax));
+					reach.Shape = far.Length;
+					break;
+				}
+				default:
+					// Strips draw where their particles were, lines and points by their own rules.
+					reach.Known = false;
+					break;
+			}
 		}
 
 		/// <summary>

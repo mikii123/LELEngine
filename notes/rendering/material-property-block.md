@@ -12,7 +12,8 @@
 - `MeshRenderer.SetPropertyBlock` / `GetPropertyBlock` / `HasPropertyBlock` (a copy, not serialized, as Unity): applied
   by the transparent pass and the per-object opaque draws (`Render`, `RenderSubMesh`); a renderer with a block leaves
   the GPU-driven buckets (`GpuScene.BuildTables`: per object, like shaders without an instanced variant). Depth, shadow
-  and GI passes draw geometry only and ignore it.
+  and GI passes draw geometry only and ignore it. The copy (`CopyFrom`) writes over the block's own entries and arrays
+  (2026-12-10): a block of the same values set every frame (a renderer's, an overlay's) makes no garbage.
 - `MeshRenderer.forceRenderingOff` (2026-11-21, Unity's): while set the renderer draws nothing, as if disabled, in
   every list the frame builds (`Renderer`'s partition: cameras, shadow maps, GI; a static batch hides its part,
   `StaticBatch.Refresh`), and the scene view's clicks pick through it. A property over a `[NonSerialized]` field: never
@@ -30,6 +31,17 @@
   meshes are fine) and adds one entry each at the centre of its bounds (sorting; grab rectangles from the local bounds
   with the world matrix); drawn with the component's transform and the block on top of the material, no shadows, no
   GI. The inspector lists the material in the component's material section (`InspectorPanel`).
+- Dynamic meshes (2026-12-10, a game's audit of its effects found every code-drawn look sending its whole buffer every
+  frame): a look wrote arrays made once at their largest, called `GeometryPool.Release(mesh)` every frame, and the pool
+  uploaded the arrays whole into its static buffers (GL `glBufferSubData` on a buffer earlier passes drew from; Vulkan a
+  staging copy with a barrier each) and drew every index, the unused tail as triangles without area: 0.15-1.5 MB a
+  frame per look, mostly zeros. `Mesh.Dynamic(name, vertices, indices)` makes a mesh written in place every frame;
+  `SetDrawnCounts(vertices, indices)` after writing says how much of the arrays holds the frame's triangles
+  (`IsDynamic`, `DrawnVertexCount`, `DrawnIndexCount`; read when it is drawn). `CollectCustomRenderers` appends that
+  part to the camera's stream of trails (`LineGeometryBuilder.Append`: the indices moved by the stream's vertex count,
+  wound the other way under a mirroring transform), uploaded once with them (`DynamicGeometry`: only the counts used,
+  the storage replaced), and the entry (`Streamed`) draws its range of the stream; such a mesh never takes a place in
+  the pool. Nothing to release when it changes or goes. A mesh that is not dynamic keeps the pool's path.
 
 ## Overlay materials (2026-12-10)
 

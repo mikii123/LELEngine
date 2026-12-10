@@ -103,7 +103,7 @@
 - `notes/device/graphics-device.md`: the engine's own graphics API with OpenGL and Vulkan under it; resources,
   pipelines, validation, the `LEL_VULKAN_*` switches.
 - `notes/device/vulkan-ordering-caches.md`: Vulkan commands ordered by their resources' uses, layouts, pipeline and
-  descriptor caches, speed against OpenGL.
+  descriptor caches, speed against OpenGL; independent dispatches (no barrier between them, on both devices).
 - `notes/device/vulkan-queues-submissions.md`: the async compute queue, submissions, frames in flight, memory
   aliasing, clears.
 - `notes/device/vulkan-cpu-path.md`: a draw's CPU cost, the recording thread, push constants, pipeline libraries.
@@ -132,7 +132,7 @@
   billboard and surface as includes: `Engine/ImpostorBillboard.glsl`, `Engine/ImpostorSurface.glsl`).
 - `notes/rendering/material-property-block.md`: MaterialPropertyBlock, `[PerRendererData]`, overlay materials
   (`MeshRenderer.AddOverlay`: a layer over a renderer's own mesh, with its LOD level), `ICustomRenderer` (what a
-  game's own effects build on).
+  game's own effects build on), dynamic meshes (`Mesh.Dynamic`: only what a frame wrote is sent, with the trails).
 - `notes/rendering/mesh-baker.md`: the Mesh Baker window, `MeshCombiner`, .mesh assets.
 - `notes/rendering/mirrored-transforms.md`: mirroring transforms drawn wound the other way.
 - `notes/rendering/static-batching.md`: the Static flag, static batching.
@@ -160,7 +160,8 @@
 ### effects
 
 - `notes/effects/vfx-particles.md`: GPU particles: the VFX graph, compiler, runtime, editor; stopped effects
-  (`isFinished`, a stop cancelling a pending play).
+  (`isFinished`, a stop cancelling a pending play); bounds holding the particles as drawn (culling, freezing, a
+  spawning emitter seen), a phase's dispatches without barriers between them, properties set without re-baking.
 - `notes/effects/volumetrics.md`: volumetric objects (clouds, fog, storms), made clouds kept.
 - `notes/effects/volumetrics-lights.md`: volumes lit by more lights, volumes' light into the GI.
 - `notes/effects/camera-shake.md`: `CameraShake`, profiles, sources.

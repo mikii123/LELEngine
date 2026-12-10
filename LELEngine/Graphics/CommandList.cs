@@ -183,6 +183,21 @@ namespace LELEngine.Graphics
 		/// <summary>A dispatch whose three group counts (uints) the GPU reads from a buffer.</summary>
 		public abstract void DispatchIndirect(GpuBuffer arguments, long offset);
 
+		/// <summary>
+		///     The dispatches recorded until <see cref="EndIndependentDispatches" /> do not depend on each other: none reads
+		///     what another of them writes, and what two of them write are different parts of a buffer (or atomics on it).
+		///     They may then run alongside each other, without a barrier between them; what they use is ordered against the
+		///     commands before the first of them and after the last, as for one dispatch. Nothing else is recorded in between.
+		/// </summary>
+		public virtual void BeginIndependentDispatches()
+		{
+		}
+
+		/// <summary>Ends the dispatches begun with <see cref="BeginIndependentDispatches" />: the next command waits for all of them.</summary>
+		public virtual void EndIndependentDispatches()
+		{
+		}
+
 		#endregion
 
 		#region Copies

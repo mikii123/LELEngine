@@ -21,7 +21,9 @@ namespace LELEngine.Rendering.Passes
 	///     this camera into one stream of world space triangles (<see cref="DynamicGeometry" />), uploaded once, and sort
 	///     like meshes: each material of a trail is an entry at the centre of the trail's bounds (opaque materials too,
 	///     before the transparent queues). Custom renderers (<see cref="ICustomRenderer" />) are one entry each: the mesh they
-	///     build with their own shader values. Mesh renderers with a property block get its values after their material's.
+	///     build with their own shader values; a dynamic mesh (<see cref="Mesh.Dynamic" />) goes into the trails' stream as
+	///     far as it is written this frame (<see cref="Mesh.DrawnIndexCount" />), any other into the shared buffers
+	///     (<see cref="GeometryPool" />). Mesh renderers with a property block get its values after their material's.
 	///     A static batch (<see cref="StaticBatch" />) is an entry per part, sorted where the part's own renderer would be;
 	///     the parts that follow each other in the order draw with one call (<see cref="GeometryPool.DrawRanges" />).
 	///     Materials whose variant declares GrabPass read the scene drawn before them (<see cref="SceneGrab" />, Unity's
@@ -89,11 +91,17 @@ namespace LELEngine.Rendering.Passes
 			/// <summary>The renderer's local-to-world matrix (mesh and custom entries).</summary>
 			public Matrix4 World;
 
-			/// <summary>Trail entries: world bounds and the range of the trail stream's indices; custom entries: local bounds.</summary>
+			/// <summary>
+			///     Trail entries: world bounds and the range of the stream's indices; custom entries: local bounds, and the range
+			///     of the stream's indices for a dynamic mesh (<see cref="Streamed" />).
+			/// </summary>
 			public Vector3 BoundsMin;
 			public Vector3 BoundsMax;
 			public int FirstIndex;
 			public int IndexCount;
+
+			/// <summary>A custom renderer's dynamic mesh (<see cref="Mesh.Dynamic" />): its triangles are in the stream.</summary>
+			public bool Streamed;
 
 			/// <summary>The material's variant declares GrabPass: it reads the scene drawn before it.</summary>
 			public bool Grab;
@@ -130,9 +138,9 @@ namespace LELEngine.Rendering.Passes
 		private readonly List<PixelRect> copyRects = new List<PixelRect>();
 		private readonly List<PixelRect> drawnSinceCopy = new List<PixelRect>();
 
-		// This camera's trails: built into one stream, uploaded once.
-		private readonly LineGeometryBuilder trailBuilder = new LineGeometryBuilder();
-		private readonly DynamicGeometry trailGeometry = new DynamicGeometry();
+		// This camera's trails and custom renderers' dynamic meshes: built into one stream, uploaded once.
+		private readonly LineGeometryBuilder streamBuilder = new LineGeometryBuilder();
+		private readonly DynamicGeometry streamGeometry = new DynamicGeometry();
 
 		// The layer of the particle outputs drawn at half resolution.
 		private readonly LowResolutionTransparency lowResolution = new LowResolutionTransparency();
@@ -162,8 +170,10 @@ namespace LELEngine.Rendering.Passes
 			DrawnCount = 0;
 			Grab.BeginFrame();
 			bool grabs = Collect(renderers, context);
+			streamBuilder.Clear();
 			grabs |= CollectTrails(context);
 			grabs |= CollectCustomRenderers(context);
+			streamGeometry.Upload(streamBuilder.Vertices, streamBuilder.VertexCount, streamBuilder.Indices, streamBuilder.IndexCount);
 			vfxEntries.Clear();
 			VFX.VfxRuntime.CollectTransparent(context, vfxEntries);
 			Volumetrics.VolumetricRuntime.Collect(context, volumes);
@@ -336,7 +346,7 @@ namespace LELEngine.Rendering.Passes
 		{
 			Grab.Delete();
 			lowResolution.Delete();
-			trailGeometry.Delete();
+			streamGeometry.Delete();
 			if (owner != null)
 			{
 				Volumetrics.VolumetricRuntime.ReleaseRenderer(owner);
@@ -750,11 +760,10 @@ namespace LELEngine.Rendering.Passes
 			return end - 1;
 		}
 
-		// The trails among the frame's behaviours on the camera's layers: each built for this camera into the trail stream
-		// (uploaded here), one entry per drawable material at the centre of its bounds. True when one of them grabs.
+		// The trails among the frame's behaviours on the camera's layers: each built for this camera into the stream, one
+		// entry per drawable material at the centre of its bounds. True when one of them grabs.
 		private bool CollectTrails(RenderContext context)
 		{
-			trailBuilder.Clear();
 			IReadOnlyList<Behaviour> behaviours = context.Behaviours;
 			if (behaviours == null)
 			{
@@ -772,7 +781,7 @@ namespace LELEngine.Rendering.Passes
 				}
 
 				// A trail outside the camera's view is not built at all.
-				if (!trail.BuildGeometry(trailBuilder, context.Culling, context.CameraPosition, context.CameraForward, orthographic, out int firstIndex, out int indexCount, out Vector3 min, out Vector3 max))
+				if (!trail.BuildGeometry(streamBuilder, context.Culling, context.CameraPosition, context.CameraForward, orthographic, out int firstIndex, out int indexCount, out Vector3 min, out Vector3 max))
 				{
 					continue;
 				}
@@ -792,7 +801,6 @@ namespace LELEngine.Rendering.Passes
 				}
 			}
 
-			trailGeometry.Upload(trailBuilder.Vertices, trailBuilder.VertexCount, trailBuilder.Indices, trailBuilder.IndexCount);
 			return grabs;
 		}
 
@@ -827,21 +835,35 @@ namespace LELEngine.Rendering.Passes
 					continue;
 				}
 
-				// A mirroring transform draws the twin wound the other way (see MeshRenderer.DrawnMesh).
-				if (world.Determinant < 0f)
+				// A mirroring transform draws the triangles wound the other way (see MeshRenderer.DrawnMesh).
+				bool mirrored = world.Determinant < 0f;
+				int firstIndex = 0;
+				int indexCount = 0;
+				if (mesh.IsDynamic)
 				{
-					mesh = mesh.Mirrored;
+					// What it wrote this frame, into this camera's stream.
+					if (!streamBuilder.Append(mesh, mirrored, out firstIndex, out indexCount))
+					{
+						continue;
+					}
 				}
-
-				if (!GeometryPool.Prepare(mesh))
+				else
 				{
-					continue;
+					if (mirrored)
+					{
+						mesh = mesh.Mirrored;
+					}
+
+					if (!GeometryPool.Prepare(mesh))
+					{
+						continue;
+					}
 				}
 
 				Vector3 center = Vector3.TransformPosition((min + max) * 0.5f, world);
 				bool grab = material.RenderState.GrabPass;
 				grabs |= grab;
-				entries.Add(new Entry { Custom = behaviour, Mesh = mesh, Block = block, Material = material, Queue = material.renderQueue, DistanceSquared = (center - context.CameraPosition).LengthSquared, Order = behaviour.Id * 64, World = world, BoundsMin = min, BoundsMax = max, Grab = grab, GrabCopy = -1 });
+				entries.Add(new Entry { Custom = behaviour, Mesh = mesh, Block = block, Material = material, Queue = material.renderQueue, DistanceSquared = (center - context.CameraPosition).LengthSquared, Order = behaviour.Id * 64, World = world, BoundsMin = min, BoundsMax = max, FirstIndex = firstIndex, IndexCount = indexCount, Streamed = mesh.IsDynamic, Grab = grab, GrabCopy = -1 });
 			}
 
 			return grabs;
@@ -867,9 +889,9 @@ namespace LELEngine.Rendering.Passes
 
 		private void DrawGeometry(Entry entry)
 		{
-			if (entry.Trail != null)
+			if (entry.Trail != null || entry.Streamed)
 			{
-				trailGeometry.Draw(entry.FirstIndex, entry.IndexCount);
+				streamGeometry.Draw(entry.FirstIndex, entry.IndexCount);
 			}
 			else if (entry.Custom != null)
 			{

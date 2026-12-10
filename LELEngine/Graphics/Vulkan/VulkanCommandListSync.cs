@@ -64,6 +64,15 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>The program whose descriptor set is being written: the resources it binds are noted for its draws.</summary>
 		internal VulkanProgram Resolving;
 
+		// Independent dispatches (BeginIndependentDispatches): the buffers the group's dispatches so far used, by which
+		// stages and whether they wrote them, in the queue they were recorded for.
+		private bool independent;
+		private int independentStream;
+		private VulkanBuffer[] independentBuffers = new VulkanBuffer[16];
+		private VkPipelineStageFlags2[] independentStages = new VkPipelineStageFlags2[16];
+		private bool[] independentWrites = new bool[16];
+		private int independentCount;
+
 		#region Requirements
 
 		/// <summary>A use of a resource by the next command.</summary>
@@ -640,14 +649,98 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>Notes what a dispatch reads and writes, and records the barriers it needs before it.</summary>
 		private void NoteDispatch(VulkanProgram current, VulkanBuffer arguments)
 		{
+			if (independent && independentStream != device.Recording.Index)
+			{
+				// The group goes on in another queue: what the earlier ones used is ordered for that one alone.
+				ClearIndependent();
+				independentStream = device.Recording.Index;
+			}
+
 			NoteProgram(current, Sync.ComputeShader);
-			if (arguments != null)
+			if (arguments != null && !(independent && IndependentCovers(arguments, Sync.Indirect, false)))
 			{
 				RequireBuffer(arguments, Sync.Indirect, false);
 			}
 
+			if (independent)
+			{
+				NoteIndependent();
+			}
+
 			ApplyRequirements(false);
 			current.TrackedEpoch = device.SyncEpoch;
+		}
+
+		public override void BeginIndependentDispatches()
+		{
+			ClearIndependent();
+			independent = true;
+			independentStream = device.Recording.Index;
+		}
+
+		public override void EndIndependentDispatches()
+		{
+			ClearIndependent();
+			independent = false;
+		}
+
+		// A dispatch of an independent group uses a buffer as an earlier one of the group did, by no more stages and
+		// writing only if that one wrote: its barrier and new state were recorded then, and nothing of the group waits for
+		// another (CommandList.BeginIndependentDispatches).
+		private bool IndependentCovers(VulkanBuffer buffer, VkPipelineStageFlags2 stages, bool write)
+		{
+			for (int i = 0; i < independentCount; i++)
+			{
+				if (independentBuffers[i] == buffer)
+				{
+					return (stages & ~independentStages[i]) == 0 && (independentWrites[i] || !write);
+				}
+			}
+
+			return false;
+		}
+
+		// The buffers the dispatch about to be recorded uses, joined into the group's.
+		private void NoteIndependent()
+		{
+			for (int r = 0; r < requirementCount; r++)
+			{
+				ref Requirement requirement = ref requirements[r];
+				if (requirement.Buffer == null)
+				{
+					continue;
+				}
+
+				int i = 0;
+				while (i < independentCount && independentBuffers[i] != requirement.Buffer)
+				{
+					i++;
+				}
+
+				if (i == independentCount)
+				{
+					if (independentCount == independentBuffers.Length)
+					{
+						Array.Resize(ref independentBuffers, independentCount * 2);
+						Array.Resize(ref independentStages, independentCount * 2);
+						Array.Resize(ref independentWrites, independentCount * 2);
+					}
+
+					independentBuffers[i] = requirement.Buffer;
+					independentStages[i] = 0;
+					independentWrites[i] = false;
+					independentCount++;
+				}
+
+				independentStages[i] |= requirement.Stages;
+				independentWrites[i] |= requirement.Write;
+			}
+		}
+
+		private void ClearIndependent()
+		{
+			Array.Clear(independentBuffers, 0, independentCount);
+			independentCount = 0;
 		}
 
 		/// <summary>
@@ -691,7 +784,7 @@ namespace LELEngine.Graphics.Vulkan
 				}
 				else if (entry.Buffer != null)
 				{
-					if (!entry.Write && entry.Buffer.IsReadyFor(epoch, stages))
+					if ((!entry.Write && entry.Buffer.IsReadyFor(epoch, stages)) || (independent && IndependentCovers(entry.Buffer, stages, entry.Write)))
 					{
 						entry.Buffer.Use();
 						continue;

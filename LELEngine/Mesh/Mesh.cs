@@ -60,6 +60,19 @@ namespace LELEngine
 
 		public Vector3 BoundsMax { get; private set; }
 
+		/// <summary>
+		///     A mesh written anew in place every frame (<see cref="Dynamic" />): a custom renderer draws only its first
+		///     <see cref="DrawnVertexCount" /> vertices and <see cref="DrawnIndexCount" /> indices, sent with that frame's
+		///     other streamed geometry; it never takes a place in the shared buffers of every mesh.
+		/// </summary>
+		public bool IsDynamic { get; private set; }
+
+		/// <summary>The vertices a dynamic mesh draws (<see cref="SetDrawnCounts" />): the first ones of <see cref="Vertices" />.</summary>
+		public int DrawnVertexCount { get; private set; }
+
+		/// <summary>The indices a dynamic mesh draws (<see cref="SetDrawnCounts" />): the first ones of <see cref="Indices" />.</summary>
+		public int DrawnIndexCount { get; private set; }
+
 		#endregion
 
 		#region InternalFields
@@ -153,6 +166,33 @@ namespace LELEngine
 		#endregion
 
 		#region PublicMethods
+
+		/// <summary>
+		///     A mesh a custom renderer (<see cref="Rendering.ICustomRenderer" />) writes anew in place every frame, over arrays
+		///     made once at their largest: after writing, <see cref="SetDrawnCounts" /> says how much of them holds this
+		///     frame's triangles, and only that is sent to the GPU, at every draw (a camera's transparent pass streams it with
+		///     its trails), and drawn. Nothing to give back when it changes or goes. Draws nothing until counts are set.
+		/// </summary>
+		public static Mesh Dynamic(string name, Vertex[] vertices, uint[] indices)
+		{
+			return new Mesh(name, vertices, indices) { IsDynamic = true };
+		}
+
+		/// <summary>
+		///     How much of a dynamic mesh's arrays (<see cref="Dynamic" />) the next draws show: the first
+		///     <paramref name="vertexCount" /> vertices and <paramref name="indexCount" /> indices (three per triangle, each
+		///     below <paramref name="vertexCount" />). Read when it is drawn, so the arrays may be written until then.
+		/// </summary>
+		public void SetDrawnCounts(int vertexCount, int indexCount)
+		{
+			if (!IsDynamic)
+			{
+				throw new InvalidOperationException("Only a dynamic mesh (Mesh.Dynamic) draws a part of its arrays.");
+			}
+
+			DrawnVertexCount = Math.Clamp(vertexCount, 0, Vertices.Length);
+			DrawnIndexCount = Math.Clamp(indexCount, 0, Indices.Length) / 3 * 3;
+		}
 
 		/// <summary>Positions of every triangle, three per triangle (CPU-side geometry queries: picking, baking).</summary>
 		public Vector3[] GetTrianglePositions()

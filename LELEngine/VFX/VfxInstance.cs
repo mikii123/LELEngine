@@ -281,14 +281,21 @@ namespace LELEngine.VFX
 		/// <summary>The compiled programs in use (null until the first simulation, or when the graph does not compile).</summary>
 		public VfxProgramSet Programs => programs;
 
-		/// <summary>Bumped when a property override changes (curves and textures re-upload).</summary>
+		/// <summary>Bumped when a property override changes (the values that depend on properties are worked out again).</summary>
 		public int PropertyVersion { get; private set; } = 1;
+
+		/// <summary>Bumped when a curve or gradient override changes, or all of them are set again: the curves are baked again.</summary>
+		public int CurveVersion { get; private set; } = 1;
 
 		internal List<VfxSystemState> SystemStates => systems;
 
 		#endregion
 
 		#region PrivateFields
+
+		// How far round the emitter a spawning system's new particles are taken to show (world units) before its bounds
+		// hold them: the camera sees the system while this box is in the view (CollectDraws).
+		private const float EmitterReach = 2f;
 
 		private readonly List<VfxSystemState> systems = new List<VfxSystemState>();
 		private readonly Dictionary<string, VfxValue> overrides = new Dictionary<string, VfxValue>(StringComparer.Ordinal);
@@ -491,9 +498,15 @@ namespace LELEngine.VFX
 			return Graph?.FindProperty(propertyName)?.Value;
 		}
 
-		/// <summary>Overrides a property for this instance (null removes the override).</summary>
+		/// <summary>
+		///     Overrides a property for this instance (null removes the override); the value is read where it is used, so a
+		///     value changed in place is set again this way. A curve or gradient bakes the curves again
+		///     (<see cref="CurveVersion" />); a number only has the values that depend on it worked out again.
+		/// </summary>
 		public void SetProperty(string propertyName, VfxValue value)
 		{
+			VfxValue old;
+			overrides.TryGetValue(propertyName, out old);
 			if (value == null)
 			{
 				overrides.Remove(propertyName);
@@ -504,6 +517,16 @@ namespace LELEngine.VFX
 			}
 
 			PropertyVersion++;
+			if (IsBaked(value) || IsBaked(old))
+			{
+				CurveVersion++;
+			}
+		}
+
+		// Curves and gradients are baked into the curve buffer (UploadCurves).
+		private static bool IsBaked(VfxValue value)
+		{
+			return value != null && (value.Type == VfxValueType.Curve || value.Type == VfxValueType.Gradient);
 		}
 
 		public void SetFloat(string propertyName, float value) => SetProperty(propertyName, VfxValue.FromFloat(value));
@@ -534,6 +557,7 @@ namespace LELEngine.VFX
 			}
 
 			PropertyVersion++;
+			CurveVersion++;
 		}
 
 		// ---------------------------------------------------------------- simulation
@@ -575,6 +599,11 @@ namespace LELEngine.VFX
 			}
 
 			Vector4[] planes = VfxRuntime.Frustum(renderContext.ViewProjection);
+			// Where new particles appear: a system still spawning is seen while its emitter is, whatever its bounds say (they
+			// are its particles' of a few frames ago: a trail whose old puffs left the view would freeze there and spawn
+			// nothing more while its emitter flies into the view).
+			Vector3 emitter = LocalToWorld.ExtractTranslation();
+			bool emitterSeen = VfxRuntime.BoxInFrustum(planes, emitter - new Vector3(EmitterReach), emitter + new Vector3(EmitterReach));
 			bool anyVisible = false;
 			for (int s = 0; s < systems.Count; s++)
 			{
@@ -582,7 +611,9 @@ namespace LELEngine.VFX
 				Vector3 min;
 				Vector3 max;
 				bool bounded = WorldBounds(state, out min, out max);
-				if (bounded && !VfxRuntime.BoxInFrustum(planes, min, max))
+				// Bounds without the particles' reach do not cull: the shapes may show where none of the positions is.
+				bool culls = bounded && !state.Description.ReachUnknown;
+				if (culls && !VfxRuntime.BoxInFrustum(planes, min, max) && !(emitterSeen && Spawning(state)))
 				{
 					continue;
 				}
@@ -1501,12 +1532,12 @@ namespace LELEngine.VFX
 		private void UploadCurves(VfxSystemState state)
 		{
 			VfxResourceTable resources = state.Description.Resources;
-			if (resources.CurveBufferLength == 0 || state.CurvesVersion == PropertyVersion)
+			if (resources.CurveBufferLength == 0 || state.CurvesVersion == CurveVersion)
 			{
 				return;
 			}
 
-			state.CurvesVersion = PropertyVersion;
+			state.CurvesVersion = CurveVersion;
 			float[] data = resources.Bake(ResolveResource);
 			state.Curves.SetData(data);
 		}
@@ -1539,6 +1570,25 @@ namespace LELEngine.VFX
 			{
 				state.BoundsValid = false;
 			}
+		}
+
+		// The system makes particles now or is about to: a play not simulated yet, or a spawner of its own running.
+		private bool Spawning(VfxSystemState state)
+		{
+			if (pendingPlay)
+			{
+				return true;
+			}
+
+			foreach (VfxSpawnerState spawner in state.Spawners)
+			{
+				if (spawner.Playing)
+				{
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		private bool WorldBounds(VfxSystemState state, out Vector3 min, out Vector3 max)

@@ -71,6 +71,11 @@ namespace LELEngine.Graphics.OpenGL
 		/// <summary>A draw or dispatch wrote images or storage blocks: a barrier goes before whatever comes next.</summary>
 		private bool barrierPending;
 
+		// Independent dispatches (BeginIndependentDispatches): the first of them waits for what came before, the others go
+		// without a barrier.
+		private bool independent;
+		private bool independentStarted;
+
 		private int deletedEpochSeen;
 
 		public GLCommandList(GLDevice device, GLContext context)
@@ -481,6 +486,18 @@ namespace LELEngine.Graphics.OpenGL
 			gl.DispatchComputeIndirect((IntPtr)offset);
 			gl.BindBuffer(BufferTarget.DispatchIndirectBuffer, 0);
 			barrierPending = true;
+		}
+
+		public override void BeginIndependentDispatches()
+		{
+			independent = true;
+			independentStarted = false;
+		}
+
+		public override void EndIndependentDispatches()
+		{
+			independent = false;
+			independentStarted = false;
 		}
 
 		#endregion
@@ -935,7 +952,12 @@ namespace LELEngine.Graphics.OpenGL
 				return false;
 			}
 
-			FlushBarriers();
+			if (!independent || !independentStarted)
+			{
+				FlushBarriers();
+			}
+
+			independentStarted = independent;
 			ApplyProgram();
 			return true;
 		}

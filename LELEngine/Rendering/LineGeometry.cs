@@ -22,7 +22,8 @@ namespace LELEngine.Rendering
 	///     Corner vertices round the outer side of every joint (a fan around the inner vertex), cap vertices round both
 	///     ends (half discs). Vertices are in world space, in the standard layout (normal = facing, tangent = along the
 	///     line towards its end, bitangent = across it in the direction v grows), and the triangles face the facing
-	///     direction. Lines append to the same arrays, so every line of a view uploads in one go.
+	///     direction. Lines append to the same arrays, so every line of a view uploads in one go; so do the drawn parts of
+	///     dynamic meshes (<see cref="Append" />).
 	/// </summary>
 	internal sealed class LineGeometryBuilder
 	{
@@ -117,6 +118,61 @@ namespace LELEngine.Rendering
 			min = boundsMin;
 			max = boundsMax;
 			return indexCount > 0;
+		}
+
+		/// <summary>
+		///     Appends a dynamic mesh's drawn part (<see cref="Mesh.SetDrawnCounts" />) as it is, in its own space (the stream
+		///     holds world space lines and meshes drawn with their transforms side by side), its triangles wound the other way
+		///     when <paramref name="mirrored" /> (a transform that mirrors draws them so). False, with nothing appended, when
+		///     it draws no triangle.
+		/// </summary>
+		public bool Append(Mesh mesh, bool mirrored, out int firstIndex, out int indexCount)
+		{
+			firstIndex = IndexCount;
+			indexCount = 0;
+			int vertices = mesh.DrawnVertexCount;
+			int indices = mesh.DrawnIndexCount;
+			if (vertices == 0 || indices < 3)
+			{
+				return false;
+			}
+
+			if (VertexCount + vertices > Vertices.Length)
+			{
+				Array.Resize(ref Vertices, Math.Max(Vertices.Length * 2, VertexCount + vertices));
+			}
+
+			if (IndexCount + indices > Indices.Length)
+			{
+				Array.Resize(ref Indices, Math.Max(Indices.Length * 2, IndexCount + indices));
+			}
+
+			Array.Copy(mesh.Vertices, 0, Vertices, VertexCount, vertices);
+			uint first = (uint)VertexCount;
+			uint[] source = mesh.Indices;
+			uint[] target = Indices;
+			int at = IndexCount;
+			if (mirrored)
+			{
+				for (int i = 0; i < indices; i += 3)
+				{
+					target[at + i] = source[i] + first;
+					target[at + i + 1] = source[i + 2] + first;
+					target[at + i + 2] = source[i + 1] + first;
+				}
+			}
+			else
+			{
+				for (int i = 0; i < indices; i++)
+				{
+					target[at + i] = source[i] + first;
+				}
+			}
+
+			VertexCount += vertices;
+			IndexCount += indices;
+			indexCount = indices;
+			return true;
 		}
 
 		#endregion

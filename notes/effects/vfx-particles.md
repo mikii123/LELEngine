@@ -6,7 +6,10 @@
 - Frame flow: `VisualEffect.LateUpdate` only queues (`VfxInstance.Simulate`); the renderer's first pass
   (`VfxSimulationPass` -> `VfxRuntime.RunSimulation`) runs the CPU half of every queued effect, packs every system's
   parameter block into one uniform buffer, then dispatches all systems in phases (frame kernel `VfxFrame.shader`,
-  all initialize kernels, all update kernels, per GPU-event layer) with one barrier per phase.
+  all initialize kernels, all update kernels, per GPU-event layer) with one barrier per phase. Until 2026-12-10 the
+  phases were only counted (`EndPhase`): the devices put a barrier before every dispatch (GL `glMemoryBarrier` after
+  each, Vulkan a write after a write on the shared counter pool); a phase's dispatches are now one group of
+  independent dispatches (`CommandList.BeginIndependentDispatches`, `notes/device/vulkan-ordering-caches.md`).
 - The per-system counters live in one shared pool (`VfxRuntime.CounterBuffer`, a 64-uint block per system). Their
   layout is defined three times and must stay in sync: `VfxCodegen.Counter*` (C#), `VFX_C_*` in `VfxCommon.glsl`,
   `C_*` in `VfxFrame.shader`.
@@ -100,3 +103,33 @@
   `Normal Map` on quad, mesh and strip outputs bend the scene behind the particles through the transparent pass's
   scene copy, as a material with GrabPass. How it works, the bounds a refracting system needs and what was
   verified: "VFX graph outputs refract" in `notes/rendering/refraction.md`.
+
+## Culling by what is drawn, properties set cheaply (2026-12-10)
+
+- Found reading a game's effects: systems were culled and frozen off screen by their particles' positions plus 10 %
+  and half a unit, so a beam whose middle left the view vanished, flashes and halos of tens of units popped at the
+  edges; a world-space trail whose old puffs had all left the view froze there and spawned nothing more while its
+  emitter flew into the view (it arrived without its trail); a script setting the same number every frame re-baked
+  every curve of the instance.
+- Bounds hold the particles as drawn: every automatic system's update widens them by `vfxBoundsReach`
+  (`VfxCodegen.BoundsReach`), the farthest of its outputs' `VfxOutputReach` (`VfxCompiler`): the output's blocks are
+  followed when the graph compiles (each block's writes of size / scale / position / pivot seen by taking them out of
+  the writer's written set before it runs, `FollowReach`): Size / Scale Over Life and Set size / scale with constant
+  values compose a multiplier, an addition or a set value (a curve's largest magnitude, sampled 129 times); the shape's
+  reach at size 1 (`FollowShape`: half a quad's diagonal, 1.5 for the triangle, a mesh's farthest corner) and half the
+  speed times an AlongVelocity quad's Velocity Scale. Anything else (a value that is not a constant, Blend, custom code
+  writing them, strips, lines, points, a pivot written anywhere) leaves the system's reach unknown
+  (`VfxSystemDescription.ReachUnknown`): its bounds are positions only and the camera does not cull it by them
+  (never frozen off screen, drawn in every view); a refracting one keeps the update's size for its scene copy, as
+  before. In a game's 28 graphs every system but the strips' has a known reach.
+- A system still spawning (a play pending or a spawner of its own running) is seen while a box of `EmitterReach` (2
+  units) round its emitter is in the view, whatever its bounds of a few frames ago say (`VfxInstance.CollectDraws`).
+- Properties: `VisualEffect.SetProperty` keeps a copy and tells the instance of that property alone (was: every
+  override set again); a number equal to the one set changes nothing; `SetFloat` / `SetVector2/3/4` / `SetColor`
+  change the override's value in place (no allocation). The instance bakes its curves again only when a curve or
+  gradient changes (`CurveVersion`, apart from `PropertyVersion`, which still has the values depending on properties
+  worked out again).
+- Verified by a game's tests (every graph compiles with a known reach but the strips; a beam's update reads its scale;
+  a number set again changes no version, a new one no curve version) and the rest of its tests, and screenshots of a
+  batch editor on Vulkan (780M): a graph with refracting outputs over code-drawn lightning, shots in flight. Not
+  checked: an emitter flying into the view from off screen, a beam with its middle off screen, OpenGL, the cost.

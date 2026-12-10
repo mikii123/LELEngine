@@ -213,8 +213,8 @@ namespace LELEngine.VFX
 			code.Append("\t\tvfxBoundsPosition = attr_position;\n");
 			if (boundsWithSize)
 			{
-				// As far as a quad of this size reaches from its middle, however it is turned (half its diagonal).
-				code.Append("\t\tvfxBoundsReach = 0.7072 * abs(attr_size) * max(abs(attr_scale.x), max(abs(attr_scale.y), abs(attr_scale.z)));\n");
+				// As far as its outputs draw round it, however the shapes are turned.
+				code.Append("\t\tvfxBoundsReach = ").Append(BoundsReach(system)).Append(";\n");
 			}
 
 			code.Append("\t\treturn true;\n\t}\n\n");
@@ -616,10 +616,11 @@ namespace LELEngine.VFX
 		}
 
 		/// <summary>
-		///     The automatic bounds of the system hold its particles' sizes too, not only their positions: when one of its
-		///     outputs refracts. The transparent pass copies the scene inside the output's bounds on the screen for it, and
-		///     a large quad at one point (a shockwave) would get a copy the size of that point. For the other systems the
-		///     positions with the CPU's margin do, as before (no size read in their update).
+		///     The automatic bounds of the system hold its particles as drawn, not only their positions: each particle widens
+		///     them by how far its outputs draw round it (<see cref="BoundsReach" />). The camera culls the system by them
+		///     (a beam whose middle left the view, a large flash), freezes it off screen by them, and a refracting output's
+		///     scene copy covers them. A system whose reach is not known (<see cref="VfxSystemDescription.ReachUnknown" />)
+		///     gives only its positions, and is not culled by them; one that refracts holds its update's size, as a quad.
 		/// </summary>
 		private static bool BoundsIncludeSize(VfxSystemDescription system)
 		{
@@ -628,9 +629,63 @@ namespace LELEngine.VFX
 				return false;
 			}
 
+			if (!system.ReachUnknown)
+			{
+				return true;
+			}
+
 			foreach (VfxOutputDescription output in system.Outputs)
 			{
 				if (output.Refraction)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/// <summary>
+		///     How far a particle's outputs draw round its position (GLSL, from its attributes as the update leaves them):
+		///     the farthest of every output's <see cref="VfxOutputReach" />.
+		/// </summary>
+		private static string BoundsReach(VfxSystemDescription system)
+		{
+			const string largestScale = "max(abs(attr_scale.x), max(abs(attr_scale.y), abs(attr_scale.z)))";
+			if (system.ReachUnknown)
+			{
+				return "0.7072 * abs(attr_size) * " + largestScale;
+			}
+
+			string reach = null;
+			foreach (VfxOutputDescription output in system.Outputs)
+			{
+				VfxOutputReach of = output.Reach;
+				string size = of.SizeFromUpdate ? "(abs(attr_size) * " + VfxGlsl.Literal(of.SizeMultiplier) + " + " + VfxGlsl.Literal(of.SizeAdded) + ")" : VfxGlsl.Literal(of.SizeSet);
+				string scale = of.ScaleFromUpdate ? "(" + largestScale + " * " + VfxGlsl.Literal(of.ScaleMultiplier) + " + " + VfxGlsl.Literal(of.ScaleAdded) + ")" : VfxGlsl.Literal(of.ScaleSet);
+				string one = VfxGlsl.Literal(of.Shape) + " * abs(" + size + ") * abs(" + scale + ")";
+				if (of.VelocityStretch > 0f)
+				{
+					one += " + 0.5 * " + VfxGlsl.Literal(of.VelocityStretch) + " * length(attr_velocity)";
+				}
+
+				reach = reach == null ? one : "max(" + reach + ", " + one + ")";
+			}
+
+			return reach ?? "0.0";
+		}
+
+		// Whether the bounds' reach reads the particle's velocity (quads stretched along it).
+		private static bool BoundsReachUsesVelocity(VfxSystemDescription system)
+		{
+			if (system.ReachUnknown)
+			{
+				return false;
+			}
+
+			foreach (VfxOutputDescription output in system.Outputs)
+			{
+				if (output.Reach.VelocityStretch > 0f)
 				{
 					return true;
 				}
@@ -665,6 +720,10 @@ namespace LELEngine.VFX
 				{
 					names.Add(VfxAttributes.Size.Name);
 					names.Add(VfxAttributes.Scale.Name);
+					if (BoundsReachUsesVelocity(system))
+					{
+						names.Add(VfxAttributes.Velocity.Name);
+					}
 				}
 				if (system.UsesStrip)
 				{

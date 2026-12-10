@@ -18,6 +18,15 @@
   (`SyncEpoch`), and a read another command ordered in the same epoch is not looked at again
   (`notes/device/vulkan-cpu-path.md`). AMD's GPUs fetch vertices in the vertex shader: vertex and index reads count the pre-rasterization
   stages too (with the input stages alone the driver let a buffer be rewritten under a draw that had not read it yet).
+- Independent dispatches (2026-12-10): `CommandList.BeginIndependentDispatches` / `EndIndependentDispatches` wrap
+  dispatches that do not depend on each other (none reads what another writes; two write different parts of a buffer,
+  or atomics). Ordered by use, each would wait for the one before whenever both write one buffer (a write after a
+  write): the particle systems' kernels all write the shared counter pool, so every dispatch of a phase was serialised.
+  Inside the group a buffer use that an earlier dispatch of the group covers (no more stages, a write only if it wrote)
+  is only marked used (`IndependentCovers`; the group's uses joined in `NoteIndependent`, started again if the group
+  goes on in the other queue); other uses order as before, so the group waits for what came before its first dispatch
+  and what comes after waits for all of it. OpenGL: no `glMemoryBarrier` between the group's dispatches (the first one
+  flushes what is pending). Used by the particle simulation's phases (`notes/effects/vfx-particles.md`).
 - Passes (dynamic rendering): rendering begins with the pass's first draw or clear, after that draw's barriers; a
   draw that needs a barrier on a resource the stream has used in the submission ends the rendering and begins it
   again keeping the attachments; a barrier on one it has not used goes ahead of the stream into the setup command

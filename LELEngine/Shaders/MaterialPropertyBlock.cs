@@ -199,7 +199,11 @@ namespace LELEngine.Shaders
 			return values;
 		}
 
-		/// <summary>Replaces every value with a copy of another block's.</summary>
+		/// <summary>
+		///     Replaces every value with a copy of another block's. The block's own entries (and arrays of the same length)
+		///     are written over, so copying a block of the same values every frame (a renderer's block, an overlay's) makes
+		///     no garbage.
+		/// </summary>
 		public void CopyFrom(MaterialPropertyBlock source)
 		{
 			if (ReferenceEquals(source, this))
@@ -207,21 +211,45 @@ namespace LELEngine.Shaders
 				return;
 			}
 
-			entries.Clear();
-			if (source == null)
+			int count = source?.entries.Count ?? 0;
+			for (int i = 0; i < count; i++)
 			{
-				return;
-			}
-
-			foreach (Entry from in source.entries)
-			{
-				var entry = new Entry { Name = from.Name, Kind = from.Kind, Value = from.Value, Matrix = from.Matrix, Texture = from.Texture, Count = from.Count };
-				if (from.Data != null)
+				Entry from = source.entries[i];
+				Entry entry;
+				if (i < entries.Count)
 				{
-					entry.Data = (float[])from.Data.Clone();
+					entry = entries[i];
+				}
+				else
+				{
+					entry = new Entry();
+					entries.Add(entry);
 				}
 
-				entries.Add(entry);
+				entry.Name = from.Name;
+				entry.Kind = from.Kind;
+				entry.Value = from.Value;
+				entry.Matrix = from.Matrix;
+				entry.Texture = from.Texture;
+				entry.Count = from.Count;
+				if (from.Data == null)
+				{
+					entry.Data = null;
+				}
+				else
+				{
+					if (entry.Data == null || entry.Data.Length != from.Data.Length)
+					{
+						entry.Data = new float[from.Data.Length];
+					}
+
+					Array.Copy(from.Data, entry.Data, from.Data.Length);
+				}
+			}
+
+			if (entries.Count > count)
+			{
+				entries.RemoveRange(count, entries.Count - count);
 			}
 		}
 

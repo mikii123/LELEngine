@@ -1164,6 +1164,10 @@ namespace LELEngine.VFX
 				layerScratch.Sort(CompareByProgram);
 				bool anyInit = false;
 				ShaderProgram current = null;
+				CommandList commands = Gfx.Commands;
+				// A phase's systems touch only their own buffers and their own words of the counter pool: their dispatches
+				// run alongside each other, the barrier comes between the phases.
+				commands.BeginIndependentDispatches();
 				foreach (VfxSystemState state in layerScratch)
 				{
 					if (!state.NeedsInit)
@@ -1185,12 +1189,14 @@ namespace LELEngine.VFX
 					anyInit = true;
 				}
 
+				commands.EndIndependentDispatches();
 				if (anyInit)
 				{
 					EndPhase();
 				}
 
 				current = null;
+				commands.BeginIndependentDispatches();
 				foreach (VfxSystemState state in layerScratch)
 				{
 					ComputeShader update = Kernel(state, true);
@@ -1213,6 +1219,7 @@ namespace LELEngine.VFX
 					stats.Dispatches++;
 				}
 
+				commands.EndIndependentDispatches();
 				EndPhase();
 			}
 
