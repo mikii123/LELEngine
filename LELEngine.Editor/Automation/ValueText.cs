@@ -287,6 +287,8 @@ namespace LELEngine.Editor.Automation
 			var colors = new System.Collections.Generic.List<GradientColorKey>();
 			var alphas = new System.Collections.Generic.List<GradientAlphaKey>();
 			GradientMode mode = GradientMode.Blend;
+			// One buffer for every key's color (a stackalloc in the loop would grow the stack per key).
+			Span<float> rgba = stackalloc float[4];
 			foreach (string section in (text ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
 			{
 				string body = section;
@@ -327,7 +329,6 @@ namespace LELEngine.Editor.Automation
 						continue;
 					}
 
-					Span<float> rgba = stackalloc float[4];
 					if (!TryParseColor(value, rgba))
 					{
 						throw new ArgumentException($"A color is #RRGGBB[AA] or r,g,b[,a]: '{part}'");
