@@ -767,7 +767,7 @@ namespace LELEngine.Editor
 
 		/// <summary>
 		///     Makes an empty object named <paramref name="name" /> under <paramref name="parentPath" /> (null or "none": the
-		///     scene's roots; in prefab mode under the prefab's root) at its parent's origin, with the components
+		///     scene's roots, at the world's origin; in prefab mode under the prefab's root) at its parent's origin, with the components
 		///     <paramref name="components" /> (type names, each reset as Add Component does), as one undo step; it is selected.
 		/// </summary>
 		public static GameObject CreateObject(string name, string parentPath = null, IReadOnlyList<string> components = null)
@@ -791,6 +791,12 @@ namespace LELEngine.Editor
 
 			return Editor.CreateObject(string.IsNullOrWhiteSpace(name) ? "GameObject" : name, go =>
 			{
+				if (parent == null)
+				{
+					// At the world's origin (the menu's Create Empty puts a root object where the scene view looks).
+					go.transform.position = LELEngine.Mathematics.Vector3.Zero;
+				}
+
 				foreach (Type type in types)
 				{
 					go.AddComponent(type)?.Reset();

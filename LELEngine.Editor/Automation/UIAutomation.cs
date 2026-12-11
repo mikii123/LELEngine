@@ -51,6 +51,7 @@ namespace LELEngine.Editor.Automation
 			public bool Done;
 			public bool Refused;
 			public bool Armed;
+			public bool Pressed;
 			public int FramesLeft;
 			public TaskCompletionSource<bool> Result;
 		}
@@ -149,11 +150,19 @@ namespace LELEngine.Editor.Automation
 		/// <summary>
 		///     Before a widget with this label: when it is the element a click is asked for, the widget is activated for this call
 		///     (true: call <see cref="EndActivation" /> after it). <paramref name="activate" /> false: only the click checks report
-		///     it (tree rows that open on their arrow: an activation would fold them).
+		///     it (tree rows that open on their arrow: an activation would fold them). A double click presses the widget once, as
+		///     its first click does (code that reads a double click only once the widget reports a press: a project panel's
+		///     folder or file), and is answered by the double-click check after it.
 		/// </summary>
 		public static bool BeginActivation(string label, bool activate = true)
 		{
-			if (current == null || current.Done || current.Action != Action.Click || current.Button != 0)
+			if (current == null || current.Done)
+			{
+				return false;
+			}
+
+			bool doubleClick = current.Action == Action.DoubleClick && !current.Pressed;
+			if (!doubleClick && (current.Action != Action.Click || current.Button != 0))
 			{
 				return false;
 			}
@@ -164,7 +173,15 @@ namespace LELEngine.Editor.Automation
 				return false;
 			}
 
-			current.Done = true;
+			if (doubleClick)
+			{
+				current.Pressed = true;
+			}
+			else
+			{
+				current.Done = true;
+			}
+
 			clickedItem = id;
 			if (!activate)
 			{

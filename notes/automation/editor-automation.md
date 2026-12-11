@@ -141,8 +141,9 @@
   argument parsed as `set` parses values, the component recorded first (`Edits.Begin` / `RequestCommit`: one undo
   step, as `set`); prints the result (`DescribeValue`). What an inspector's button does without its inspector.
 - `create <name> [--parent <object>] [Type ...]` (`EditorAutomation.CreateObject`, through `EditorApplication.CreateObject`:
-  one undo step, selected): under the parent at its origin (none: the scene's roots, in prefab mode the prefab's
-  root), the components added and reset. ("GameObject/Create Empty" stays the menu's: the scene's or the prefab's root.)
+  one undo step, selected): under the parent at its origin (none: the scene's roots at the world's origin, in prefab
+  mode the prefab's root), the components added and reset. ("GameObject/Create Empty" stays the menu's: a root object
+  where the scene view looks; `create` first did the same for a root, which a scripted scene does not expect.)
 - Values (`EditorAutomation.ParseValue`, `ValueText`): a rotation is 3 numbers, Euler degrees X, Y, Z as the inspector's
   Rotation (`Quaternion.FromEulerAngles`: q = qX * qY * qZ), or 4, a quaternion x, y, z, w (normalized); a wrong count
   is an error. Curves "time:value; ..." (smooth: ClampedAuto), "time:value:linear|constant|clamped",
@@ -165,6 +166,13 @@
   copies named (1), (2), (3); a hierarchy row's context menu and its Delete; `scroll` in batch; Ctrl+S to the editor
   refused with the reason. Not checked: the GUI editor (its paths changed only in where the context comes from),
   double-click in batch.
+- A double click presses the widget once (2026-12-11, found opening a project panel's folder from the CLI: "does
+  nothing on a double click"). It answered only where the code reads clicks itself (`IsItemClicked`, the hierarchy's
+  rows); a selectable whose double-click check sits inside `if (Selectable(...))` (the Project panel's folders and files)
+  was never pressed, so its check never ran. Now `UIAutomation.BeginActivation` activates the widget for a double click
+  too, once (`Request.Pressed`), as a mouse's first click, and the double-click check after it answers. Verified in batch:
+  `double-click project:Prefabs/` then its subfolders (the panel showing each), then the hierarchy's context menu
+  `Save as Prefab` saving into that folder, `Delete` and `Duplicate` of prefab instances.
 
 - Verify recipe (scratchpad `AutoProbe` of 2026-10-26: `ProbeWindow` + `AutoTest.Run`): GUI editor `project=P focus=0`,
   then the CLI: `windows`, `elements "Probe Window"`, `click "button:Press me"`, `input "input:Note" text`,
