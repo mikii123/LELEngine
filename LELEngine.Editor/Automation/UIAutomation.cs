@@ -83,13 +83,22 @@ namespace LELEngine.Editor.Automation
 		/// </summary>
 		public static Task<bool> Invoke(ImGuiController owner, uint window, uint item, string name, Action action, int button, string text = null, bool ctrl = false, bool shift = false)
 		{
+			return Invoke((nint)owner.Context.Handle, window, item, name, action, button, text, ctrl, shift);
+		}
+
+		/// <summary>
+		///     The same in the ImGui context <paramref name="context" /> (an OS window's, or the one batch mode runs the
+		///     windows' code in: <see cref="HeadlessUI" />).
+		/// </summary>
+		public static Task<bool> Invoke(nint context, uint window, uint item, string name, Action action, int button, string text = null, bool ctrl = false, bool shift = false)
+		{
 			current?.Result.TrySetResult(false);
 			LastError = null;
 			invokedCtrl = ctrl;
 			invokedShift = shift;
 			current = new Request
 			{
-				Context = (nint)owner.Context.Handle,
+				Context = context,
 				Window = window,
 				Item = item,
 				Name = name,

@@ -2288,6 +2288,7 @@ namespace LELEngine.Editor
 					List<GameObject> made = SceneSerializer.InstantiateObjects(data, Scene, parent);
 					if (made.Count > 0)
 					{
+						made[0].Name = CopyName(parent, target.Name);
 						if (place != null)
 						{
 							PlaceBefore(made[0].transform, place);
@@ -2306,6 +2307,29 @@ namespace LELEngine.Editor
 					SelectObjects(copies, activeCopy);
 				}
 			});
+		}
+
+		/// <summary>
+		///     A copy's name, as Unity gives it: "Name (1)", the first number free among the siblings under
+		///     <paramref name="parent" /> ("Name (2)" for a copy of "Name (1)").
+		/// </summary>
+		private string CopyName(Transform parent, string name)
+		{
+			System.Text.RegularExpressions.Match numbered = System.Text.RegularExpressions.Regex.Match(name ?? "", @"^(.*) \((\d+)\)$");
+			string stem = numbered.Success ? numbered.Groups[1].Value : name;
+			var taken = new HashSet<string>(StringComparer.Ordinal);
+			foreach (Transform sibling in Siblings(parent))
+			{
+				taken.Add(sibling.gameObject.Name);
+			}
+
+			int n = numbered.Success && int.TryParse(numbered.Groups[2].Value, out int last) ? last + 1 : 1;
+			while (taken.Contains($"{stem} ({n})"))
+			{
+				n++;
+			}
+
+			return $"{stem} ({n})";
 		}
 
 		/// <summary>

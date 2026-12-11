@@ -84,9 +84,22 @@ namespace LELEngine.Editor.Automation
 			"                                         new siblings, else after the last\n" +
 			"  reorder <object> <index|first|last>    its place among its siblings (the scene's roots for a root)\n" +
 			"  rename <object> <name>\n" +
+			"  create <name> [--parent <object>] [Type ...]\n" +
+			"                                         an empty object under the parent (none: the scene's roots, in prefab mode\n" +
+			"                                         the prefab's root) at its origin, with those components; one undo step,\n" +
+			"                                         selected; prints its id\n" +
 			"  inspect <object>                       components and their fields\n" +
-			"  get <object> <Component.field>\n" +
-			"  set <object> <Component.field> <value> one undo step; values: 1.5, true, EnumName, 1,2,3, null, new:Class\n" +
+			"  get <object> <Component.field>         rotations as x, y, z, w and Euler degrees; curves and gradients as set takes them\n" +
+			"  set <object> <Component.field> <value> one undo step; values: 1.5, true, EnumName, 1,2,3, null, new:Class;\n" +
+			"                                         rotations \"x,y,z\" Euler degrees (applied Z, then Y, then X: q = qX*qY*qZ)\n" +
+			"                                         or \"x,y,z,w\" a quaternion; colors \"r,g,b[,a]\"; curves \"0:1; 0.5:1.2;\n" +
+			"                                         1:1.55\" (time:value, smooth; time:value:linear|constant, time:value:in:out);\n" +
+			"                                         gradients \"0:1,0.5,0.2,1; 1:#FF000000\" (time:color with its alpha;\n" +
+			"                                         \"colors t:c; ... | alphas t:a; ...\" when their times differ; \"| fixed\")\n" +
+			"  invoke <object> <Component.Method> [args]\n" +
+			"                                         calls a public method of the component (what an inspector's button does:\n" +
+			"                                         DriveCone.ApplyPreset Vent), arguments parsed as set's values; one undo\n" +
+			"                                         step; prints its result\n" +
 			"  static <object> on|off [--children|--self]\n" +
 			"                                         the object's Static flag; one with children needs --children (they change\n" +
 			"                                         too) or --self (this object only): the question the inspector asks\n" +
@@ -122,7 +135,10 @@ namespace LELEngine.Editor.Automation
 			"  quit [--save|--discard]                ends the editor; unsaved changes without --save / --discard: it fails\n" +
 			"Commands run one at a time, in the order they come (from any number of clients), each once the one before\n" +
 			"has answered. None opens a window or asks; the ones acting on windows (click, input, key, type, context,\n" +
-			"scroll, focus) are the only ones that touch the UI.\n";
+			"scroll, focus) are the only ones that touch the UI. Elements are invoked by their ImGui id, never a position.\n" +
+			"Batch mode draws no UI: elements, click, double-click, context, input and scroll run the docked windows' code\n" +
+			"for a few frames of a context of their own (nothing rendered; an open combo stays open for the next command),\n" +
+			"every open window and any window named (the Scene and Game views only when named); key / type reach the game.\n";
 
 		#endregion
 
@@ -144,7 +160,7 @@ namespace LELEngine.Editor.Automation
 				if (word.StartsWith("--", StringComparison.Ordinal) && word.Length > 2)
 				{
 					string name = word.Substring(2);
-					bool takesValue = name is "frames" or "window" or "count" or "timeout" or "hold" or "machine" or "scene";
+					bool takesValue = name is "frames" or "window" or "count" or "timeout" or "hold" or "machine" or "scene" or "parent";
 					options[name] = takesValue && i + 1 < words.Count ? words[++i] : "";
 				}
 				else
@@ -436,6 +452,24 @@ namespace LELEngine.Editor.Automation
 					int changed = EditorAutomation.SetLayer(args[0], string.Join(" ", args.Skip(1)), ChildrenOption(options));
 					await EditorAutomation.NextFrame(2);
 					text.Append(changed == 0 ? "Nothing to change" : $"{changed} object{(changed == 1 ? "" : "s")} on layer {string.Join(" ", args.Skip(1))} now").Append('\n');
+					break;
+				}
+
+				case "create":
+				{
+					Need(args, 1, "create <name> [--parent <object>] [Type ...]");
+					GameObject created = EditorAutomation.CreateObject(args[0], options.GetValueOrDefault("parent"), args.Skip(1).ToList());
+					await EditorAutomation.NextFrame(2);
+					text.Append("Created ").Append(created.Name).Append(" #").Append(created.Id).Append('\n');
+					break;
+				}
+
+				case "invoke":
+				{
+					Need(args, 2, "invoke <object> <Component.Method> [args]");
+					string returned = EditorAutomation.InvokeMethod(args[0], args[1], args.Skip(2).ToList());
+					await EditorAutomation.NextFrame(2);
+					text.Append("Called ").Append(args[1]).Append(returned != null ? " = " + returned : "").Append('\n');
 					break;
 				}
 

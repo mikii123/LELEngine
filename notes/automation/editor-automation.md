@@ -50,8 +50,9 @@
   and clickable; batch `-listen` the same.
 - Batch mode draws no UI at all (the user's call): `BatchEditor` makes `EditorApplication(hasUI: false)` in a hidden
   `MainWindow`, ticks it at 60 Hz without UI frames, waits for `IsBusy` (scripts, assets, settings, window restore,
-  scene loads) to settle. UI elements and keys need the GUI editor (clear error in batch); screenshots and element
-  lists work in batch through layout captures.
+  scene loads) to settle. Screenshots work in batch through layout captures; elements, clicks and inputs through the
+  windows' code run on demand (below, "UI commands in batch mode"); keys and text to the editor's windows need the GUI
+  editor (a clear error in batch; keys to the game work).
   Nothing renders between captures, so in batch play mode VFX graphs do not simulate (their simulation is the
   render's first pass): no particles spawn, age or are read back (`aliveParticleCount` 0, `isFinished` stuck where a
   capture's frames left it, Simulate When Visible graphs frozen). A capture's `--frames N` renders N times within one
@@ -111,6 +112,60 @@
   dock tab, or drawn in a screenshot's layout context), where ImGui would start on the first tab and hand index 0
   back. Verified in a script window with three tabs and ~20 drop-downs: CLI `click combo:X` + `click item:X/Y`,
   `click tab:Y`, layout screenshots in batch on the asked tab, the index kept over a script reload.
+### UI commands in batch mode, invoke, create, rotations, curves, gradients, copies' names (2026-12-11)
+
+- The user's ask (2026-12-11), after an agent wrote a one-off editor script and then menu actions in an editor
+  script instead of using the automation ("po chuj mamy te automatyzację, skoro i tak wolisz napisać skrypt?"): the
+  gaps the agent named, fixed in the automation: (1) batch mode could not click or set UI elements, (2) no way to call
+  a component's method, (3) `set` took a rotation only as Euler degrees (a quaternion "x,y,z,w" was read as degrees,
+  silently), (4) no value syntax for curves and gradients, (5) no command making an object under a parent, and copies
+  kept their original's name. Also the user: clicks go by the control's id, never a position, so why draw at all? In
+  ImGui a control has no object to call: what a click does is the code around the widget (`if (Button(...)) ...`), run
+  only while its window's code runs. So batch runs the code, nothing is rendered.
+- `Automation/HeadlessUI.cs`: in batch mode the UI commands (`elements`, `click`, `double-click`, `context`, `input`,
+  `scroll`) run the docked windows' code for a few frames right then (between editor frames, from the command), in an
+  ImGui context of its own: NewFrame, every open docked window's `Draw` (Scene and Game views only when a command names
+  them) plus any window a command named (opened for those frames), EndFrame: no `Render`, no draw data, nothing on
+  screen, no input (elements are activated by id as on screen: `UIAutomation`, `Invoke(nint context, ...)`). The context
+  lasts (a combo opened by one command is open for the next), shares only the editor's fonts and style (the editor's
+  own context, layout and layout file are never touched), has no ini. `InvokeResolved` / `Input` ask, run 2 frames
+  (the element answers in its frame; the next tick resolves the request), then 1 more after the answer (what the click
+  opened gets drawn and recorded). Windows float at (0, 0), as wide as their capture size and 16384 tall (the display
+  4096 x 16384): ImGui does not submit a clipped widget (`ItemAdd` false), and a clipped combo submits no popup, so the
+  popup of a combo far down the inspector closed the frame after it opened (found with a log of the popup stack: the
+  combo was active only in the frame its activation unclipped it). Windows with an OS window of their own (UI Builder,
+  Audio Studio) are refused in batch. `ChooseOption` closes a left-open combo with `HeadlessUI.ClosePopups` there
+  (Escape in the GUI). `EditorAutomation.Shutdown` destroys the context.
+- `invoke <object> <Component.Method> [args]` (`EditorAutomation.InvokeMethod`): a public instance method of that name
+  taking as many arguments (optional ones may be left out; overloads tried in order of their parameter count), each
+  argument parsed as `set` parses values, the component recorded first (`Edits.Begin` / `RequestCommit`: one undo
+  step, as `set`); prints the result (`DescribeValue`). What an inspector's button does without its inspector.
+- `create <name> [--parent <object>] [Type ...]` (`EditorAutomation.CreateObject`, through `EditorApplication.CreateObject`:
+  one undo step, selected): under the parent at its origin (none: the scene's roots, in prefab mode the prefab's
+  root), the components added and reset. ("GameObject/Create Empty" stays the menu's: the scene's or the prefab's root.)
+- Values (`EditorAutomation.ParseValue`, `ValueText`): a rotation is 3 numbers, Euler degrees X, Y, Z as the inspector's
+  Rotation (`Quaternion.FromEulerAngles`: q = qX * qY * qZ), or 4, a quaternion x, y, z, w (normalized); a wrong count
+  is an error. Curves "time:value; ..." (smooth: ClampedAuto), "time:value:linear|constant|clamped",
+  "time:value:in:out[:broken]" (`ParseCurve`); gradients "time:color; ..." with the color "#RRGGBB[AA]" or "r,g,b[,a]"
+  and its alpha the key's, or "colors t:c; ... | alphas t:a; ..." when their times differ, "| fixed" / "| perceptual"
+  (`ParseGradient`). `get` and `inspect` print rotations as "x, y, z, w (Euler X, Y, Z)" and curves and gradients in
+  that syntax (`EditorAutomation.DescribeValue`, `ValueText.CurveText` / `GradientText`): what get prints, set takes.
+- Copies' names (`EditorApplication.DuplicateSelected`, `CopyName`): as Unity, "Name (1)", the first number free among
+  the siblings ("Name (2)" for a copy of "Name (1)"); copies kept the original's name before. The GUI's Ctrl+D too.
+- A game's editor script whose buttons should be reachable uses the elements' API (`EditorGUILayout.Button`, `Popup`,
+  `EditorGui.*`), not raw `ImGui.Button` / `BeginCombo` (by design not elements): a preset menu drawn with a raw combo
+  cannot be clicked from the CLI in either mode; `EditorGUILayout.Popup("Apply Preset", -1, options)` and `Button` can.
+- Verified on a game project with a batch editor (`-listen`, a new scene): `create` with a component and a child under
+  it; `elements Inspector` listing the component's fields and its custom inspector's preset combo (far down: y 1684);
+  `input "Apply Preset" <option>`, `click combo:...` then the option (the options listed by `elements` while it is
+  open), `undo`, an unknown option's error with the options; a custom inspector's button (its effect seen through
+  `get`); `input` of a float field; `invoke` of a method taking an enum and its `undo`, of one returning a float (printed),
+  the errors of a wrong enum name and a missing method; rotations both ways and a wrong count; curves and gradients
+  set and read back in their syntax (broken tangents, separate alpha keys, fixed mode), a bad curve's error; three
+  copies named (1), (2), (3); a hierarchy row's context menu and its Delete; `scroll` in batch; Ctrl+S to the editor
+  refused with the reason. Not checked: the GUI editor (its paths changed only in where the context comes from),
+  double-click in batch.
+
 - Verify recipe (scratchpad `AutoProbe` of 2026-10-26: `ProbeWindow` + `AutoTest.Run`): GUI editor `project=P focus=0`,
   then the CLI: `windows`, `elements "Probe Window"`, `click "button:Press me"`, `input "input:Note" text`,
   `click hierarchy:Sphere` + `status`, `click "checkbox:Cast Shadows"` + `get`, `undo`, screenshots of covered

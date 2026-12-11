@@ -233,6 +233,14 @@ namespace LELEngine.Editor
 		public static IReadOnlyList<UIAnchor> GetElements(string window)
 		{
 			IEditorPanel panel = RequirePanel(window);
+			if (!HasUI && !panel.IsWholeContext)
+			{
+				// Batch mode: the window's code runs (HeadlessUI); its elements as clicks and inputs will find them.
+				HeadlessUI.Draw(Editor, 2, panel);
+				ImGuiWindowPtr drawn = WindowCapture.FindWindow(HeadlessUI.ContextPtr, panel.ImGuiName);
+				return drawn.IsNull ? new List<UIAnchor>() : TestAnchors.GetAnchors(drawn.ID, drawn.Pos);
+			}
+
 			if (!HasUI || !WindowCapture.TryGetScreenRect(panel, Editor, out NVector2 min, out _))
 			{
 				return GetScreenshot(window, 0, 0, true).Anchors;
@@ -294,13 +302,15 @@ namespace LELEngine.Editor
 					throw new ArgumentException($"'{target.Name}' is not a value field (click it instead).");
 				}
 
-				ImGuiController owner = OwnerOfWindow(target.Window);
-				if (!await UIAutomation.Invoke(owner, target.Window, target.Entry.Item, target.Name, UIAutomation.Action.SetValue, 0, text))
+				Task<bool> request = UIAutomation.Invoke(ContextOfWindow(target.Window), target.Window, target.Entry.Item, target.Name, UIAutomation.Action.SetValue, 0, text);
+				HeadlessUI.Draw(Editor, 2);
+				if (!await request)
 				{
 					throw new InvalidOperationException(UIAutomation.LastError ?? $"'{target.Name}' was not drawn in the next frames.");
 				}
 
 				await NextFrame(2);
+				HeadlessUI.Draw(Editor, 1);
 			});
 		}
 
@@ -313,8 +323,17 @@ namespace LELEngine.Editor
 		{
 			return Run(async () =>
 			{
-				RequireUI();
 				IEditorPanel panel = RequirePanel(window);
+				if (!HasUI && !panel.IsWholeContext)
+				{
+					// Batch mode: the window in the context its code runs in (HeadlessUI), scrolled there.
+					HeadlessUI.Draw(Editor, 2, panel);
+					WindowCapture.ScrollWindow(HeadlessUI.ContextPtr, panel.ImGuiName, pixels);
+					HeadlessUI.Draw(Editor, 2, panel);
+					return;
+				}
+
+				RequireUI();
 				if (panel.IsWholeContext || !WindowCapture.TryGetScreenRect(panel, Editor, out _, out _))
 				{
 					throw new InvalidOperationException($"{panel.PanelName} is not a window on screen (open or focus it first).");
@@ -579,7 +598,7 @@ namespace LELEngine.Editor
 				text.Append("  ").Append(component.GetType().Name).Append('\n');
 				foreach (Serialization.SerializedField field in Serialization.SerializationUtility.GetFields(component.GetType()))
 				{
-					text.Append("    ").Append(field.Name).Append(" = ").Append(Clip(TestHooks.Describe(field.GetValue(component)), 300)).Append('\n');
+					text.Append("    ").Append(field.Name).Append(" = ").Append(Clip(DescribeValue(field.GetValue(component)), 300)).Append('\n');
 				}
 			}
 
@@ -596,7 +615,30 @@ namespace LELEngine.Editor
 				value = ReadMember(value, path[i]);
 			}
 
-			return TestHooks.Describe(value);
+			return DescribeValue(value);
+		}
+
+		/// <summary>
+		///     A value as text that <see cref="SetField" /> takes back where it can: rotations as their quaternion and Euler
+		///     degrees, curves and gradients in their set syntax; the rest as the test hooks describe it.
+		/// </summary>
+		public static string DescribeValue(object value)
+		{
+			var culture = CultureInfo.InvariantCulture;
+			switch (value)
+			{
+				case LELEngine.Mathematics.Quaternion q:
+				{
+					LELEngine.Mathematics.Vector3 euler = q.ToEulerAngles() * (180f / MathF.PI);
+					return string.Format(culture, "{0:0.#####}, {1:0.#####}, {2:0.#####}, {3:0.#####} (Euler {4:0.###}, {5:0.###}, {6:0.###})", q.X, q.Y, q.Z, q.W, euler.X, euler.Y, euler.Z);
+				}
+				case AnimationCurve curve:
+					return ValueText.CurveText(curve);
+				case Gradient gradient:
+					return ValueText.GradientText(gradient);
+				default:
+					return TestHooks.Describe(value);
+			}
 		}
 
 		/// <summary>
@@ -721,6 +763,110 @@ namespace LELEngine.Editor
 				added?.Reset();
 			});
 			return added;
+		}
+
+		/// <summary>
+		///     Makes an empty object named <paramref name="name" /> under <paramref name="parentPath" /> (null or "none": the
+		///     scene's roots; in prefab mode under the prefab's root) at its parent's origin, with the components
+		///     <paramref name="components" /> (type names, each reset as Add Component does), as one undo step; it is selected.
+		/// </summary>
+		public static GameObject CreateObject(string name, string parentPath = null, IReadOnlyList<string> components = null)
+		{
+			if (Editor.Scene == null)
+			{
+				throw new InvalidOperationException("No scene is open.");
+			}
+
+			GameObject parent = string.IsNullOrEmpty(parentPath) || string.Equals(parentPath, "none", StringComparison.OrdinalIgnoreCase) ? null : RequireObject(parentPath);
+			if (parent != null)
+			{
+				TempObjects.RequireEditable(parent);
+			}
+
+			var types = new List<Type>();
+			foreach (string typeName in components ?? Array.Empty<string>())
+			{
+				types.Add(TypeRegistry.Resolve(typeName) ?? throw new ArgumentException("Unknown component type " + typeName));
+			}
+
+			return Editor.CreateObject(string.IsNullOrWhiteSpace(name) ? "GameObject" : name, go =>
+			{
+				foreach (Type type in types)
+				{
+					go.AddComponent(type)?.Reset();
+				}
+			}, parent?.transform);
+		}
+
+		/// <summary>
+		///     Calls a method of a component, as a button of its inspector would: "DriveCone.ApplyPreset" with the arguments
+		///     as text (each parsed as <see cref="SetField" /> parses values: numbers, enum names, vectors, rotations, curves,
+		///     ...), the component's state recorded first as one undo step. A public instance method of that name taking as
+		///     many arguments (optional ones may be left out); returns its result as text (null for void).
+		/// </summary>
+		public static string InvokeMethod(string objectPath, string componentMethod, IReadOnlyList<string> args)
+		{
+			(Behaviour component, string[] path) = ResolveField(objectPath, componentMethod);
+			if (path.Length != 2)
+			{
+				throw new ArgumentException("A method is Component.Method: " + componentMethod);
+			}
+
+			TempObjects.RequireEditable(component.gameObject);
+			args ??= Array.Empty<string>();
+			List<MethodInfo> candidates = component.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+				.Where(m => m.Name == path[1] && !m.IsGenericMethodDefinition)
+				.Where(m =>
+				{
+					ParameterInfo[] parameters = m.GetParameters();
+					return parameters.Length >= args.Count && parameters.Skip(args.Count).All(p => p.IsOptional);
+				})
+				.OrderBy(m => m.GetParameters().Length)
+				.ToList();
+			if (candidates.Count == 0)
+			{
+				throw new ArgumentException($"{component.GetType().Name} has no public method {path[1]} taking {args.Count} argument{(args.Count == 1 ? "" : "s")}.");
+			}
+
+			Exception parseError = null;
+			foreach (MethodInfo method in candidates)
+			{
+				ParameterInfo[] parameters = method.GetParameters();
+				object[] values = new object[parameters.Length];
+				try
+				{
+					for (int i = 0; i < parameters.Length; i++)
+					{
+						values[i] = i < args.Count ? ParseValue(parameters[i].ParameterType, args[i]) : parameters[i].DefaultValue;
+					}
+				}
+				catch (Exception e) when (e is FormatException || e is ArgumentException || e is InvalidCastException || e is OverflowException || e is InvalidOperationException)
+				{
+					parseError = e;
+					continue;
+				}
+
+				Editor.Edits.Begin(component);
+				object result;
+				try
+				{
+					result = method.Invoke(component, values);
+				}
+				catch (TargetInvocationException e) when (e.InnerException != null)
+				{
+					System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw();
+					throw;
+				}
+				finally
+				{
+					Editor.Edits.RequestCommit();
+					Editor.NotifyChanged(component.gameObject);
+				}
+
+				return method.ReturnType == typeof(void) ? null : DescribeValue(result);
+			}
+
+			throw new ArgumentException($"The arguments do not fit {component.GetType().Name}.{path[1]}: {parseError?.Message}");
 		}
 
 		// ---------------------------------------------------------------- impostors
@@ -893,6 +1039,7 @@ namespace LELEngine.Editor
 		{
 			server?.Dispose();
 			server = null;
+			HeadlessUI.Shutdown();
 			editor = null;
 		}
 
@@ -1042,12 +1189,18 @@ namespace LELEngine.Editor
 		/// </summary>
 		private static async Task<TestAnchors.Match> ResolveElement(string element, string window)
 		{
-			RequireUI();
-			uint? windowId = null;
-			if (window != null)
+			IEditorPanel panel = window != null ? RequirePanel(window) : null;
+			if (!HasUI && panel != null && panel.IsWholeContext)
 			{
-				IEditorPanel panel = RequirePanel(window);
-				windowId = panel.IsWholeContext ? null : WindowCapture.FindWindow(panel.Owner.Context, panel.ImGuiName).ID;
+				throw new InvalidOperationException($"{panel.PanelName} has an OS window of its own: batch mode runs only the docked windows' code (use the GUI editor).");
+			}
+
+			// Batch mode: the windows' code runs now (HeadlessUI), the element recorded as it is drawn.
+			HeadlessUI.Draw(Editor, 2, panel);
+			uint? windowId = null;
+			if (panel != null)
+			{
+				windowId = panel.IsWholeContext ? null : WindowCapture.FindWindow(HasUI ? panel.Owner.Context : HeadlessUI.ContextPtr, panel.ImGuiName).ID;
 			}
 
 			List<TestAnchors.Match> found = TestAnchors.FindElements(element, windowId);
@@ -1055,6 +1208,7 @@ namespace LELEngine.Editor
 			{
 				// Elements are recorded as they are drawn: one may appear on the next frame (a window just opened).
 				await NextFrame(2);
+				HeadlessUI.Draw(Editor, 2, panel);
 				found = TestAnchors.FindElements(element, windowId);
 			}
 
@@ -1069,6 +1223,11 @@ namespace LELEngine.Editor
 			}
 
 			TestAnchors.Match match = found[0];
+			if (TestAnchors.Frame - match.Entry.Frame > 2 && !HasUI)
+			{
+				throw new InvalidOperationException($"'{match.Name}' is not drawn any more (another object or asset is shown, it is folded away, or its window is closed: name the window).");
+			}
+
 			if (TestAnchors.Frame - match.Entry.Frame > 2)
 			{
 				// Drawn before, not now: its window is behind another tab (or closed). Bring it forward.
@@ -1090,14 +1249,25 @@ namespace LELEngine.Editor
 		private static async Task<ImGuiController> InvokeResolved(TestAnchors.Match match, UIAutomation.Action action, bool ctrl = false, bool shift = false)
 		{
 			ImGuiController owner = OwnerOfWindow(match.Window);
-			if (!await UIAutomation.Invoke(owner, match.Window, match.Entry.Item, match.Name, action, 0, null, ctrl, shift))
+			Task<bool> request = UIAutomation.Invoke(ContextOfWindow(match.Window), match.Window, match.Entry.Item, match.Name, action, 0, null, ctrl, shift);
+			// Batch mode: the frames that answer it run now (the element is activated by its id as its window's code runs).
+			HeadlessUI.Draw(Editor, 2);
+			if (!await request)
 			{
 				string what = action == UIAutomation.Action.ContextMenu ? "has no context menu" : action == UIAutomation.Action.DoubleClick ? "does nothing on a double click" : "did not react to a click";
 				throw new InvalidOperationException($"'{match.Name}' {what} (or it was not drawn in the next frames).");
 			}
 
 			await NextFrame(2);
+			// What the click opened (a combo's options, a context menu) is drawn and recorded for the next command.
+			HeadlessUI.Draw(Editor, 1);
 			return owner;
+		}
+
+		/// <summary>The ImGui context a window's elements are invoked in: its OS window's, or in batch mode the one its code runs in.</summary>
+		private static unsafe nint ContextOfWindow(uint windowId)
+		{
+			return HasUI ? (nint)OwnerOfWindow(windowId).Context.Handle : HeadlessUI.Context;
 		}
 
 		/// <summary>In a combo just opened: clicks its option <paramref name="option" /> (its items are in its scope: "item:Mover/Mode/Fast").</summary>
@@ -1109,8 +1279,16 @@ namespace LELEngine.Editor
 			{
 				string prefix = TestAnchors.PathOf(combo.Name) + "/";
 				IEnumerable<string> shown = TestAnchors.GetAnchors(combo.Window, NVector2.Zero).Select(a => TestAnchors.PathOf(a.Name))
-					.Where(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).Select(p => p.Substring(prefix.Length));
-				await EditorInput.Keys(OwnerOfWindow(combo.Window), "Escape");
+					.Where(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).Select(p => p.Substring(prefix.Length)).ToList();
+				if (HasUI)
+				{
+					await EditorInput.Keys(OwnerOfWindow(combo.Window), "Escape");
+				}
+				else
+				{
+					HeadlessUI.ClosePopups();
+				}
+
 				throw new ArgumentException(options.Count == 0
 					? $"'{combo.Name}' has no option '{option}' (options: {string.Join(", ", shown)})."
 					: $"'{option}' means several options of '{combo.Name}': {string.Join(", ", options.Select(m => m.Name))}.");
@@ -1182,7 +1360,7 @@ namespace LELEngine.Editor
 		{
 			if (!HasUI)
 			{
-				throw new InvalidOperationException("UI elements and keys need the editor's window; batch mode draws no UI (use the editor's actions: select, set, menu, ...).");
+				throw new InvalidOperationException("Keys and text for the editor's windows need the editor's window (batch mode has no focused window): set values with input, click elements, or use the GUI editor. Keys to the game work in play mode.");
 			}
 		}
 
@@ -1286,13 +1464,27 @@ namespace LELEngine.Editor
 			return null;
 		}
 
-		/// <summary>Text as a value of the type: the test hooks' rules plus vectors of 2 and 4, quaternions (Euler degrees "x,y,z"), colors and booleans.</summary>
+		/// <summary>
+		///     Text as a value of the type: the test hooks' rules plus vectors of 2 and 4, rotations (3 numbers: Euler degrees
+		///     X, Y, Z; 4: a quaternion x, y, z, w), colors, booleans, curves ("time:value; ...") and gradients
+		///     ("time:r,g,b,a; ..." or "time:#RRGGBBAA; ..."): <see cref="ValueText.ParseCurve" />, <see cref="ValueText.ParseGradient" />.
+		/// </summary>
 		private static object ParseValue(Type type, string text)
 		{
 			var culture = CultureInfo.InvariantCulture;
 			float[] Numbers()
 			{
 				return text.Split(',').Select(n => float.Parse(n.Trim(), culture)).ToArray();
+			}
+
+			if (type == typeof(AnimationCurve))
+			{
+				return ValueText.ParseCurve(text);
+			}
+
+			if (type == typeof(Gradient))
+			{
+				return ValueText.ParseGradient(text);
 			}
 
 			if (type == typeof(LELEngine.Mathematics.Vector2))
@@ -1316,7 +1508,20 @@ namespace LELEngine.Editor
 			if (type == typeof(LELEngine.Mathematics.Quaternion))
 			{
 				float[] v = Numbers();
-				return LELEngine.Mathematics.Quaternion.FromEulerAngles(LELEngine.Mathematics.MathHelper.DegreesToRadians(v[0]), LELEngine.Mathematics.MathHelper.DegreesToRadians(v[1]), LELEngine.Mathematics.MathHelper.DegreesToRadians(v[2]));
+				if (v.Length == 4)
+				{
+					// A quaternion as get prints it: x, y, z, w.
+					var q = new LELEngine.Mathematics.Quaternion(v[0], v[1], v[2], v[3]);
+					return q.Length > 1e-6f ? q.Normalized() : throw new ArgumentException("A quaternion of length 0: " + text);
+				}
+
+				if (v.Length == 3)
+				{
+					// Euler angles in degrees, as the inspector's Rotation: Quaternion.FromEulerAngles (q = qX * qY * qZ).
+					return LELEngine.Mathematics.Quaternion.FromEulerAngles(LELEngine.Mathematics.MathHelper.DegreesToRadians(v[0]), LELEngine.Mathematics.MathHelper.DegreesToRadians(v[1]), LELEngine.Mathematics.MathHelper.DegreesToRadians(v[2]));
+				}
+
+				throw new ArgumentException($"A rotation is 3 numbers (Euler degrees X, Y, Z) or 4 (a quaternion x, y, z, w): {text}");
 			}
 
 			if (type == typeof(bool))

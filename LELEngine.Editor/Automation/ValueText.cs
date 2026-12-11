@@ -203,9 +203,232 @@ namespace LELEngine.Editor.Automation
 			return true;
 		}
 
+		/// <summary>
+		///     A curve from its keys, separated by semicolons: "time:value" (smooth tangents that never overshoot:
+		///     <see cref="TangentMode.ClampedAuto" />), "time:value:linear" / ":constant" / ":clamped" (that key's mode),
+		///     "time:value:in:out" (its slopes as given), "time:value:in:out:broken". "0:1; 0.5:1.2; 1:1.55".
+		/// </summary>
+		public static AnimationCurve ParseCurve(string text)
+		{
+			var keys = new System.Collections.Generic.List<Keyframe>();
+			foreach (string part in (text ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+			{
+				string[] fields = part.Split(':', StringSplitOptions.TrimEntries);
+				if (fields.Length < 2 || fields.Length > 5 || !TryParse(fields[0], out float time) || !TryParse(fields[1], out float value))
+				{
+					throw new ArgumentException($"A curve's key is time:value (or time:value:mode, time:value:in:out): '{part}'");
+				}
+
+				var key = new Keyframe(time, value) { tangentMode = TangentMode.ClampedAuto };
+				if (fields.Length == 3)
+				{
+					key.tangentMode = ParseTangentMode(fields[2], part);
+				}
+				else if (fields.Length >= 4)
+				{
+					if (!TryParse(fields[2], out key.inTangent) || !TryParse(fields[3], out key.outTangent))
+					{
+						throw new ArgumentException($"A key's slopes are numbers: '{part}'");
+					}
+
+					key.tangentMode = fields.Length == 5 ? ParseTangentMode(fields[4], part) : TangentMode.Free;
+				}
+
+				keys.Add(key);
+			}
+
+			if (keys.Count == 0)
+			{
+				throw new ArgumentException("A curve needs a key at least: time:value; time:value ...");
+			}
+
+			var curve = new AnimationCurve(keys.ToArray());
+			curve.RecalculateTangents();
+			return curve;
+		}
+
+		/// <summary>A curve as <see cref="ParseCurve" /> takes it.</summary>
+		public static string CurveText(AnimationCurve curve)
+		{
+			var text = new System.Text.StringBuilder();
+			foreach (Keyframe key in curve.keys)
+			{
+				text.Append(text.Length > 0 ? "; " : "").Append(Format(key.time)).Append(':').Append(Format(key.value));
+				switch (key.tangentMode)
+				{
+					case TangentMode.ClampedAuto:
+						break;
+					case TangentMode.Linear:
+					case TangentMode.Constant:
+						text.Append(':').Append(key.tangentMode.ToString().ToLowerInvariant());
+						break;
+					default:
+						text.Append(':').Append(Format(key.inTangent)).Append(':').Append(Format(key.outTangent));
+						if (key.tangentMode == TangentMode.Broken)
+						{
+							text.Append(":broken");
+						}
+
+						break;
+				}
+			}
+
+			return text.ToString();
+		}
+
+		/// <summary>
+		///     A gradient from its keys, separated by semicolons: "time:color" with the color as "#RRGGBB[AA]" or
+		///     "r,g,b[,a]", its alpha the key's alpha too: "0:1,0.55,0.2,0.95; 1:#A61F0F00". Colors and alphas at other
+		///     times: "colors 0:#FF8800; 1:#0000FF | alphas 0:1; 0.7:0.5; 1:0". A mode after another bar: "... | fixed"
+		///     (blend, fixed, perceptual).
+		/// </summary>
+		public static Gradient ParseGradient(string text)
+		{
+			var colors = new System.Collections.Generic.List<GradientColorKey>();
+			var alphas = new System.Collections.Generic.List<GradientAlphaKey>();
+			GradientMode mode = GradientMode.Blend;
+			foreach (string section in (text ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+			{
+				string body = section;
+				string kind = null;
+				foreach (string word in new[] { "colors", "alphas" })
+				{
+					if (section.StartsWith(word, StringComparison.OrdinalIgnoreCase))
+					{
+						kind = word;
+						body = section.Substring(word.Length).Trim();
+					}
+				}
+
+				if (kind == null && section.IndexOf(':') < 0 && !char.IsDigit(section[0]) && Enum.TryParse(section.Replace(" ", ""), true, out GradientMode parsedMode))
+				{
+					mode = parsedMode;
+					continue;
+				}
+
+				if (kind == null && section.Equals("perceptual", StringComparison.OrdinalIgnoreCase))
+				{
+					mode = GradientMode.PerceptualBlend;
+					continue;
+				}
+
+				foreach (string part in body.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+				{
+					int colon = part.IndexOf(':');
+					if (colon <= 0 || !TryParse(part.Substring(0, colon), out float time))
+					{
+						throw new ArgumentException($"A gradient's key is time:color (or time:alpha after 'alphas'): '{part}'");
+					}
+
+					string value = part.Substring(colon + 1).Trim();
+					if (kind == "alphas")
+					{
+						alphas.Add(TryParse(value, out float alpha) ? new GradientAlphaKey(alpha, time) : throw new ArgumentException($"An alpha is a number: '{part}'"));
+						continue;
+					}
+
+					Span<float> rgba = stackalloc float[4];
+					if (!TryParseColor(value, rgba))
+					{
+						throw new ArgumentException($"A color is #RRGGBB[AA] or r,g,b[,a]: '{part}'");
+					}
+
+					colors.Add(new GradientColorKey(new LELEngine.Mathematics.Color4(rgba[0], rgba[1], rgba[2], 1f), time));
+					if (kind == null)
+					{
+						alphas.Add(new GradientAlphaKey(rgba[3], time));
+					}
+				}
+			}
+
+			if (colors.Count == 0)
+			{
+				throw new ArgumentException("A gradient needs a color key at least: time:color; time:color ...");
+			}
+
+			if (alphas.Count == 0)
+			{
+				alphas.Add(new GradientAlphaKey(1f, 0f));
+			}
+
+			if (colors.Count > Gradient.MaxKeys || alphas.Count > Gradient.MaxKeys)
+			{
+				throw new ArgumentException($"A gradient has at most {Gradient.MaxKeys} color and {Gradient.MaxKeys} alpha keys.");
+			}
+
+			var gradient = new Gradient { mode = mode };
+			gradient.SetKeys(colors.ToArray(), alphas.ToArray());
+			return gradient;
+		}
+
+		/// <summary>A gradient as <see cref="ParseGradient" /> takes it (one list when its colors and alphas share their times).</summary>
+		public static string GradientText(Gradient gradient)
+		{
+			GradientColorKey[] colors = gradient.colorKeys;
+			GradientAlphaKey[] alphas = gradient.alphaKeys;
+			bool shared = colors.Length == alphas.Length;
+			for (int i = 0; shared && i < colors.Length; i++)
+			{
+				shared = MathF.Abs(colors[i].time - alphas[i].time) < 1e-5f;
+			}
+
+			var text = new System.Text.StringBuilder();
+			if (shared)
+			{
+				for (int i = 0; i < colors.Length; i++)
+				{
+					LELEngine.Mathematics.Color4 c = colors[i].color;
+					text.Append(i > 0 ? "; " : "").Append(Format(colors[i].time)).Append(':').Append(Format(new[] { c.R, c.G, c.B, alphas[i].alpha }));
+				}
+			}
+			else
+			{
+				text.Append("colors ");
+				for (int i = 0; i < colors.Length; i++)
+				{
+					LELEngine.Mathematics.Color4 c = colors[i].color;
+					text.Append(i > 0 ? "; " : "").Append(Format(colors[i].time)).Append(':').Append(Format(new[] { c.R, c.G, c.B }));
+				}
+
+				text.Append(" | alphas ");
+				for (int i = 0; i < alphas.Length; i++)
+				{
+					text.Append(i > 0 ? "; " : "").Append(Format(alphas[i].time)).Append(':').Append(Format(alphas[i].alpha));
+				}
+			}
+
+			if (gradient.mode != GradientMode.Blend)
+			{
+				text.Append(" | ").Append(gradient.mode == GradientMode.PerceptualBlend ? "perceptual" : gradient.mode.ToString().ToLowerInvariant());
+			}
+
+			return text.ToString();
+		}
+
 		#endregion
 
 		#region PrivateMethods
+
+		private static TangentMode ParseTangentMode(string text, string key)
+		{
+			switch (text.ToLowerInvariant())
+			{
+				case "clamped":
+				case "clampedauto":
+				case "auto":
+					return TangentMode.ClampedAuto;
+				case "linear":
+					return TangentMode.Linear;
+				case "constant":
+					return TangentMode.Constant;
+				case "free":
+					return TangentMode.Free;
+				case "broken":
+					return TangentMode.Broken;
+				default:
+					throw new ArgumentException($"A key's mode is clamped, linear, constant, free or broken: '{key}'");
+			}
+		}
 
 		private static string[] Components(string text)
 		{
