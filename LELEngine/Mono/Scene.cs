@@ -375,6 +375,18 @@ namespace LELEngine
 				{
 					scene.BeginFrame();
 				}
+
+				// UI events first: callbacks run before the components read the same input. Once for the panels of every
+				// playing scene together: dispatched scene by scene, a scene without panels (DontDestroyOnLoad) dropped the
+				// frame's events before the next scene's panels saw them.
+				try
+				{
+					UIElements.UIRuntime.ProcessInput(scenes);
+				}
+				catch (Exception e)
+				{
+					Debug.LogException(e);
+				}
 			}
 
 			// Fixed steps (FixedUpdate, then the physics step and its collision callbacks) catch up with the frame time,
@@ -517,7 +529,8 @@ namespace LELEngine
 		}
 
 		/// <summary>
-		///     Moves a root object with its descendants into <paramref name="target" /> (SceneManager.MoveGameObjectToScene):
+		///     Moves an object with its descendants into <paramref name="target" /> (SceneManager.MoveGameObjectToScene: a root;
+		///     Transform.SetParent: one already under its parent of that scene):
 		///     its components get OnDisable here and OnEnable there, so physics bodies and other per-scene registrations
 		///     move with them; Awake does not run again, and a pending Start runs in the target scene.
 		/// </summary>
@@ -724,19 +737,6 @@ namespace LELEngine
 			}
 
 			RunPendingStarts();
-
-			// UI events first: callbacks run before the components read the same input.
-			if (IsPlaying)
-			{
-				try
-				{
-					UIElements.UIRuntime.ProcessInput(this);
-				}
-				catch (Exception e)
-				{
-					Debug.LogException(e);
-				}
-			}
 		}
 
 		private void FixedStep(float step)

@@ -60,6 +60,9 @@ namespace LELEngine.UIElements
 		private static readonly Stopwatch clock = Stopwatch.StartNew();
 		private static readonly List<UIDocument> documents = new List<UIDocument>();
 		private static readonly List<UIDocument> frameDocuments = new List<UIDocument>();
+		// Scratch lists of one call (emptied after it: kept, they held the last play mode's objects).
+		private static readonly List<Behaviour> frameBehaviours = new List<Behaviour>();
+		private static readonly Scene[] singleScene = new Scene[1];
 		private static Vector2 lastMousePosition = new Vector2(float.NaN, float.NaN);
 		private static bool subscribed;
 
@@ -100,14 +103,66 @@ namespace LELEngine.UIElements
 			}
 		}
 
-		/// <summary>
-		///     Dispatches the frame's raw input to the scene's panels. Called by <see cref="Scene.Update" /> before the
-		///     components update, so UI callbacks run before game logic reads the input.
-		/// </summary>
+		/// <summary>Dispatches the frame's raw input to the scene's panels (when it is playing): <see cref="ProcessInput(IReadOnlyList{Scene})" />.</summary>
 		public static void ProcessInput(Scene scene)
 		{
+			singleScene[0] = scene;
+			try
+			{
+				ProcessInput(singleScene);
+			}
+			finally
+			{
+				singleScene[0] = null;
+			}
+		}
+
+		/// <summary>
+		///     Dispatches the frame's raw input to the panels of the playing scenes among <paramref name="scenes" />, all of
+		///     them together (topmost by sorting order, then by scene order), once a frame: <see cref="Scene.UpdateScenes" />
+		///     calls it before the components update, so UI callbacks run before game logic reads the input. The events are
+		///     used up by the call: a call per scene gave them to the first scene alone.
+		/// </summary>
+		public static void ProcessInput(IReadOnlyList<Scene> scenes)
+		{
 			List<Input.RawInputEvent> events = Input.UIEvents;
-			CollectDocuments(scene?.ActiveBehaviours, frameDocuments);
+			Scene only = null;
+			int playing = 0;
+			for (int i = 0; scenes != null && i < scenes.Count; i++)
+			{
+				if (scenes[i] != null && scenes[i].IsPlaying && scenes[i].LifecycleStarted)
+				{
+					only = scenes[i];
+					playing++;
+				}
+			}
+
+			// No scene playing (edit mode): nothing dispatched, the events left as they are.
+			if (playing == 0)
+			{
+				return;
+			}
+
+			if (playing > 1)
+			{
+				// Their behaviours in scene order, so that equal sorting orders keep it.
+				frameBehaviours.Clear();
+				for (int i = 0; i < scenes.Count; i++)
+				{
+					if (scenes[i] != null && scenes[i].IsPlaying && scenes[i].LifecycleStarted)
+					{
+						frameBehaviours.AddRange(scenes[i].ActiveBehaviours);
+					}
+				}
+
+				CollectDocuments(frameBehaviours, frameDocuments);
+				frameBehaviours.Clear();
+			}
+			else
+			{
+				CollectDocuments(only?.ActiveBehaviours, frameDocuments);
+			}
+
 			if (frameDocuments.Count == 0)
 			{
 				events.Clear();

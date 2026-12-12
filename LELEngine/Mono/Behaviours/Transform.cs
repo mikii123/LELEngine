@@ -110,7 +110,17 @@ public sealed class Transform : Behaviour
 			}
 		}
 
+		// Under an object of another scene: it moves into that scene with everything under it (as in Unity), its
+		// components disabled in the one and enabled in the other, so that their per-scene registrations follow. Left in
+		// its own scene, it was drawn, updated and unloaded with a scene its parent is not in.
 		Scene scene = gameObject?.scene;
+		Scene parentScene = newParent?.gameObject?.scene;
+		if (scene != null && parentScene != null && parentScene != scene && gameObject != null && !gameObject.destroyed)
+		{
+			scene.MoveRootTo(gameObject, parentScene);
+			scene = parentScene;
+		}
+
 		if (scene != null && gameObject != null && !gameObject.destroyed)
 		{
 			scene.OnHierarchyActiveChanged(gameObject);

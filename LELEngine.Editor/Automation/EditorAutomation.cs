@@ -569,7 +569,10 @@ namespace LELEngine.Editor
 			}
 		}
 
-		/// <summary>The open scene's objects as an indented tree: name, components, inactive marks, ids.</summary>
+		/// <summary>
+		///     The open scene's objects as an indented tree: name, components, inactive marks, ids; in play mode the other
+		///     loaded scenes' after it, each under its name (as the Hierarchy shows them: the DontDestroyOnLoad scene).
+		/// </summary>
 		public static string DescribeHierarchy()
 		{
 			Scene scene = Editor.Scene ?? throw new InvalidOperationException("No scene is open.");
@@ -578,6 +581,23 @@ namespace LELEngine.Editor
 			foreach (GameObject root in scene.GetRootGameObjects())
 			{
 				DescribeTree(root, 1, text);
+			}
+
+			if (Editor.IsPlaying && Editor.Stage == null)
+			{
+				foreach (Scene other in SceneManager.LoadedScenes)
+				{
+					if (other == scene)
+					{
+						continue;
+					}
+
+					text.Append("Scene ").Append(other.Path ?? other.Name).Append('\n');
+					foreach (GameObject root in other.GetRootGameObjects())
+					{
+						DescribeTree(root, 1, text);
+					}
+				}
 			}
 
 			return text.ToString();

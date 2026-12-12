@@ -176,7 +176,8 @@
 
 ### runtime: scripting API, loading, input
 
-- `notes/runtime/scene-loading.md`: `SceneManager`, `LoadScene` / `LoadSceneAsync`.
+- `notes/runtime/scene-loading.md`: `SceneManager`, `LoadScene` / `LoadSceneAsync`; several loaded scenes (the UI's
+  input once for all, `SetParent` across scenes, the Hierarchy listing them in play mode).
 - `notes/runtime/first-use-at-load.md`: first use at load, not in play: prefabs read through, effects compiled, fields
   kept; ReadyToRun.
 - `notes/runtime/resources-load-async.md`: `Resources.LoadAsync`, `ResourceRequest`.

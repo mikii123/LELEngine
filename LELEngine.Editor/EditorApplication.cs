@@ -2284,8 +2284,10 @@ namespace LELEngine.Editor
 					Transform parent = target.transform.parent;
 					Transform next = NextSibling(target.transform);
 					Transform place = next != null ? ResolvePlace(parent, next, new List<GameObject>(), reason => Debug.LogWarning("[Editor] " + reason)) : null;
-					byte[] data = SceneSerializer.SerializeObjects(Scene, new[] { target });
-					List<GameObject> made = SceneSerializer.InstantiateObjects(data, Scene, parent);
+					// In the original's scene (play mode shows every loaded scene: the DontDestroyOnLoad one too).
+					Scene own = target.scene ?? Scene;
+					byte[] data = SceneSerializer.SerializeObjects(own, new[] { target });
+					List<GameObject> made = SceneSerializer.InstantiateObjects(data, own, parent);
 					if (made.Count > 0)
 					{
 						made[0].Name = CopyName(parent, target.Name);

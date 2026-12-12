@@ -13,6 +13,19 @@
   fixed-step accumulator; each scene keeps its own Physics2D world), draw `GetRenderLists`, and set `Lifecycle`
   (`StartLifecycle(true)` in the player, Edit / Play in the editor). `Camera.main` and `DirectionalLight.This` go
   through `SceneManager.MainCamera` / `MainLight` (active scene first). `UnloadAll` releases no asset.
+- Several loaded scenes (2026-12-13, found when a game first kept objects in DontDestroyOnLoad across a Single load:
+  that scene is created on first use and stays first in the loaded list, the next scene after it):
+  - The runtime UI's input went scene by scene (`Scene.BeginFrame` called `UIRuntime.ProcessInput(this)`), and a call
+    with no panels clears the frame's UI events: the DontDestroyOnLoad scene, first and without panels, dropped every
+    click and key before the scene with the UI saw them. Now `Scene.UpdateScenes` calls
+    `UIRuntime.ProcessInput(scenes)` once a frame after every scene's pending starts, with the panels of every playing
+    scene together (sorting order, then scene order); no playing scene (edit mode): nothing is touched, as before.
+  - `Transform.SetParent` under an object of another scene moves the object with its subtree into that scene
+    (`Scene.MoveRootTo`: its components get OnDisable and OnEnable, so physics bodies and per-scene registrations
+    follow), as in Unity; it stayed in its own scene's lists before, drawn, updated and unloaded with a scene its
+    parent is not in.
+  - The editor's Hierarchy and the CLI's `hierarchy` show play mode's other loaded scenes under the active one, each
+    under its name (`notes/editor/console-preferences-theme.md`).
 - GL work off the GL thread: `GraphicsThread.HasContext`; a `ShaderProgram` created without a context compiles on
   first use (`EnsureBuilt`), textures and meshes upload on first use (`Texture.Handle`, `GeometryPool.Prepare`);
   `InternalStorage.Sync` guards the caches. Unloading frees the textures and meshes no loaded or loading scene uses

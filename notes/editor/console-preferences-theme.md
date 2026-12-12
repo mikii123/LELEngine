@@ -80,6 +80,14 @@
   the same unfolding as an object field's ping, no flash); the highlight is the row's selection. Verified: selecting
   Flight's Game UI/Preview Stage/Preview Camera Root/Preview Orbit/Preview Camera with the list scrolled to its end
   unfolded the four parents and brought the row into view.
+- Play mode's loaded scenes (2026-12-13, the user's report: after a Single load nothing showed of the objects kept in
+  DontDestroyOnLoad, nor that scene): the Hierarchy listed only the active scene (`editor.Scene` is
+  `SceneManager.ActiveScene`). Now in play mode (not in prefab mode) every other loaded scene follows it under its name,
+  as in Unity, its objects edited as the active scene's (the user: it is a scene like the active one; a read-only
+  first version was dropped): selection, inspector, rename, drag and drop (a drop under another scene's object moves
+  it into that scene: `Transform.SetParent`), Duplicate (into the original's scene), Delete. A selection in any of them
+  is revealed. The CLI's `hierarchy` lists them the same way ("Scene DontDestroyOnLoad"). Verified through the CLI's
+  `hierarchy` after a Single load in batch play mode; the Hierarchy panel itself not seen (batch mode draws no UI).
 - A selected object a game script destroys is no longer selected (`EditorApplication.Selected` is null once it is dead,
   2026-11-10; Unity's Selection does the same). The editor is not null-check woven, so before it stayed selected in
   play mode and the scene view's gizmos asked it for components: `ObjectDestroyedException` inside a CLI screenshot's

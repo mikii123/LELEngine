@@ -247,7 +247,8 @@ namespace LELEngine.Editor
 			if (selected != lastSelected)
 			{
 				lastSelected = selected;
-				revealSelection = selected != null && !selected.dead && selected.scene == scene ? selected : null;
+				// In any scene drawn (play mode draws every loaded one); one not drawn clears it below.
+				revealSelection = selected != null && !selected.dead && selected.scene != null ? selected : null;
 				// Selected elsewhere (the scene view, a field, a command): the next Shift click's range starts there.
 				if (rangeAnchor == null || !editor.IsSelected(rangeAnchor))
 				{
@@ -265,6 +266,29 @@ namespace LELEngine.Editor
 			foreach (GameObject root in scene.GetRootGameObjects())
 			{
 				DrawNode(root);
+			}
+
+			// Play mode's other loaded scenes under the active one, each under its name (as in Unity): one loaded
+			// additively, the DontDestroyOnLoad scene. Their objects are selected and inspected, not moved or deleted here.
+			if (editor.IsPlaying && editor.Stage == null)
+			{
+				foreach (Scene other in SceneManager.LoadedScenes)
+				{
+					if (other == scene)
+					{
+						continue;
+					}
+
+					ImGui.Unindent(gutterWidth);
+					ImGui.Spacing();
+					ImGui.TextDisabled(other.Name);
+					ImGui.Separator();
+					ImGui.Indent(gutterWidth);
+					foreach (GameObject root in other.GetRootGameObjects())
+					{
+						DrawNode(root);
+					}
+				}
 			}
 
 			(rows, shownRows) = (shownRows, rows);
