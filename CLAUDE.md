@@ -237,7 +237,8 @@
 
 - `notes/automation/editor-automation.md`: `EditorAutomation`, the CLI (`-listen`), batch editors, window screenshots;
   UI commands in batch mode (the windows' code run on demand, nothing rendered), `invoke`, `create`, rotations,
-  curves and gradients as values, copies' names.
+  curves and gradients as values, copies' names; objects of the scene for reference fields, list elements by index
+  (adding, `Count`), `click tree:` folding nodes; prefab mode's Auto Save writing every `set`.
 - `notes/automation/unit-tests.md`: games' unit tests: Tests folders, the Test Runner.
 - `notes/profiling/hitch-profiler.md`: the hitch profiler (`FrameProfiler`, `LEL_HITCH`).
 - `notes/profiling/play-sessions.md`: play session recording, the play session server, other devices' sessions

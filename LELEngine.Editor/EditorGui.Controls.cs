@@ -243,9 +243,14 @@ namespace LELEngine.Editor
 			return TreeNodeEx(label, ImGuiTreeNodeFlags.None);
 		}
 
+		/// <summary>
+		///     A tree node. Automation's click of its element (<c>tree:Label</c>) folds or unfolds it, as a click on its arrow,
+		///     in every tree (also those that open on their arrow only and select on a click of their label).
+		/// </summary>
 		public static bool TreeNodeEx(string label, ImGuiTreeNodeFlags flags)
 		{
-			bool activated = UIAutomation.BeginActivation(label, Toggles(flags));
+			bool folded = Fold(label, flags);
+			bool activated = !folded && UIAutomation.BeginActivation(label, Toggles(flags));
 			bool open = ImGui.TreeNodeEx(label, flags);
 			UIAutomation.EndActivation(activated);
 			TestAnchors.RecordElement("tree", label);
@@ -255,11 +260,26 @@ namespace LELEngine.Editor
 		/// <summary>A tree node with its own id (<paramref name="id" />) and shown text (<paramref name="text" />: no printf formatting).</summary>
 		public static bool TreeNodeEx(string id, ImGuiTreeNodeFlags flags, string text)
 		{
-			bool activated = UIAutomation.BeginActivation(id, Toggles(flags));
+			bool folded = Fold(id, flags);
+			bool activated = !folded && UIAutomation.BeginActivation(id, Toggles(flags));
 			bool open = ImGui.TreeNodeEx(id, flags, text);
 			UIAutomation.EndActivation(activated);
 			TestAnchors.RecordElement("tree", string.IsNullOrEmpty(text) ? id : text + "##" + id);
 			return open;
+		}
+
+		// Automation clicked the tree node about to be drawn: it opens if it was closed and closes if it was open (its state
+		// as ImGui keeps it in the window's storage, under the node's id). True when it did.
+		private static bool Fold(string id, ImGuiTreeNodeFlags flags)
+		{
+			if (!UIAutomation.FoldRequested(id))
+			{
+				return false;
+			}
+
+			bool open = ImGui.GetStateStorage().GetInt(ImGui.GetID(id), (flags & ImGuiTreeNodeFlags.DefaultOpen) != 0 ? 1 : 0) != 0;
+			ImGui.SetNextItemOpen(!open, ImGuiCond.Always);
+			return true;
 		}
 
 		public static bool BeginTabItem(string label)

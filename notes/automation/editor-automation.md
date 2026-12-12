@@ -181,6 +181,44 @@
   `double-click project:Prefabs/` then its subfolders (the panel showing each), then the hierarchy's context menu
   `Save as Prefab` saving into that folder, `Delete` and `Duplicate` of prefab instances.
 
+### Object references, list elements, tree nodes (2026-12-12)
+
+- The user's ask, after a game's session met three gaps and wrote around them in the files: (1) `set` took no reference
+  to an object of the scene or prefab ("Invalid cast from 'System.String' to 'LELEngine.GameObject'"), (2) no list or
+  array element by its index (`Items.76`: "List`1 has no field or property 76"), (3) `click tree:X` did not unfold the
+  node: in the hierarchy (nodes that open on their arrow get no activation, so the click only selected the row) nor in
+  the inspector's list foldouts.
+- Object references (`EditorAutomation.ParseValue` -> `SceneReference`): a field of type `GameObject` takes the object
+  named as every command names one (`FindObject`: "Parent/Child", a unique name, "#id"), a component field (any
+  `Behaviour`, `Transform` too) that object's component of the field's type, an interface field the component that has
+  it; "null" clears; an unknown name says how to name one. The open scene, or the prefab open for editing: what a drag
+  from the hierarchy onto the field sets. An asset's field cannot take one (`writingAsset`: an error). `invoke`'s
+  arguments parse the same way, so methods taking an object or a component take one too.
+- List elements (`ReadMember`, `WriteMember` -> `WriteElement`, `Resized`): a number in a field path is an element of a
+  list or an array (`Comp.Items.3`, `Comp.Stock.2.Count`, an asset's `ItemRepository.Items.12`); for `set`, the number
+  just past the last element adds one (a serialized class's new instance, a value type's default, an empty reference
+  for objects, assets, strings, interfaces), and `Count` (or `Length`) as the last name sets how many there are, as the
+  inspector's count field does (cut from the end, or grown); an array is replaced by a copy of the new length, a
+  missing list is made; a value-type element is written back. `get` reads elements and an array's `Count`. An index
+  out of range says the list's length and the index that adds one. One undo step per `set`, as before.
+- Tree nodes (`EditorGui.TreeNodeEx` -> `Fold`, `UIAutomation.FoldRequested`): automation's click of a tree element
+  folds or unfolds the node, as a click on its arrow, in every tree: the node's next open state is set to the opposite
+  of what ImGui keeps for it (the window's storage under the node's id, `DefaultOpen` as the default); nothing else
+  answers the click, so a hierarchy row is not selected by it (`click hierarchy:<object>` selects, as before). The
+  hierarchy keeps its unfolded objects from what the node returns, so they stay unfolded for its next draws. The
+  project panel's `tree:<folder>` anchors are the folder nodes' items: they fold the same way.
+- In prefab mode `Auto Save` is on by default: every `set` there is written to the prefab at once, and an `undo` writes
+  again. Trying values on a prefab leaves the file changed unless every step is undone (found checking this work: two
+  prefabs were changed and had to be put back); `scene open ... --discard` discards nothing that was auto-saved.
+- Verified in a batch editor on a game project: in a prefab, `click tree:<root>` listed its children, `click
+  tree:<child>` its grandchildren, a second click folded them, the selection unchanged; a GameObject field set by name,
+  by path, by `#id`, to null, `undo`, an unknown name's error; an array of classes: an element's field read and set, its
+  `Count` read and set 3 -> 4, element 4 added (5), indexes 7 and 9 refused with the length, two `undo`s back to 3; a
+  scene component's `List<>` of classes: element 2 read, element 14 (its count) added with its default count 1, its
+  field set, `Count` set to 3, `undo`s back to 14; an asset inspector's list unfolded by `click tree:Items` (its rows
+  listed) and folded again. Not checked: the GUI editor (the same code paths, the context aside), an asset's field of
+  type GameObject (none in the project to try), interface fields.
+
 - Verify recipe (scratchpad `AutoProbe` of 2026-10-26: `ProbeWindow` + `AutoTest.Run`): GUI editor `project=P focus=0`,
   then the CLI: `windows`, `elements "Probe Window"`, `click "button:Press me"`, `input "input:Note" text`,
   `click hierarchy:Sphere` + `status`, `click "checkbox:Cast Shadows"` + `get`, `undo`, screenshots of covered

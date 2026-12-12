@@ -203,6 +203,27 @@ namespace LELEngine.Editor.Automation
 			return true;
 		}
 
+		/// <summary>
+		///     Before a tree node with this label: true when a click of it is asked for. A tree element's click folds or unfolds
+		///     the node, as a click on its arrow (the caller sets the node's next open state): nothing else reacts, so a row
+		///     that selects on a click of its label (the hierarchy's) is not selected; its row has an element of its own for that.
+		/// </summary>
+		public static bool FoldRequested(string label)
+		{
+			if (current == null || current.Done || current.Action != Action.Click || current.Button != 0)
+			{
+				return false;
+			}
+
+			if (!IsCurrent(ImGui.GetID(label)))
+			{
+				return false;
+			}
+
+			current.Done = true;
+			return true;
+		}
+
 		public static void EndActivation(bool activated)
 		{
 			if (!activated)

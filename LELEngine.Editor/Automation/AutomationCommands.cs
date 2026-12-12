@@ -54,7 +54,8 @@ namespace LELEngine.Editor.Automation
 			"  click <element> [--window W] [--ctrl] [--shift]\n" +
 			"                                         runs the element's action as a click would (no mouse: covered or not;\n" +
 			"                                         a window behind another tab comes forward); --window when names repeat;\n" +
-			"                                         --ctrl / --shift: the click holds the key (hierarchy rows: add / range)\n" +
+			"                                         --ctrl / --shift: the click holds the key (hierarchy rows: add / range);\n" +
+			"                                         a tree:<node> folds or unfolds (its arrow), hierarchy:<object> selects\n" +
 			"  double-click <element> [--window W]    project files, console messages, object fields, ...\n" +
 			"  context <element> [--window W]         opens its right-click menu; then: click \"menu:Duplicate\"\n" +
 			"  input <element> <value> [--window W]   sets a value field as an edit of it (undo in the inspector): text,\n" +
@@ -93,6 +94,10 @@ namespace LELEngine.Editor.Automation
 			"  set <object> <Component.field> <value> one undo step; values: 1.5, true, EnumName, 1,2,3, null, new:Class;\n" +
 			"                                         assets by their path, Data/Thing.asset (a sub-asset after '#');\n" +
 			"                                         the object may be a ScriptableObject asset (Data/Thing.asset Field);\n" +
+			"                                         objects of the scene or prefab for GameObject / component fields as\n" +
+			"                                         commands name them (Parent/Child, a unique name, #id: the component of\n" +
+			"                                         the field's type on it); list elements by index (Comp.Items.3, .3.Field),\n" +
+			"                                         the index after the last adds one, Comp.Items.Count sets the length;\n" +
 			"                                         rotations \"x,y,z\" Euler degrees (applied Z, then Y, then X: q = qX*qY*qZ)\n" +
 			"                                         or \"x,y,z,w\" a quaternion; colors \"r,g,b[,a]\"; curves \"0:1; 0.5:1.2;\n" +
 			"                                         1:1.55\" (time:value, smooth; time:value:linear|constant, time:value:in:out);\n" +

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -662,7 +663,16 @@ namespace LELEngine.Editor
 			{
 				// A ScriptableObject asset: one undo step, written to its file as the inspector writes it.
 				Editor.Edits.Begin(asset);
-				WriteMember(asset, assetPath, first, value);
+				writingAsset = true;
+				try
+				{
+					WriteMember(asset, assetPath, first, value);
+				}
+				finally
+				{
+					writingAsset = false;
+				}
+
 				asset.Validate();
 				Editor.Edits.RequestCommit();
 				Editor.NotifySceneChanged();
@@ -1438,6 +1448,22 @@ namespace LELEngine.Editor
 				throw new ArgumentException("null has no member " + name);
 			}
 
+			// A list's or an array's element by its index ("Items.3"), and an array's length as a list's ("Count").
+			if (target is IList list && IsIndex(name, out int element))
+			{
+				if (element >= list.Count)
+				{
+					throw new ArgumentException($"No element {element}: the list has {list.Count}" + (list.Count > 0 ? $" (0..{list.Count - 1})" : ""));
+				}
+
+				return list[element];
+			}
+
+			if (target is Array array && name == "Count")
+			{
+				return array.Length;
+			}
+
 			Type type = target.GetType();
 			FieldInfo field = FindField(type, name);
 			if (field != null)
@@ -1454,11 +1480,23 @@ namespace LELEngine.Editor
 			throw new ArgumentException($"{type.Name} has no field or property {name}");
 		}
 
-		/// <summary>Sets the member at path[index] (through nested fields: value types are written back on the way out).</summary>
+		/// <summary>
+		///     Sets the member at path[index] (through nested fields: value types are written back on the way out). A list's or
+		///     an array's element is a number in the path ("Items.3", "Stock.2.Count"); the number just past the last element
+		///     adds one (a class's new instance, a value type's default, an empty reference), and "Count" (or "Length") as the
+		///     last name sets how many there are, as the inspector's count field does; an array is replaced by a copy of the new
+		///     length.
+		/// </summary>
 		private static void WriteMember(object target, string[] path, int index, string text)
 		{
-			Type type = target.GetType();
 			string name = path[index];
+			if (target is IList list && IsIndex(name, out int element))
+			{
+				WriteElement(list, path, index, element, text);
+				return;
+			}
+
+			Type type = target.GetType();
 			FieldInfo field = FindField(type, name);
 			PropertyInfo property = field == null ? type.GetProperty(name, MemberFlags) : null;
 			if (field == null && (property == null || property.GetIndexParameters().Length != 0))
@@ -1471,6 +1509,30 @@ namespace LELEngine.Editor
 			if (index < path.Length - 1)
 			{
 				value = field != null ? field.GetValue(target) : property.GetValue(target);
+				if (typeof(IList).IsAssignableFrom(memberType))
+				{
+					// The list's length, or an element just past its end: an array (fixed size) gets a longer copy, a missing
+					// list is made; a list grows in place (WriteElement).
+					string next = path[index + 1];
+					bool resize = index + 1 == path.Length - 1 && (next == "Count" || next == "Length");
+					int count = value is IList existing ? existing.Count : 0;
+					int wanted = resize ? ParseCount(text) : IsIndex(next, out int at) && at == count && (value == null || value is Array) ? count + 1 : -1;
+					if (wanted >= 0)
+					{
+						value = Resized(value as IList, memberType, wanted);
+						SetMember(target, field, property, value, name);
+						if (resize)
+						{
+							return;
+						}
+					}
+				}
+
+				if (value == null)
+				{
+					throw new ArgumentException($"{type.Name}.{name} is null: set it first (null, new:Class or an asset path)");
+				}
+
 				WriteMember(value, path, index + 1, text);
 				if (!memberType.IsValueType)
 				{
@@ -1482,6 +1544,11 @@ namespace LELEngine.Editor
 				value = ParseValue(memberType, text);
 			}
 
+			SetMember(target, field, property, value, name);
+		}
+
+		private static void SetMember(object target, FieldInfo field, PropertyInfo property, object value, string name)
+		{
 			if (field != null)
 			{
 				field.SetValue(target, value);
@@ -1492,8 +1559,119 @@ namespace LELEngine.Editor
 			}
 			else
 			{
-				throw new ArgumentException($"{type.Name}.{name} cannot be set");
+				throw new ArgumentException($"{target.GetType().Name}.{name} cannot be set");
 			}
+		}
+
+		// The element at path[index] (a number) of a list: set from the text when it is the path's last name, else the
+		// element's member further down (a value type is written back). The number just past the end adds an element.
+		private static void WriteElement(IList list, string[] path, int index, int element, string text)
+		{
+			Type elementType = ElementType(list.GetType());
+			if (element > list.Count || (element == list.Count && list.IsFixedSize))
+			{
+				throw new ArgumentException($"No element {element}: the list has {list.Count}" + (list.Count > 0 ? $" (0..{list.Count - 1})" : "") + (list.IsFixedSize ? "" : $"; {list.Count} adds one"));
+			}
+
+			if (element == list.Count)
+			{
+				list.Add(NewElement(elementType));
+			}
+
+			if (index == path.Length - 1)
+			{
+				list[element] = ParseValue(elementType, text);
+				return;
+			}
+
+			object value = list[element];
+			if (value == null)
+			{
+				value = NewElement(elementType) ?? throw new ArgumentException($"Element {element} is null: set it first (null, new:Class or an asset path)");
+				list[element] = value;
+			}
+
+			WriteMember(value, path, index + 1, text);
+			if (elementType.IsValueType)
+			{
+				list[element] = value;
+			}
+		}
+
+		private static bool IsIndex(string name, out int index)
+		{
+			return int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out index);
+		}
+
+		private static int ParseCount(string text)
+		{
+			return int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int count) ? count : throw new ArgumentException($"A count is a number of 0 or more: {text}");
+		}
+
+		private static Type ElementType(Type listType)
+		{
+			if (listType.IsArray)
+			{
+				return listType.GetElementType();
+			}
+
+			for (Type t = listType; t != null; t = t.BaseType)
+			{
+				if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
+				{
+					return t.GetGenericArguments()[0];
+				}
+			}
+
+			Type generic = listType.GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IList<>));
+			return generic != null ? generic.GetGenericArguments()[0] : typeof(object);
+		}
+
+		// What a list's new element starts as: a value type's default, a serialized class's new instance, an empty reference
+		// for objects and assets (EngineObject), strings, interfaces and abstract classes.
+		private static object NewElement(Type type)
+		{
+			if (type.IsValueType)
+			{
+				return Activator.CreateInstance(type);
+			}
+
+			if (type == typeof(string) || type.IsAbstract || type.IsInterface || typeof(EngineObject).IsAssignableFrom(type) || typeof(IAsset).IsAssignableFrom(type))
+			{
+				return null;
+			}
+
+			return type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null) != null ? Activator.CreateInstance(type, true) : null;
+		}
+
+		// A list of the member's type with `count` elements: the same list grown or cut, or (an array, a missing list) a new
+		// one holding the old elements that fit.
+		private static IList Resized(IList list, Type memberType, int count)
+		{
+			Type elementType = ElementType(memberType);
+			if (memberType.IsArray)
+			{
+				Array array = Array.CreateInstance(elementType, count);
+				for (int i = 0; i < count; i++)
+				{
+					array.SetValue(list != null && i < list.Count ? list[i] : NewElement(elementType), i);
+				}
+
+				return array;
+			}
+
+			IList result = list ?? (IList)Activator.CreateInstance(memberType.IsInterface || memberType.IsAbstract ? typeof(List<>).MakeGenericType(elementType) : memberType);
+			while (result.Count > count)
+			{
+				result.RemoveAt(result.Count - 1);
+			}
+
+			while (result.Count < count)
+			{
+				result.Add(NewElement(elementType));
+			}
+
+			return result;
 		}
 
 		private static FieldInfo FindField(Type type, string name)
@@ -1575,6 +1753,14 @@ namespace LELEngine.Editor
 				return text == "1" || bool.Parse(text);
 			}
 
+			// An object of the open scene (or of the prefab open for editing) for a GameObject field, its component of the
+			// field's type for a component's (or an interface a component has): "Parent/Child", a unique name or "#id", as
+			// every command names objects; what a drag from the hierarchy onto the field sets.
+			if (text != "null" && (type == typeof(GameObject) || typeof(Behaviour).IsAssignableFrom(type) || (type.IsInterface && !typeof(IAsset).IsAssignableFrom(type))))
+			{
+				return SceneReference(type, text);
+			}
+
 			// An asset reference by its path in the project ("Data/Shakes/Rumble.asset", a sub-asset after '#'), as the
 			// inspector's field takes it by a drag from the Project panel.
 			if (text != "null" && ((typeof(EngineObject).IsAssignableFrom(type) && !typeof(Behaviour).IsAssignableFrom(type) && type != typeof(GameObject)) || typeof(IAsset).IsAssignableFrom(type)))
@@ -1587,6 +1773,25 @@ namespace LELEngine.Editor
 			}
 
 			return TestHooks.ParseValue(type, text);
+		}
+
+		// While a ScriptableObject asset's field is written: an asset cannot hold an object of a scene.
+		private static bool writingAsset;
+
+		private static object SceneReference(Type type, string text)
+		{
+			if (writingAsset)
+			{
+				throw new ArgumentException($"An asset cannot hold an object of a scene ('{text}'): a {type.Name} field of an asset takes null only");
+			}
+
+			GameObject go = FindObject(text) ?? throw new ArgumentException($"No object '{text}' in the open scene (a path from a root, Parent/Child, a unique name or #id)");
+			if (type == typeof(GameObject))
+			{
+				return go;
+			}
+
+			return go.GetComponent(type) ?? throw new ArgumentException($"{go.Name} has no {type.Name}");
 		}
 
 		private static void DescribeTree(GameObject go, int depth, StringBuilder text)
