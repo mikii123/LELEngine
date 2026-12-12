@@ -608,6 +608,17 @@ namespace LELEngine.Editor
 		/// <summary>A component's field or property: "Light.intensity", "Transform.position", "Ship.stats.speed" (nested).</summary>
 		public static string GetField(string objectPath, string fieldPath)
 		{
+			if (AssetFieldTarget(objectPath, fieldPath, out ScriptableObject asset, out string[] assetPath, out int first))
+			{
+				object read = asset;
+				for (int i = first; i < assetPath.Length; i++)
+				{
+					read = ReadMember(read, assetPath[i]);
+				}
+
+				return DescribeValue(read);
+			}
+
 			(Behaviour component, string[] path) = ResolveField(objectPath, fieldPath);
 			object value = component;
 			for (int i = 1; i < path.Length; i++)
@@ -647,6 +658,17 @@ namespace LELEngine.Editor
 		/// </summary>
 		public static void SetField(string objectPath, string fieldPath, string value)
 		{
+			if (AssetFieldTarget(objectPath, fieldPath, out ScriptableObject asset, out string[] assetPath, out int first))
+			{
+				// A ScriptableObject asset: one undo step, written to its file as the inspector writes it.
+				Editor.Edits.Begin(asset);
+				WriteMember(asset, assetPath, first, value);
+				asset.Validate();
+				Editor.Edits.RequestCommit();
+				Editor.NotifySceneChanged();
+				return;
+			}
+
 			(Behaviour component, string[] path) = ResolveField(objectPath, fieldPath);
 			TempObjects.RequireEditable(component.gameObject);
 			Editor.Edits.Begin(component);
@@ -1375,6 +1397,24 @@ namespace LELEngine.Editor
 			return FindObject(path) ?? throw new ArgumentException($"No object '{path}' in the open scene.");
 		}
 
+		// A ScriptableObject asset named by its path (Data/Thing.asset) instead of a scene object: its field is "Field" or
+		// "Class.Field" (nested fields after it), as a component's is.
+		private static bool AssetFieldTarget(string objectPath, string fieldPath, out ScriptableObject asset, out string[] path, out int first)
+		{
+			asset = null;
+			path = null;
+			first = 0;
+			if (objectPath == null || !objectPath.EndsWith(ScriptableObjectAssets.Extension, StringComparison.OrdinalIgnoreCase))
+			{
+				return false;
+			}
+
+			asset = ScriptableObjectAssets.Load(objectPath.Replace('\\', '/')) ?? throw new ArgumentException($"No ScriptableObject asset at '{objectPath}'.");
+			path = fieldPath.Split('.');
+			first = path.Length > 1 && (path[0] == asset.GetType().Name || path[0] == asset.GetType().FullName) ? 1 : 0;
+			return true;
+		}
+
 		private static (Behaviour component, string[] path) ResolveField(string objectPath, string fieldPath)
 		{
 			GameObject go = RequireObject(objectPath);
@@ -1537,7 +1577,7 @@ namespace LELEngine.Editor
 
 			// An asset reference by its path in the project ("Data/Shakes/Rumble.asset", a sub-asset after '#'), as the
 			// inspector's field takes it by a drag from the Project panel.
-			if (text != "null" && typeof(EngineObject).IsAssignableFrom(type) && !typeof(Behaviour).IsAssignableFrom(type) && type != typeof(GameObject))
+			if (text != "null" && ((typeof(EngineObject).IsAssignableFrom(type) && !typeof(Behaviour).IsAssignableFrom(type) && type != typeof(GameObject)) || typeof(IAsset).IsAssignableFrom(type)))
 			{
 				int hash = text.IndexOf('#');
 				string path = hash >= 0 ? text[..hash] : text;

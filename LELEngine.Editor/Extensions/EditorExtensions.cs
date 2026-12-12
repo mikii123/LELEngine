@@ -39,6 +39,9 @@ namespace LELEngine.Editor
 		private readonly Dictionary<Type, Type> resolvedEditors = new Dictionary<Type, Type>();
 		private readonly Dictionary<Behaviour, Editor> liveEditors = new Dictionary<Behaviour, Editor>();
 
+		// Overlays of the scene's state (SceneOverlay), one instance of each class.
+		private readonly List<SceneOverlay> overlays = new List<SceneOverlay>();
+
 		// Main menu items (top-level name -> tree) and the items clicked this frame (run after the menu bar).
 		private readonly List<MenuNode> menus = new List<MenuNode>();
 		private readonly List<MethodInfo> pendingMenuItems = new List<MethodInfo>();
@@ -107,6 +110,18 @@ namespace LELEngine.Editor
 					RegisterEditor(type);
 				}
 
+				if (typeof(SceneOverlay).IsAssignableFrom(type) && !type.IsAbstract && type.GetConstructor(Type.EmptyTypes) != null)
+				{
+					try
+					{
+						overlays.Add((SceneOverlay)Activator.CreateInstance(type));
+					}
+					catch (Exception e)
+					{
+						Debug.LogError($"[Editor] Scene overlay {type.Name} could not be made: {(e.InnerException ?? e).Message}");
+					}
+				}
+
 				foreach (MethodInfo method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
 				{
 					foreach (MenuItemAttribute item in method.GetCustomAttributes<MenuItemAttribute>(false))
@@ -149,6 +164,7 @@ namespace LELEngine.Editor
 			DisposeEditors(_ => true);
 			editorTypes.Clear();
 			resolvedEditors.Clear();
+			overlays.Clear();
 			menus.Clear();
 			pendingMenuItems.Clear();
 			changedComponents.Clear();
@@ -497,6 +513,20 @@ namespace LELEngine.Editor
 				{
 					Guard(custom, e => e.OnSceneGUI(), "OnSceneGUI");
 				}
+			}
+		}
+
+		/// <summary>The editor scripts' overlays of the scene's state (<see cref="SceneOverlay" />), whatever is selected.</summary>
+		public void DrawSceneOverlays(Scene scene)
+		{
+			if (scene == null)
+			{
+				return;
+			}
+
+			foreach (SceneOverlay overlay in overlays)
+			{
+				Guard(overlay, o => o.OnSceneGUI(scene), "OnSceneGUI");
 			}
 		}
 

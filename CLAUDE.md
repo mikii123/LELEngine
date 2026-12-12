@@ -201,6 +201,7 @@
 ### assets: import, files, caches
 
 - `notes/assets/models-and-meshes.md`: models, meshes as sub-assets, mesh assets.
+- `notes/assets/scene-asset.md`: `SceneAsset`: a field referencing a scene file (by GUID, as any asset).
 - `notes/assets/prefabs.md`: prefabs: variants, nested prefabs, overrides.
 - `notes/assets/project-panel-moves.md`: asset moves and deletes, the Project panel, models imported whole.
 - `notes/assets/preimport.md`: assets' full import before the project opens.
@@ -215,7 +216,8 @@
 ### editor
 
 - `notes/editor/editor-start.md`: the editor's start: the windows first, the project over frames.
-- `notes/editor/editor-scripts.md`: custom inspectors, editor windows, menu items, script domains, the leak report.
+- `notes/editor/editor-scripts.md`: custom inspectors, editor windows, menu items, script domains, the leak report;
+  scene overlays (`SceneOverlay`: the Scene view's drawing of a scene's state, whatever is selected).
 - `notes/editor/inspector-fields.md`: serialized slots, drag and drop, polymorphism, ScriptableObjects, `[ShowIf]`,
   sliders, the inspector's icons and colours.
 - `notes/editor/multi-selection.md`: selecting several objects, multi-object editing (inspector, hierarchy, project).

@@ -398,6 +398,9 @@ namespace LELEngine.Editor
 				editor.Extensions.DrawSceneGUI(selected);
 			}
 
+			// The editor scripts' overlays of the scene's state: not gizmos of a component, drawn whatever is selected.
+			editor.Extensions.DrawSceneOverlays(editor.Scene);
+
 			// Nav off: nothing of the navigation at all, neither the navmesh nor its components' gizmos.
 			if (!ShowNavigation)
 			{

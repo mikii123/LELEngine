@@ -931,6 +931,7 @@ namespace LELEngine
 			RegisterAssetType(typeof(Audio.AudioClip), Audio.AudioClip.Extensions, (type, path, sub) => Audio.AudioClip.Load(path));
 			RegisterAssetType(typeof(ScriptableObject), new[] { ScriptableObjectAssets.Extension }, (type, path, sub) => ScriptableObjectAssets.Load(path));
 			RegisterAssetType(typeof(Prefab), new[] { Prefab.Extension }, (type, path, sub) => Prefab.Load(path, AssetLoadScope.Current != null));
+			RegisterAssetType(typeof(SceneAsset), new[] { Serialization.SceneSerializer.Extension }, (type, path, sub) => System.IO.File.Exists(ToAbsolute(path)) ? SceneAsset.Load(path) : null);
 		}
 
 		private static AssetTypeInfo FindLoader(Type type, string assetPath)
