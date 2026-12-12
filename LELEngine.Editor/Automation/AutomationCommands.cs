@@ -91,6 +91,7 @@ namespace LELEngine.Editor.Automation
 			"  inspect <object>                       components and their fields\n" +
 			"  get <object> <Component.field>         rotations as x, y, z, w and Euler degrees; curves and gradients as set takes them\n" +
 			"  set <object> <Component.field> <value> one undo step; values: 1.5, true, EnumName, 1,2,3, null, new:Class;\n" +
+			"                                         assets by their path, Data/Thing.asset (a sub-asset after '#');\n" +
 			"                                         rotations \"x,y,z\" Euler degrees (applied Z, then Y, then X: q = qX*qY*qZ)\n" +
 			"                                         or \"x,y,z,w\" a quaternion; colors \"r,g,b[,a]\"; curves \"0:1; 0.5:1.2;\n" +
 			"                                         1:1.55\" (time:value, smooth; time:value:linear|constant, time:value:in:out);\n" +

@@ -1535,6 +1535,17 @@ namespace LELEngine.Editor
 				return text == "1" || bool.Parse(text);
 			}
 
+			// An asset reference by its path in the project ("Data/Shakes/Rumble.asset", a sub-asset after '#'), as the
+			// inspector's field takes it by a drag from the Project panel.
+			if (text != "null" && typeof(EngineObject).IsAssignableFrom(type) && !typeof(Behaviour).IsAssignableFrom(type) && type != typeof(GameObject))
+			{
+				int hash = text.IndexOf('#');
+				string path = hash >= 0 ? text[..hash] : text;
+				string subAsset = hash >= 0 ? text[(hash + 1)..] : null;
+				object asset = AssetDatabase.Load(type, path, subAsset);
+				return asset ?? throw new ArgumentException($"No {type.Name} at '{text}' (an asset path in the project, a sub-asset after '#')");
+			}
+
 			return TestHooks.ParseValue(type, text);
 		}
 

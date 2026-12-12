@@ -144,6 +144,11 @@
   one undo step, selected): under the parent at its origin (none: the scene's roots at the world's origin, in prefab
   mode the prefab's root), the components added and reset. ("GameObject/Create Empty" stays the menu's: a root object
   where the scene view looks; `create` first did the same for a root, which a scripted scene does not expect.)
+- Asset references (2026-12-12, the user's ask after `set` refused one): a field of an asset type (any `EngineObject`
+  but a component or a game object: a ScriptableObject, material, mesh, ...) takes the asset's project path
+  (`Data/Thing.asset`, a sub-asset after '#'), loaded as its type (`AssetDatabase.Load`); a path with no such asset is
+  an error naming it; `null` clears. Verified in a batch editor on a prefab: two ScriptableObject fields set, `get`
+  printing them, the file holding their guid and path, a wrong path's error.
 - Values (`EditorAutomation.ParseValue`, `ValueText`): a rotation is 3 numbers, Euler degrees X, Y, Z as the inspector's
   Rotation (`Quaternion.FromEulerAngles`: q = qX * qY * qZ), or 4, a quaternion x, y, z, w (normalized); a wrong count
   is an error. Curves "time:value; ..." (smooth: ClampedAuto), "time:value:linear|constant|clamped",
