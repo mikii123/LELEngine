@@ -26,8 +26,13 @@ namespace LELEngine.Editor
 	///         Batch mode has no UI: nothing is drawn but the windows captured on request; mouse and keyboard input need the
 	///         editor's window (the other operations work in both).
 	///     </para>
+	///     <para>
+	///         Files and objects (<c>EditorAutomation.Assets.cs</c>): asset files made, copied, moved, found and traced to
+	///         what uses them; list elements inserted, removed and moved; objects deleted, copied, (de)activated, made from
+	///         and saved as prefabs.
+	///     </para>
 	/// </summary>
-	public static class EditorAutomation
+	public static partial class EditorAutomation
 	{
 		#region PrivateFields
 
@@ -603,9 +608,14 @@ namespace LELEngine.Editor
 			return text.ToString();
 		}
 
-		/// <summary>A GameObject's components and their serialized fields with values.</summary>
+		/// <summary>A GameObject's components and their serialized fields with values; a ScriptableObject asset's fields (<see cref="DescribeAsset" />).</summary>
 		public static string DescribeObject(string path)
 		{
+			if (path != null && path.EndsWith(ScriptableObjectAssets.Extension, StringComparison.OrdinalIgnoreCase))
+			{
+				return DescribeAsset(path);
+			}
+
 			GameObject go = RequireObject(path);
 			var text = new StringBuilder();
 			text.Append(go.Name).Append(" #").Append(go.Id).Append(go.activeSelf ? "" : " (inactive)").Append(", layer ").Append(go.layer).Append(go.isStatic ? ", static" : "").Append('\n');
@@ -807,7 +817,7 @@ namespace LELEngine.Editor
 		{
 			GameObject go = RequireObject(objectPath);
 			TempObjects.RequireEditable(go);
-			Type type = TypeRegistry.Resolve(typeName) ?? throw new ArgumentException("Unknown component type " + typeName);
+			Type type = ComponentType(typeName);
 			Behaviour added = null;
 			Editor.RecordStructural("Add " + type.Name, () =>
 			{
@@ -838,7 +848,7 @@ namespace LELEngine.Editor
 			var types = new List<Type>();
 			foreach (string typeName in components ?? Array.Empty<string>())
 			{
-				types.Add(TypeRegistry.Resolve(typeName) ?? throw new ArgumentException("Unknown component type " + typeName));
+				types.Add(ComponentType(typeName));
 			}
 
 			return Editor.CreateObject(string.IsNullOrWhiteSpace(name) ? "GameObject" : name, go =>
@@ -1593,15 +1603,25 @@ namespace LELEngine.Editor
 				throw new ArgumentException($"No element {element}: the list has {list.Count}" + (list.Count > 0 ? $" (0..{list.Count - 1})" : "") + (list.IsFixedSize ? "" : $"; {list.Count} adds one"));
 			}
 
+			if (index == path.Length - 1)
+			{
+				// Parsed before the list changes: a value that does not parse ("new:" a class that is not there) adds nothing.
+				object parsed = ParseValue(elementType, text);
+				if (element == list.Count)
+				{
+					list.Add(parsed);
+				}
+				else
+				{
+					list[element] = parsed;
+				}
+
+				return;
+			}
+
 			if (element == list.Count)
 			{
 				list.Add(NewElement(elementType));
-			}
-
-			if (index == path.Length - 1)
-			{
-				list[element] = ParseValue(elementType, text);
-				return;
 			}
 
 			object value = list[element];

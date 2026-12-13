@@ -219,6 +219,57 @@
   listed) and folded again. Not checked: the GUI editor (the same code paths, the context aside), an asset's field of
   type GameObject (none in the project to try), interface fields.
 
+### Asset files, list elements, objects and prefabs (2026-12-13)
+
+- The user's ask, after a game's session wrote two new ScriptableObject assets and their meta files by hand ("popraw tę
+  automatyzację, bo normalnie non-stop, za każdym pieprzonym razem czegoś brakuje"; then "dodaj też taką która może się
+  przydać w przyszłości"): the automation made no asset file, so the gaps named and the ones a session would meet next
+  are commands now (`Automation/EditorAutomation.Assets.cs`, the class `partial`). Each does what a window does, without
+  the window and without a question: what the window asks is an argument.
+- Asset files:
+  - `asset-types [filter]`: what `create-asset` makes, the Project panel's kinds with their extensions and every
+    ScriptableObject class with its `[CreateAssetMenu]` path and file name.
+  - `create-asset <kind|class> <assetPath>`: the panel's Create (a kind: Folder, Script, ScriptableObjectScript,
+    TestScript, Prefab, Material, PhysicsMaterial2D, VFX, AnimatorController, AnimationClip, Timeline, InputConfiguration,
+    Scene, UXML, USS) or a ScriptableObject asset of a class named by its menu path, full name, name or the menu path's
+    end; in an existing folder (else the error names `create-folder`), the extension optional and checked; selected
+    (no window opened: the panel opens a new VFX graph or input configuration, the command does not). The panel and the
+    command make files in one place now: `Project/AssetCreation.cs` (`Create(editor, kind, folder, name, type)`, the
+    kinds' table), the panel's popup only selects and opens what it made.
+  - `duplicate-asset <assetPath> [newPath]`: a file or a folder copied, every copy's meta the original's with a new
+    GUID (import settings kept); no path: "Name 1" next to it; references inside copies still point at the originals.
+  - `move-asset` / `rename-asset <assetPath> <target>`: `EditorApplication.MoveAsset` (the GUID and every reference
+    kept, the scene, stages and selection following). The target: a folder when it ends with '/' (`Data/`, `Assets/`
+    for the root) or is a path of an existing folder; a name without '/' stays in its folder, keeping the extension
+    when none is given. (First a bare word that was a root folder's name was taken as a new name: `move-asset X Data`
+    made `Data/Items/Data.asset`.)
+  - `create-folder <path>` (with the folders above it), `find-assets [filter] [--type T]` (a ScriptableObject class or
+    an asset type the database loads: Prefab, Material, ...), `references <assetPath>` (every text file under Assets
+    holding the asset's GUID, a folder's assets too, meta files as "(import settings)"; read from disk, on a worker
+    thread), `inspect` of a ScriptableObject asset (its fields), `types <BaseType> [filter]` (what `new:Class` takes).
+- List elements: `insert-element <object> <Comp.list> <index> [value]` (value as `set` parses it; none: a new
+  element; `new:Class` in a polymorphic list), `remove-element`, `move-element <from> <to>`; lists and arrays, nested
+  ("Comp.Groups.2.Items"), an asset's list as `<Data/Thing.asset> <List>`; one undo step each, as `set`.
+- Objects: `delete`, `duplicate` (Edit > Duplicate's "Name (1)", prints the id), `remove-component` (the inspector's,
+  the Transform refused), `active <object> on|off` (the inspector's checkbox and its undo record), `instantiate <prefab>
+  [--parent P] [--position x,y,z]` (a root at the world's origin, as `create`), `save-prefab <object> <folder|path.prefab>
+  [--variant|--original]` (the hierarchy's drag into the Project panel; the question the editor asks a prefab
+  instance's root is the option; a `.prefab` path renames what it saved; `EditorApplication.CreatePrefab` returns the
+  path now), `prefab-variant <prefab>`, `unpack <object> [--completely]`.
+- Fixed on the way: `set` of a list element just past the end added the element before parsing the value, so a value
+  that failed (`new:` a class that is not there) left an empty element behind; it parses first now. `new:` with no such
+  class lists the classes it takes. `create` / `add-component` / `remove-component` take a component class by its name
+  when one class has it (`ComponentType`: "Holder" for `Probe.Holder`; before, only the full name), several: the full
+  names listed.
+- Verified in batch editors (`-listen`, the CLI): a scratch project with a ScriptableObject (`[CreateAssetMenu]`, a
+  `List<Effect>` of an abstract class, an `int[]`), a catalog asset of them and a component with a list: every command
+  above, its errors (no folder, a wrong extension, an unknown class, an index out of range, the Transform, a prefab
+  instance's root without the option, a target folder missing), an `undo` of `remove-element`, the files written
+  (`$type` per element, new GUIDs in copied metas), `references` finding a catalog, a prefab and a scene after `scene
+  save`; on a game project a ScriptableObject asset made by its menu path, an element of its polymorphic list
+  inserted by `new:Class` and its field set, then deleted. Not checked: the GUI editor (the same code), the Project panel's
+  Create popup since it calls `AssetCreation` (the same arguments as before).
+
 - Verify recipe (scratchpad `AutoProbe` of 2026-10-26: `ProbeWindow` + `AutoTest.Run`): GUI editor `project=P focus=0`,
   then the CLI: `windows`, `elements "Probe Window"`, `click "button:Press me"`, `input "input:Note" text`,
   `click hierarchy:Sphere` + `status`, `click "checkbox:Cast Shadows"` + `get`, `undo`, screenshots of covered

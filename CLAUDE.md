@@ -241,7 +241,10 @@
 - `notes/automation/editor-automation.md`: `EditorAutomation`, the CLI (`-listen`), batch editors, window screenshots;
   UI commands in batch mode (the windows' code run on demand, nothing rendered), `invoke`, `create`, rotations,
   curves and gradients as values, copies' names; objects of the scene for reference fields, list elements by index
-  (adding, `Count`), `click tree:` folding nodes; prefab mode's Auto Save writing every `set`.
+  (adding, `Count`), `click tree:` folding nodes; prefab mode's Auto Save writing every `set`; asset files made (the
+  Project panel's kinds, any ScriptableObject class: `create-asset`, `AssetCreation`), copied, moved, found, traced to
+  what uses them (`references`); list elements inserted, removed, moved; objects deleted, copied, (de)activated,
+  instantiated from and saved as prefabs.
 - `notes/automation/unit-tests.md`: games' unit tests: Tests folders, the Test Runner.
 - `notes/profiling/hitch-profiler.md`: the hitch profiler (`FrameProfiler`, `LEL_HITCH`).
 - `notes/profiling/play-sessions.md`: play session recording, the play session server, other devices' sessions

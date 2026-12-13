@@ -1159,7 +1159,8 @@ namespace LELEngine.Editor
 			if (text.StartsWith("new:", StringComparison.Ordinal))
 			{
 				string name = text.Substring(4);
-				foreach (Type candidate in Serialization.SerializationUtility.GetConcreteTypes(type))
+				List<Type> candidates = Serialization.SerializationUtility.GetConcreteTypes(type);
+				foreach (Type candidate in candidates)
 				{
 					if (candidate.Name == name || candidate.FullName == name)
 					{
@@ -1167,7 +1168,7 @@ namespace LELEngine.Editor
 					}
 				}
 
-				throw new InvalidOperationException("no class " + name + " for " + type.Name);
+				throw new InvalidOperationException("no class " + name + " for " + type.Name + (candidates.Count > 0 ? " (one of: " + string.Join(", ", candidates.ConvertAll(c => c.Name)) + ")" : ""));
 			}
 
 			if (type.IsEnum)

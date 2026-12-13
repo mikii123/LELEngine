@@ -268,19 +268,20 @@ namespace LELEngine.Editor
 		/// <summary>
 		///     Saves a scene object (with its descendants) as a prefab in a project folder; the object becomes its instance.
 		///     A prefab instance's root asks whether the new prefab is an original or a variant of its prefab
-		///     (<paramref name="variant" /> null), as in Unity.
+		///     (<paramref name="variant" /> null), as in Unity. Returns the prefab's path; null when none was made (yet: the
+		///     question is open).
 		/// </summary>
-		public void CreatePrefab(GameObject go, string folder, bool? variant = null)
+		public string CreatePrefab(GameObject go, string folder, bool? variant = null)
 		{
 			if (go == null || go.dead || Scene == null)
 			{
-				return;
+				return null;
 			}
 
 			if (go.prefabInstance != null && go.prefabInstance.Root != go)
 			{
 				Debug.LogError($"[Editor] '{go.Name}' is part of the prefab instance '{go.prefabInstance.Root?.Name}': unpack it first (or drag its root).");
-				return;
+				return null;
 			}
 
 			if (variant == null && PrefabUtility.IsPrefabInstanceRoot(go) && !go.prefabInstance.IsMissing)
@@ -288,13 +289,13 @@ namespace LELEngine.Editor
 				pendingPrefabObject = go;
 				pendingPrefabFolder = folder;
 				openCreatePrefabPopup = true;
-				return;
+				return null;
 			}
 
 			if (Stage != null && go == StageRoot)
 			{
 				Debug.LogError("[Editor] The edited prefab's root cannot be saved as another prefab here; create a variant of the prefab instead.");
-				return;
+				return null;
 			}
 
 			string path = UniqueAssetPath(CombineAsset(folder, SafeFileName(go.Name) + Prefab.Extension));
@@ -310,6 +311,7 @@ namespace LELEngine.Editor
 			});
 			projectPanel.Ping(path);
 			Debug.Log($"[Editor] Created {(asVariant ? "prefab variant" : "prefab")} {path}");
+			return path;
 		}
 
 		/// <summary>Creates a variant of a prefab file next to it (one undo step).</summary>

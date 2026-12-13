@@ -81,6 +81,22 @@ namespace LELEngine.Editor.Automation
 			"  select-asset <assetPath> [--add]       --add: it joins the files already selected (the inspector edits\n" +
 			"                                         files of one kind together)\n" +
 			"  delete-asset <assetPath>               a file (with its meta) or a folder, to the Recycle Bin on Windows\n" +
+			"  asset-types [filter]                   what create-asset makes: the Project panel's kinds (Folder, Script, Material,\n" +
+			"                                         Prefab, Scene, VFX, ...) and every ScriptableObject class with its Create menu path\n" +
+			"  create-asset <kind|class> <assetPath>  a new file as the Project panel's Create makes it, in an existing folder (the\n" +
+			"                                         extension may be left out): a kind, or a ScriptableObject class by its name, full\n" +
+			"                                         name or [CreateAssetMenu] path (\"Data/Item\"); selected; prints its path\n" +
+			"  duplicate-asset <assetPath> [newPath]  a copy with its own GUID (a folder with everything in it); no path: \"Name 1\" next\n" +
+			"                                         to it; a folder: into it; prints the copy's path\n" +
+			"  move-asset <assetPath> <newPath|name|folder>\n" +
+			"                                         renames or moves a file or folder, GUID and references kept (a name stays in its\n" +
+			"                                         folder, keeping the extension; a folder: into it) (rename-asset: the same)\n" +
+			"  create-folder <path>                   a folder, with the folders above it\n" +
+			"  find-assets [filter] [--type T]        asset paths containing filter; --type: of a ScriptableObject class or an asset\n" +
+			"                                         type (Prefab, Material, Texture, Mesh, ...)\n" +
+			"  references <assetPath>                 the files that use an asset (or anything in a folder): its GUID in scenes,\n" +
+			"                                         prefabs, assets, materials, graphs, import settings (the files on disk)\n" +
+			"  types <BaseType> [filter]              the classes a field or list of that type takes as new:Class\n" +
 			"  reparent <object> <parent|none> [index] (instead of dragging in the hierarchy); index: its place among the\n" +
 			"                                         new siblings, else after the last\n" +
 			"  reorder <object> <index|first|last>    its place among its siblings (the scene's roots for a root)\n" +
@@ -89,7 +105,7 @@ namespace LELEngine.Editor.Automation
 			"                                         an empty object under the parent (none: the scene's roots, in prefab mode\n" +
 			"                                         the prefab's root) at its origin, with those components; one undo step,\n" +
 			"                                         selected; prints its id\n" +
-			"  inspect <object>                       components and their fields\n" +
+			"  inspect <object|Data/Thing.asset>      components and their fields; a ScriptableObject asset's fields\n" +
 			"  get <object> <Component.field>         rotations as x, y, z, w and Euler degrees; curves and gradients as set takes them\n" +
 			"  set <object> <Component.field> <value> one undo step; values: 1.5, true, EnumName, 1,2,3, null, new:Class;\n" +
 			"                                         assets by their path, Data/Thing.asset (a sub-asset after '#');\n" +
@@ -113,6 +129,24 @@ namespace LELEngine.Editor.Automation
 			"  layer <object> <name|0..31> [--children|--self]\n" +
 			"                                         the object's layer, with its children as for static; one undo step each\n" +
 			"  add-component <object> <Type>\n" +
+			"  remove-component <object> <Type>       as the inspector's Remove Component; one undo step\n" +
+			"  delete <object>                        the object with what is under it; one undo step\n" +
+			"  duplicate <object>                     a copy next to it, \"Name (1)\", selected; one undo step; prints its id\n" +
+			"  active <object> on|off                 the object's active checkbox; one undo step\n" +
+			"  insert-element <object> <Comp.list> <index> [value]\n" +
+			"                                         an element into a list or array at index (its count: at the end); value as\n" +
+			"                                         set takes it (none: a new element; new:Class in a polymorphic list); an asset's\n" +
+			"                                         list: <Data/Thing.asset> <List>; one undo step\n" +
+			"  remove-element <object> <Comp.list> <index>\n" +
+			"  move-element <object> <Comp.list> <from> <to>\n" +
+			"  instantiate <prefab> [--parent <object>] [--position x,y,z]\n" +
+			"                                         a prefab instance (a root at the world's origin or at position; under a parent\n" +
+			"                                         at the prefab's own place); one undo step, selected; prints its id\n" +
+			"  save-prefab <object> <folder|path.prefab> [--variant|--original]\n" +
+			"                                         the object as a prefab file (it becomes its instance); a prefab instance's root\n" +
+			"                                         needs --variant (of its prefab) or --original; prints the prefab's path\n" +
+			"  prefab-variant <prefab>                a variant next to it (\"Name Variant.prefab\"); prints its path\n" +
+			"  unpack <object> [--completely]         breaks a prefab instance's link to its prefab (--completely: nested ones too)\n" +
 			"  impostor create <prefab or model>      an impostor asset of the file next to it (\"Name Impostor.asset\"), baked\n" +
 			"  impostor bake <asset>|all              bakes it again into its files (atlases, proxy model, material)\n" +
 			"  impostor add-level <object> <asset>    the baked impostor as the last level of the object's LOD group (an\n" +
@@ -167,7 +201,7 @@ namespace LELEngine.Editor.Automation
 				if (word.StartsWith("--", StringComparison.Ordinal) && word.Length > 2)
 				{
 					string name = word.Substring(2);
-					bool takesValue = name is "frames" or "window" or "count" or "timeout" or "hold" or "machine" or "scene" or "parent";
+					bool takesValue = name is "frames" or "window" or "count" or "timeout" or "hold" or "machine" or "scene" or "parent" or "position" or "type";
 					options[name] = takesValue && i + 1 < words.Count ? words[++i] : "";
 				}
 				else
@@ -191,7 +225,7 @@ namespace LELEngine.Editor.Automation
 				// A command that does something may have changed what the views show through code that tells nobody (exec, an
 				// action, a script's button): they draw again, as after the user's own click. Commands that only read leave an
 				// idle editor idle.
-				if (command is not ("help" or "status" or "windows" or "screenshot" or "elements" or "anchors" or "actions" or "menus" or "hierarchy" or "inspect" or "get" or "console" or "wait" or "refresh" or "quit" or "sessions" or "session"))
+				if (command is not ("help" or "status" or "windows" or "screenshot" or "elements" or "anchors" or "actions" or "menus" or "hierarchy" or "inspect" or "get" or "console" or "wait" or "refresh" or "quit" or "sessions" or "session" or "asset-types" or "find-assets" or "references" or "types"))
 				{
 					EditorAutomation.Editor.NotifySceneChanged();
 				}
@@ -418,6 +452,175 @@ namespace LELEngine.Editor.Automation
 				case "delete-asset":
 					Need(args, 1, "delete-asset <assetPath>");
 					EditorAutomation.DeleteAsset(Joined(args));
+					await EditorAutomation.NextFrame(2);
+					break;
+
+				case "asset-types":
+					text.Append(EditorAutomation.DescribeAssetTypes(args.Count > 0 ? Joined(args) : null));
+					break;
+
+				case "create-asset":
+					Need(args, 2, "create-asset <kind|ScriptableObject class> <assetPath>");
+					text.Append("Created ").Append(EditorAutomation.CreateAsset(args[0], string.Join(" ", args.Skip(1)))).Append('\n');
+					await EditorAutomation.NextFrame(2);
+					break;
+
+				case "duplicate-asset":
+					Need(args, 1, "duplicate-asset <assetPath> [newPath]");
+					if (args.Count > 2)
+					{
+						throw new ArgumentException("Usage: duplicate-asset <assetPath> [newPath] (quote paths with spaces)");
+					}
+
+					text.Append("Copied to ").Append(EditorAutomation.DuplicateAsset(args[0], args.Count > 1 ? args[1] : null)).Append('\n');
+					await EditorAutomation.NextFrame(2);
+					break;
+
+				case "move-asset":
+				case "rename-asset":
+					Need(args, 2, "move-asset <assetPath> <newPath|name|folder>");
+					if (args.Count > 2)
+					{
+						throw new ArgumentException("Usage: move-asset <assetPath> <newPath|name|folder> (quote paths with spaces)");
+					}
+
+					text.Append("Moved to ").Append(EditorAutomation.MoveAsset(args[0], args[1])).Append('\n');
+					await EditorAutomation.NextFrame(2);
+					break;
+
+				case "create-folder":
+					Need(args, 1, "create-folder <path>");
+					text.Append(EditorAutomation.CreateFolder(Joined(args)) ? "Created " : "Already there: ").Append(Joined(args)).Append('\n');
+					await EditorAutomation.NextFrame(2);
+					break;
+
+				case "find-assets":
+				{
+					IReadOnlyList<string> found = EditorAutomation.FindAssets(args.Count > 0 ? Joined(args) : null, options.GetValueOrDefault("type"));
+					text.Append(found.Count).Append(found.Count == 1 ? " asset\n" : " assets\n");
+					foreach (string path in found)
+					{
+						text.Append(path).Append('\n');
+					}
+
+					break;
+				}
+
+				case "references":
+				{
+					Need(args, 1, "references <assetPath>");
+					IReadOnlyList<string> found = await EditorAutomation.FindReferences(Joined(args));
+					text.Append(found.Count == 0 ? "Nothing references " + Joined(args) + "\n" : found.Count + (found.Count == 1 ? " file uses it\n" : " files use it\n"));
+					foreach (string path in found)
+					{
+						text.Append(path).Append('\n');
+					}
+
+					break;
+				}
+
+				case "types":
+					Need(args, 1, "types <BaseType> [filter]");
+					foreach (string type in EditorAutomation.ConcreteTypes(args[0], args.Count > 1 ? string.Join(" ", args.Skip(1)) : null))
+					{
+						text.Append(type).Append('\n');
+					}
+
+					break;
+
+				case "insert-element":
+				{
+					Need(args, 3, "insert-element <object> <Comp.list> <index> [value]");
+					int count = EditorAutomation.InsertElement(args[0], args[1], int.Parse(args[2], CultureInfo.InvariantCulture), args.Count > 3 ? string.Join(" ", args.Skip(3)) : null);
+					await EditorAutomation.NextFrame(2);
+					text.Append(args[0]).Append(' ').Append(args[1]).Append(": ").Append(count).Append(" elements\n");
+					break;
+				}
+
+				case "remove-element":
+				{
+					Need(args, 3, "remove-element <object> <Comp.list> <index>");
+					int count = EditorAutomation.RemoveElement(args[0], args[1], int.Parse(args[2], CultureInfo.InvariantCulture));
+					await EditorAutomation.NextFrame(2);
+					text.Append(args[0]).Append(' ').Append(args[1]).Append(": ").Append(count).Append(" elements\n");
+					break;
+				}
+
+				case "move-element":
+					Need(args, 4, "move-element <object> <Comp.list> <from> <to>");
+					EditorAutomation.MoveElement(args[0], args[1], int.Parse(args[2], CultureInfo.InvariantCulture), int.Parse(args[3], CultureInfo.InvariantCulture));
+					await EditorAutomation.NextFrame(2);
+					break;
+
+				case "delete":
+					Need(args, 1, "delete <object>");
+					EditorAutomation.DeleteObject(Joined(args));
+					await EditorAutomation.NextFrame(2);
+					break;
+
+				case "duplicate":
+				{
+					Need(args, 1, "duplicate <object>");
+					GameObject copy = EditorAutomation.DuplicateObject(Joined(args));
+					await EditorAutomation.NextFrame(2);
+					text.Append("Copied to ").Append(copy.Name).Append(" #").Append(copy.Id).Append('\n');
+					break;
+				}
+
+				case "remove-component":
+					Need(args, 2, "remove-component <object> <Type>");
+					EditorAutomation.RemoveComponent(args[0], args[1]);
+					await EditorAutomation.NextFrame(2);
+					break;
+
+				case "active":
+				{
+					Need(args, 2, "active <object> on|off");
+					bool value = args[1].ToLowerInvariant() switch
+					{
+						"on" or "true" or "1" => true,
+						"off" or "false" or "0" => false,
+						_ => throw new ArgumentException("active <object> on|off")
+					};
+					bool changed = EditorAutomation.SetActive(args[0], value);
+					await EditorAutomation.NextFrame(2);
+					text.Append(changed ? (value ? "Activated " : "Deactivated ") : "Already " + (value ? "active: " : "inactive: ")).Append(args[0]).Append('\n');
+					break;
+				}
+
+				case "instantiate":
+				{
+					Need(args, 1, "instantiate <prefab> [--parent <object>] [--position x,y,z]");
+					GameObject placed = EditorAutomation.InstantiatePrefab(Joined(args), options.GetValueOrDefault("parent"), options.GetValueOrDefault("position"));
+					await EditorAutomation.NextFrame(2);
+					text.Append("Placed ").Append(placed.Name).Append(" #").Append(placed.Id).Append('\n');
+					break;
+				}
+
+				case "save-prefab":
+				{
+					Need(args, 2, "save-prefab <object> <folder|path.prefab> [--variant|--original]");
+					if (options.ContainsKey("variant") && options.ContainsKey("original"))
+					{
+						throw new ArgumentException("--variant or --original, not both");
+					}
+
+					bool? variant = options.ContainsKey("variant") ? true : options.ContainsKey("original") ? false : (bool?)null;
+					string saved = EditorAutomation.SavePrefab(args[0], string.Join(" ", args.Skip(1)), variant);
+					await EditorAutomation.NextFrame(2);
+					text.Append("Saved ").Append(saved).Append('\n');
+					break;
+				}
+
+				case "prefab-variant":
+					Need(args, 1, "prefab-variant <prefab>");
+					text.Append("Created ").Append(EditorAutomation.CreatePrefabVariant(Joined(args))).Append('\n');
+					await EditorAutomation.NextFrame(2);
+					break;
+
+				case "unpack":
+					Need(args, 1, "unpack <object> [--completely]");
+					EditorAutomation.UnpackPrefab(Joined(args), options.ContainsKey("completely"));
 					await EditorAutomation.NextFrame(2);
 					break;
 
