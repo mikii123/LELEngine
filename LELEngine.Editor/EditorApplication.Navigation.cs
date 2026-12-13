@@ -57,7 +57,7 @@ namespace LELEngine.Editor
 			{
 				SceneNavMeshBakeResult result = SceneNavigation.Build(scene, settings, agentType, out LELEngine.Mathematics.Quaternion rotation);
 				results.Add(result);
-				navMeshes.Add(new SceneNavMesh { AgentTypeId = agentType.Id, Rotation = rotation, Data = result.Data });
+				navMeshes.Add(new SceneNavMesh { AgentTypeId = agentType.Id, Rotation = rotation, Data = result.Data, Reach = result.Reach });
 			}
 
 			SceneNavMeshAsset asset = settings.NavMesh;

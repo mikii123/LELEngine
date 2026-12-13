@@ -219,6 +219,7 @@ namespace LELEngine.Editor
 				nameof(SceneNavigationSettings.AgentTypes) => false,
 				nameof(SceneNavigationSettings.NavMesh) => false,
 				nameof(SceneNavigationSettings.Padding) => settings.AutoBounds,
+				nameof(SceneNavigationSettings.BoundsShape) => settings.AutoBounds && settings.Geometry == NavMeshGeometry.PhysicsColliders,
 				nameof(SceneNavigationSettings.Center) or nameof(SceneNavigationSettings.Size) => !settings.AutoBounds,
 				_ => true
 			});
@@ -310,7 +311,9 @@ namespace LELEngine.Editor
 				{
 					LELEngine.Mathematics.Vector3 lo = navMesh.Data.BoundsMin;
 					LELEngine.Mathematics.Vector3 hi = navMesh.Data.BoundsMax;
-					ImGui.TextDisabled($"Area {hi.X - lo.X:F0} x {hi.Z - lo.Z:F0}: x {lo.X:F0}..{hi.X:F0}, z {lo.Z:F0}..{hi.Z:F0}");
+					// An outline's corners (a box has four).
+					string outline = navMesh.Reach != null && navMesh.Reach.Length != 4 ? $", an outline of {navMesh.Reach.Length} corners" : "";
+					ImGui.TextDisabled($"Area {hi.X - lo.X:F0} x {hi.Z - lo.Z:F0}: x {lo.X:F0}..{hi.X:F0}, z {lo.Z:F0}..{hi.Z:F0}{outline}");
 					break;
 				}
 			}

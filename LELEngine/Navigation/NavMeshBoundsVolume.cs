@@ -101,14 +101,34 @@ namespace LELEngine.Navigation
 			}
 
 			Matrix4 toSurface = transform.LocalToWorld * worldToSurface;
-			Vector3 half = new Vector3(Math.Abs(size.X), Math.Abs(size.Y), Math.Abs(size.Z)) * 0.5f;
 			for (int i = 0; i < 8; i++)
 			{
-				Vector3 corner = center + new Vector3((i & 1) != 0 ? half.X : -half.X, (i & 2) != 0 ? half.Y : -half.Y, (i & 4) != 0 ? half.Z : -half.Z);
-				Vector3 p = Vector3.TransformPosition(corner, toSurface);
+				Vector3 p = Vector3.TransformPosition(Corner(i), toSurface);
 				min = Vector3.ComponentMin(min, p);
 				max = Vector3.ComponentMax(max, p);
 			}
+		}
+
+		/// <summary>Adds the box's eight corners, seen along a surface's up (its x and z), to <paramref name="points" />.</summary>
+		internal void AddCorners(in Matrix4 worldToSurface, List<Vector2> points)
+		{
+			if (transform == null)
+			{
+				return;
+			}
+
+			Matrix4 toSurface = transform.LocalToWorld * worldToSurface;
+			for (int i = 0; i < 8; i++)
+			{
+				Vector3 p = Vector3.TransformPosition(Corner(i), toSurface);
+				points.Add(new Vector2(p.X, p.Z));
+			}
+		}
+
+		private Vector3 Corner(int i)
+		{
+			Vector3 half = new Vector3(Math.Abs(size.X), Math.Abs(size.Y), Math.Abs(size.Z)) * 0.5f;
+			return center + new Vector3((i & 1) != 0 ? half.X : -half.X, (i & 2) != 0 ? half.Y : -half.Y, (i & 4) != 0 ? half.Z : -half.Z);
 		}
 
 		#endregion

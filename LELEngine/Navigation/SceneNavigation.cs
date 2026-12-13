@@ -19,6 +19,21 @@ namespace LELEngine.Navigation
 		PhysicsColliders
 	}
 
+	/// <summary>The shape Auto Bounds wrap what a scene holds in.</summary>
+	public enum NavMeshBoundsShape
+	{
+		/// <summary>One box along the surface's axes over all of it, widened by Padding: the ground fills the box.</summary>
+		Box,
+
+		/// <summary>
+		///     Physics Colliders: the convex outline round all of it (the colliders' and the bake obstacles' footprints),
+		///     widened by Padding with round corners, and round every NavMesh Bounds Volume as it stands. The ground is that
+		///     outline, so the navmesh's edge lies Padding off the outermost obstacles all round (the agent's radius inside it,
+		///     as at any edge). Render Meshes bake a box.
+		/// </summary>
+		Outline
+	}
+
 	/// <summary>
 	///     A scene's navigation, saved with the scene (Lighting's counterpart, edited in Window > Navigation): what its bake
 	///     reads, where, for which agent types, and the navmeshes baked (an asset next to the scene). No object holds them:
@@ -40,6 +55,9 @@ namespace LELEngine.Navigation
 
 		[Tooltip("Bake around what the scene holds (its geometry, colliders and bake obstacles), widened by Padding, and over every NavMesh Bounds Volume (GameObject > Navigation). Off: the box of Center and Size.")]
 		public bool AutoBounds = true;
+
+		[Tooltip("Auto Bounds, Physics Colliders. Box: one box along the plane's axes over what the scene holds, the ground fills it. Outline: the convex outline round what the scene holds, widened by Padding with round corners: the ground is that outline, so the navmesh's edge lies Padding off the outermost obstacles all round (NavMesh Bounds Volumes inside it as they stand).")]
+		public NavMeshBoundsShape BoundsShape = NavMeshBoundsShape.Box;
 
 		[Tooltip("How far the baked area reaches past what the scene holds (world units; Auto Bounds). NavMesh Bounds Volumes count as they stand, without it.")]
 		public float Padding = 10f;
@@ -100,6 +118,14 @@ namespace LELEngine.Navigation
 
 		[HideInInspector] public NavMeshData Data;
 
+		/// <summary>
+		///     The outline of the ground baked, counter-clockwise, (x, z) of the surface's space (Physics Colliders: the
+		///     simulation plane's coordinates, a <see cref="Rigidbody2D" />'s position): the box's four corners, or the
+		///     outline round what the scene holds (<see cref="NavMeshBoundsShape.Outline" />). The walkable area lies within it,
+		///     the agent's radius inside its edge. Null for a navmesh baked before it was kept.
+		/// </summary>
+		[HideInInspector] public Vector2[] Reach;
+
 		#endregion
 	}
 
@@ -109,6 +135,10 @@ namespace LELEngine.Navigation
 		public int AgentTypeId;
 		public string AgentName;
 		public NavMeshData Data;
+
+		/// <summary>The outline of the ground baked (<see cref="SceneNavMesh.Reach" />), null when nothing was.</summary>
+		public Vector2[] Reach;
+
 		public int Obstacles;
 		public double Milliseconds;
 
@@ -132,7 +162,10 @@ namespace LELEngine.Navigation
 	///         widened to cover each voxel it touches, then the walkable area keeps the agent's radius off it.
 	///         <see cref="NavMeshBakeObstacle" />s are obstacles the bake alone sees, <see cref="NavMeshModifierVolume" />s
 	///         areas, in both modes. Auto Bounds: one box over what the scene holds (the renderers' or the colliders', and the
-	///         bake obstacles), widened by Padding, and over every <see cref="NavMeshBoundsVolume" /> as it stands.
+	///         bake obstacles), widened by Padding, and over every <see cref="NavMeshBoundsVolume" /> as it stands; or, with
+	///         Physics Colliders and <see cref="NavMeshBoundsShape.Outline" />, the convex outline round all of it widened by
+	///         Padding, which is then the ground itself. Each navmesh keeps the outline of its ground
+	///         (<see cref="SceneNavMesh.Reach" />): where the navigation ends, for a game to read.
 	///     </para>
 	/// </summary>
 	public static class SceneNavigation
@@ -189,6 +222,8 @@ namespace LELEngine.Navigation
 			}
 
 			CollectBakeObstacles(scene, settings, agentType.Id, build, worldToSurface, plane, volumes, ref min, ref max);
+			// What the scene holds (the colliders' and the bake obstacles' footprints): what Auto Bounds wrap.
+			int held = volumes.Count;
 			CollectModifierVolumes(scene, agentType.Id, worldToSurface, plane, Math.Max(10f, build.AgentHeight * 4f), volumes);
 			foreach (NavMeshAreaVolume volume in volumes)
 			{
@@ -198,11 +233,26 @@ namespace LELEngine.Navigation
 				}
 			}
 
+			Vector2[] outline = null;
 			if (!settings.AutoBounds)
 			{
 				Vector3 half = settings.Size * 0.5f;
 				min = settings.Center - half;
 				max = settings.Center + half;
+			}
+			else if (plane && settings.BoundsShape == NavMeshBoundsShape.Outline)
+			{
+				outline = Outline(scene, volumes, held, Math.Max(0f, settings.Padding), worldToSurface, build.CellSize * 0.5f);
+				min = new Vector3(float.MaxValue);
+				max = new Vector3(float.MinValue);
+				if (outline != null)
+				{
+					Vector2 lo = new Vector2(float.MaxValue);
+					Vector2 hi = new Vector2(float.MinValue);
+					NavMeshShapes.Extend(outline, ref lo, ref hi);
+					min = new Vector3(lo.X, 0f, lo.Y);
+					max = new Vector3(hi.X, 0f, hi.Y);
+				}
 			}
 			else
 			{
@@ -237,16 +287,22 @@ namespace LELEngine.Navigation
 				return result;
 			}
 
+			result.Reach = outline ?? new[]
+			{
+				new Vector2(min.X, min.Z), new Vector2(max.X, min.Z), new Vector2(max.X, max.Z), new Vector2(min.X, max.Z)
+			};
 			if (plane)
 			{
-				// The ground: the plane over the whole box (in the surface's space it is y = 0).
+				// The ground (in the surface's space it is y = 0): the outline, or the plane over the whole box.
 				sources.Add(new NavMeshBuildSource
 				{
-					Vertices = new[]
-					{
-						new Vector3(min.X, 0f, min.Z), new Vector3(min.X, 0f, max.Z), new Vector3(max.X, 0f, max.Z),
-						new Vector3(min.X, 0f, min.Z), new Vector3(max.X, 0f, max.Z), new Vector3(max.X, 0f, min.Z)
-					},
+					Vertices = outline != null
+						? Fan(outline)
+						: new[]
+						{
+							new Vector3(min.X, 0f, min.Z), new Vector3(min.X, 0f, max.Z), new Vector3(max.X, 0f, max.Z),
+							new Vector3(min.X, 0f, min.Z), new Vector3(max.X, 0f, max.Z), new Vector3(max.X, 0f, min.Z)
+						},
 					Transform = Matrix4.Identity,
 					Area = settings.DefaultArea
 				});
@@ -501,6 +557,59 @@ namespace LELEngine.Navigation
 			min.Z = lo.Y;
 			max.X = hi.X;
 			max.Z = hi.Y;
+		}
+
+		/// <summary>
+		///     The convex outline round the footprints of what the scene holds (<paramref name="volumes" />' first
+		///     <paramref name="count" />) widened by <paramref name="padding" />, its corners rounded (chords within
+		///     <paramref name="tolerance" /> of the arcs), and round every enabled NavMesh Bounds Volume as it stands:
+		///     counter-clockwise in the surface's x and z; null when there is nothing to wrap.
+		/// </summary>
+		private static Vector2[] Outline(Scene scene, List<NavMeshAreaVolume> volumes, int count, float padding, in Matrix4 worldToSurface, float tolerance)
+		{
+			var points = new List<Vector2>();
+			for (int i = 0; i < count; i++)
+			{
+				points.AddRange(volumes[i].Polygon);
+			}
+
+			var outline = new List<Vector2>();
+			if (points.Count > 0)
+			{
+				outline.AddRange(NavMeshShapes.Rounded(NavMeshShapes.ConvexHull(points), padding, tolerance));
+			}
+
+			foreach (NavMeshBoundsVolume volume in scene.FindObjectsOfType<NavMeshBoundsVolume>())
+			{
+				if (volume.enabled && volume.gameObject.activeInHierarchy)
+				{
+					volume.AddCorners(worldToSurface, outline);
+				}
+			}
+
+			if (outline.Count < 3)
+			{
+				return null;
+			}
+
+			List<Vector2> hull = NavMeshShapes.ConvexHull(outline);
+			return hull.Count >= 3 ? hull.ToArray() : null;
+		}
+
+		/// <summary>A convex polygon (counter-clockwise in x and z) as triangles facing up (y), on y = 0.</summary>
+		private static Vector3[] Fan(Vector2[] polygon)
+		{
+			var vertices = new Vector3[(polygon.Length - 2) * 3];
+			for (int i = 1; i + 1 < polygon.Length; i++)
+			{
+				int at = (i - 1) * 3;
+				// Counter-clockwise seen with x right and z up is clockwise seen from above (+y): the winding facing up.
+				vertices[at] = new Vector3(polygon[0].X, 0f, polygon[0].Y);
+				vertices[at + 1] = new Vector3(polygon[i + 1].X, 0f, polygon[i + 1].Y);
+				vertices[at + 2] = new Vector3(polygon[i].X, 0f, polygon[i].Y);
+			}
+
+			return vertices;
 		}
 
 		/// <summary>An object whose rigidbody moves it (dynamic or kinematic, simulated) is no obstacle for a bake.</summary>

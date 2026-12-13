@@ -124,3 +124,40 @@
   tiles in 26 ms; both navmeshes reach the volume's corners and stop past it. A radius-10 agent's navmesh lies 1.67 over
   the plane (its voxel height): `SamplePosition` with a radius of 1 misses it. Not checked: the GUI editor by hand (the
   menu item, the drawing, the panel's line), Reset's fit.
+
+## Bounds Shape Outline: the ground wraps what the scene holds; the baked reach kept (2026-12-13)
+
+- The ask (a game's: whatever enters a level from outside should arrive a set distance off its outermost obstacles,
+  not at a fixed radius round its middle; "something like a navmesh, only occupancy": the obstacles gathered, an outline
+  drawn round them, the arrival that far off its edge; and if the navmesh itself can be generated exactly so and still
+  work as before, arrivals land straight on the navigation). The engine stays the navmesh's owner and offers it as a
+  bake setting; the game only reads the result.
+- `SceneNavigationSettings.BoundsShape` (`NavMeshBoundsShape`, after Auto Bounds; Window > Navigation shows it with Auto
+  Bounds and Physics Colliders): Box (default, as before: one box along the surface's axes, the ground fills it) or
+  Outline: the convex hull of every footprint the bake reads as what the scene holds (the colliders' obstacle and area
+  footprints and the bake obstacles, as Auto Bounds wrap; not the modifier volumes) widened by Padding with round corners
+  (`NavMeshShapes.Rounded`, chords within half a voxel of the arcs), then the hull of that and every enabled NavMesh
+  Bounds Volume's eight corners as they stand (`NavMeshBoundsVolume.AddCorners`). The ground is that polygon (a fan of
+  triangles facing up, `Fan`) and the baked box its bounds: cells outside it have no span, so the erosion takes them
+  as walls and the walkable edge lies the agent's radius inside the outline, as at the box's edge. Render Meshes bake a
+  box whatever the setting. Per agent type (a bake obstacle for one type widens only that type's outline).
+- The outline is convex on purpose: one connected region whatever lies where (an outline following the obstacles, the
+  occupancy widened by Padding, splits apart clusters further apart than twice the padding into islands with no path
+  between them, and leaves holes in wide clearings).
+- `SceneNavMesh.Reach` (and `SceneNavMeshBakeResult.Reach`): the outline of the ground baked, counter-clockwise, (x, z)
+  of the surface's space (on the simulation plane its coordinates, as a `Rigidbody2D`'s position): the box's four
+  corners, or the outline. Saved in the navmesh asset with each agent type's navmesh (`EditorApplication.BakeSceneNavigation`);
+  a navmesh baked before has none (null) until it is baked again. A game reads it from
+  `scene.Settings.Navigation.NavMesh.Find(agentTypeId).Reach`, also from a scene loaded and not activated
+  (`SceneLoadOperation.Scene`). Window > Navigation adds "an outline of N corners" to the baked area's line.
+- Verified: a game's test (`SceneNavigationTests.AnOutlineBakesTheGroundRoundWhatTheSceneHoldsWidenedByPadding`: three
+  rocks in a triangle; the box's corner walkable with Box and not with Outline; points 8 off the rocks walkable, 13-14
+  off not, for the small agent; the large agent's radius kept off the outline; every outline corner Padding (plus the
+  rocks' voxel cover) off the nearest rock, counter-clockwise; paths across; a bounds volume 100 off wrapped as it stands,
+  nothing past it); the other navigation tests unchanged. A game's two levels baked with it through the CLI (Window >
+  Navigation's Bounds Shape shown with Physics Colliders only, set by `input`): 1,647 polygons in 453 tiles for radius
+  3 over a 1,228 x 1,060 outline of 105 corners in 334 ms, 527 in 50 for radius 10; their Scene views captured from
+  above (the Scene view's camera has no command: set through `Library/EditorState.json` before the editor starts): the
+  navmesh is the rounded outline, both agents' edges inside it. Not checked: the GUI editor by hand, Render Meshes with
+  the setting (a box by design). Window > Navigation's Scene View Shows options are not automation elements (its
+  combo's selectables), so a capture shows every agent type.
