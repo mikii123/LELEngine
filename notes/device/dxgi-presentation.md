@@ -72,7 +72,13 @@
   time. A monitor whose output is not found (or a failing wait) leaves the presents to the swapchain from then on
   (logged); `LEL_VULKAN_VBLANK=0` turns it off.
 - On the 780M (one 60 Hz virtual display), TestGame vsync on: both ways found the output and waited (the log), means
-  16.67..16.72 ms. Not seen yet where it matters.
+  16.67..16.72 ms. Still not checked: the Vulkan swapchain's way with the wait on two monitors (WORKSTATION ran DXGI),
+  NVIDIA's and Intel's other GPUs, a monitor that sleeps while the wait runs (`WaitForVBlank` has no timeout).
+- Verified on WORKSTATION (the user: "chyba fixed"; session f75906cb, editor e45c860, 49 s, the editor maximized on
+  the 74.97 Hz monitor beside the 240 Hz one; `presentation`: DXGI, under vsync right after the blank): no 240 Hz
+  pattern any more, the swaps returning in the 75 Hz monitor's blank (scan_vblank 1, lines 10..38, as OpenGL's),
+  present_ms 13.22..13.39, every step 13.339 ms on the measured 74.97 Hz; one frame a refresh in 3507 of 3509 (the
+  start, and one 36.6 ms frame at 9.5 s, a JIT of 21.6 ms, paid back by at most 0.29 ms over 0.19 s).
 - Found on the way: the first version (a21dda8) waited on the swapchain's waitable object after every vsync'd
   present, 1 s at most; a window nobody sees (a batch editor's, hidden) has no frames taken off its queue, so every
   frame waited the whole second: the game's 866 tests took 405 s. Now no wait after a present DXGI calls occluded,
