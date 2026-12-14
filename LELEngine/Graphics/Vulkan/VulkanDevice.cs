@@ -349,6 +349,8 @@ namespace LELEngine.Graphics.Vulkan
 				AskForShaderInfo(physicalDevice, deviceExtensions);
 				VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT libraryFeature = new VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT();
 				AskForPipelineLibraries(physicalDevice, deviceExtensions, &libraryFeature, &want);
+				// Windows present through DXGI swapchains where the GPU can share with Direct3D (VulkanDeviceWin32Interop.cs).
+				AskForWin32Interop(physicalDevice, deviceExtensions, have12.TimelineSemaphore);
 
 				// The graphics queue, and an asynchronous compute queue of a family of its own where the GPU has one
 				// (VulkanDeviceQueues.cs); the device's timeline semaphores order the two.
@@ -406,6 +408,7 @@ namespace LELEngine.Graphics.Vulkan
 				VkPhysicalDeviceVulkan11Properties properties11 = new VkPhysicalDeviceVulkan11Properties();
 				VkPhysicalDeviceProperties2 properties = new VkPhysicalDeviceProperties2 { Next = &properties11 };
 				InstanceVk->vkGetPhysicalDeviceProperties2.Invoke(PhysicalHandle, &properties);
+				TakeDeviceLuid(&properties11);
 				Limits = properties.Properties.Limits;
 				TimestampPeriod = Limits.TimestampPeriod;
 				VkPhysicalDeviceMemoryProperties memoryProperties;
@@ -918,9 +921,12 @@ namespace LELEngine.Graphics.Vulkan
 		///     Sends what was recorded to the GPU (nothing when nothing was recorded and no semaphore is given) and
 		///     starts the next submission: the compute queue's recording first (it belongs to this submission), then the
 		///     graphics queue's. An open render pass goes on in the next one. The commands of the stages
-		///     <paramref name="waitStages" /> wait for the semaphore <paramref name="wait" />.
+		///     <paramref name="waitStages" /> wait for the semaphore <paramref name="wait" />. A timeline semaphore is waited
+		///     for until <paramref name="waitValue" /> and signalled with <paramref name="signalValue" /> (above 0: the
+		///     semaphores shared with Direct3D, <see cref="DxgiPresenter" />); a binary one waited for is the device's again
+		///     when the submission is done (a swapchain's acquire).
 		/// </summary>
-		internal void Submit(VkSemaphore wait = default, VkSemaphore signal = default, VkPipelineStageFlags2 waitStages = VkPipelineStageFlags2.AllCommandsBit)
+		internal void Submit(VkSemaphore wait = default, VkSemaphore signal = default, VkPipelineStageFlags2 waitStages = VkPipelineStageFlags2.AllCommandsBit, long waitValue = 0, long signalValue = 0)
 		{
 			SubmitCompute();
 			VulkanStream stream = graphicsStream;
@@ -939,12 +945,12 @@ namespace LELEngine.Graphics.Vulkan
 			// the present's semaphore, the graphics queue's timeline (the compute queue waits for its values).
 			if (!wait.IsNull())
 			{
-				submitWaits.Add(new VkSemaphoreSubmitInfo { Semaphore = wait, StageMask = waitStages });
+				submitWaits.Add(new VkSemaphoreSubmitInfo { Semaphore = wait, Value = (nint)waitValue, StageMask = waitStages });
 			}
 
 			if (!signal.IsNull())
 			{
-				submitSignals.Add(new VkSemaphoreSubmitInfo { Semaphore = signal, StageMask = VkPipelineStageFlags2.AllCommandsBit });
+				submitSignals.Add(new VkSemaphoreSubmitInfo { Semaphore = signal, Value = (nint)signalValue, StageMask = VkPipelineStageFlags2.AllCommandsBit });
 			}
 
 			AddQueueSemaphores(stream);
@@ -959,7 +965,8 @@ namespace LELEngine.Graphics.Vulkan
 			stream.WaitValue = 0;
 			recording.Serial = RecordingSerial;
 			recording.Fence = fence;
-			recording.WaitSemaphore = wait;
+			// A timeline semaphore waited for is the presenter's own, not one of the device's to take back.
+			recording.WaitSemaphore = waitValue > 0 ? default : wait;
 			recording.Memory = recordingMemory;
 			pendingMemory += recordingMemory;
 			recordingMemory = 0;

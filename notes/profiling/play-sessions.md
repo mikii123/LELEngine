@@ -86,7 +86,8 @@
   same): `game_time`, `fixed_steps` and `fixed_alpha` (`Time.fixedSteps`, `Time.fixedInterpolation`, set by
   `Scene.UpdateScenes`), `teleports` (bodies put somewhere without the simulation this frame: `Rigidbody2D.Teleports`,
   counted in `Teleported`); `present_ms` (between the last two swaps as measured: `Window.LastPresentInterval`;
-  `delta_ms` is that made even), `refresh_hz` and `pacing_debt_ms` (the frame pacing's); `scan_line` / `scan_vblank`
+  `delta_ms` is that made even), `refresh_hz` and `pacing_debt_ms` (the frame pacing's; since 2026-12-14 the refresh
+  as it measures it, `FramePacing.MeasuredRefreshPeriod`); `scan_line` / `scan_vblank`
   (where the window's monitor was scanning when the frame's swap returned: `Window.Presented`, a hook the recorder
   sets, reads `D3DKMTGetScanLine` at once, ~11 µs), `compositor_hz`, `compositor_frames` (frames DWM composed since the
   row before), `compositor_phase` (where in DWM's refresh the swap returned, 0..1: `DwmGetCompositionTimingInfo`, no

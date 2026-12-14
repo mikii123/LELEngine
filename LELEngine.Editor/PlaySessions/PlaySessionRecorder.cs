@@ -892,7 +892,7 @@ namespace LELEngine.Editor
 					frame.PresentMs = (float)(interval * 1000.0);
 				}
 
-				double period = window.Pacing.RefreshPeriod;
+				double period = window.Pacing.MeasuredRefreshPeriod;
 				frame.RefreshHz = period > 0 ? (float)(1.0 / period) : float.NaN;
 				frame.PacingDebtMs = (float)(window.Pacing.Debt * 1000.0);
 				if (newPresent && display.ScanTimestamp == presented && display.ScanLine >= 0)

@@ -10,6 +10,12 @@ namespace LELEngine.Graphics.Vulkan
 	///     other (first row lowest, as everywhere in the engine); presenting copies it into the swapchain's image
 	///     turned upside down, which is where the engine's row order meets the screen's.
 	///     <para>
+	///         On Windows the swapchain is DXGI's where the GPU can share with Direct3D (<see cref="DxgiPresenter" />):
+	///         presents then follow the refresh of the window's own monitor, as OpenGL's do; a Vulkan swapchain in a window
+	///         follows the compositor's clock, the fastest monitor's. Decided at the first frame with a size; a DXGI
+	///         present that fails gives the window a Vulkan swapchain from the next frame on.
+	///     </para>
+	///     <para>
 	///         Making the context current gives the calling thread the right to give the device commands; there is
 	///         one stream of commands whichever window is current.
 	///     </para>
@@ -36,6 +42,18 @@ namespace LELEngine.Graphics.Vulkan
 
 		private bool disposed;
 
+		/// <summary>The window's DXGI swapchain (null: it presents through the Vulkan swapchain).</summary>
+		private DxgiPresenter presenter;
+
+		/// <summary>Whether the window presents through DXGI or Vulkan is decided (at its first frame with a size).</summary>
+		private bool presentDecided;
+
+		/// <summary>The way windows present was told in the log (once a process).</summary>
+		private static bool presentReported;
+
+		/// <summary>VK_QUEUE_FAMILY_EXTERNAL: an image shared with Direct3D goes to it and comes back from it.</summary>
+		private const int ExternalQueueFamily = -2;
+
 		internal VulkanContext(VulkanDevice device, NativeWindow window, VkSurfaceKHR surface)
 			: base(window.Handle)
 		{
@@ -52,8 +70,37 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			if (width > 0 && height > 0)
 			{
-				CreateSwapchain(width, height);
+				DecidePresent(width, height);
 			}
+		}
+
+		/// <summary>The window presents through DXGI where it can (else its Vulkan swapchain is made now, at this size).</summary>
+		private void DecidePresent(int w, int h)
+		{
+			presentDecided = true;
+			presenter = DxgiPresenter.TryCreate(device, nativeWindow, w, h, out string why);
+			if (!presentReported)
+			{
+				presentReported = true;
+				Console.WriteLine(presenter != null
+					? $"[Vulkan] Windows present through DXGI flip-model swapchains (the window's monitor's refresh){(presenter.AllowsTearing ? ", tearing allowed without vsync" : "")}"
+					: $"[Vulkan] Windows present through Vulkan swapchains: {why}");
+			}
+
+			if (presenter == null)
+			{
+				CreateSwapchain(w, h);
+			}
+		}
+
+		/// <summary>A DXGI present failed: the window gets a Vulkan swapchain from the next frame on.</summary>
+		private void GiveUpDxgi(Exception e)
+		{
+			Console.WriteLine($"[Vulkan] Presenting through DXGI failed ({e.Message}): the window presents through a Vulkan swapchain");
+			device.Finish();
+			presenter?.Dispose();
+			presenter = null;
+			swapStale = true;
 		}
 
 		public override GpuTexture Backbuffer
@@ -104,6 +151,24 @@ namespace LELEngine.Graphics.Vulkan
 			VulkanCommandList list = device.CommandList;
 			list.EndRenderPass();
 			Glfw.PInvoke.GetFramebufferSize(Window, out int w, out int h);
+			if (w > 0 && h > 0 && !presentDecided)
+			{
+				DecidePresent(w, h);
+			}
+
+			if (presenter != null)
+			{
+				if (w <= 0 || h <= 0)
+				{
+					device.Submit();
+					return;
+				}
+
+				PresentThroughDxgi(list, w, h);
+				WaitForFramesAhead();
+				return;
+			}
+
 			if (w <= 0 || h <= 0 || !Acquire(w, h, out int index, out VkSemaphore acquired))
 			{
 				// Nothing to show the frame in (a minimized window): its commands run all the same.
@@ -148,9 +213,14 @@ namespace LELEngine.Graphics.Vulkan
 				VulkanDevice.Check(result, "vkQueuePresentKHR");
 			}
 
-			// The CPU records at most FramesAhead frames ahead of the GPU: with one, the frame before this one has to have
-			// run (counted by frames, whatever the number of submissions a frame takes: flushes, the queues' waits for each
-			// other); with two, the one before that.
+			WaitForFramesAhead();
+		}
+
+		// The CPU records at most FramesAhead frames ahead of the GPU: with one, the frame before this one has to have run
+		// (counted by frames, whatever the number of submissions a frame takes: flushes, the queues' waits for each other);
+		// with two, the one before that.
+		private void WaitForFramesAhead()
+		{
 			presents.Enqueue(device.RecordingSerial - 1);
 			int ahead = device.FramesAhead;
 			device.Capabilities.FramesInFlight = ahead;
@@ -158,6 +228,78 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				device.WaitFor(presents.Dequeue(), long.MaxValue);
 			}
+		}
+
+		/// <summary>
+		///     The frame through the window's DXGI swapchain: the back buffer copied (upside down) into the presenter's next
+		///     slot, which goes from Direct3D to this queue and back (an image shared with it), the slot's last copy out
+		///     waited for and the written one signalled; then Direct3D copies and presents it.
+		/// </summary>
+		private void PresentThroughDxgi(VulkanCommandList list, int w, int h)
+		{
+			try
+			{
+				presenter.EnsureSize(w, h);
+			}
+			catch (DxgiPresentException e)
+			{
+				GiveUpDxgi(e);
+				device.Submit();
+				return;
+			}
+
+			VulkanTexture source = backbuffer != null && !backbuffer.IsDisposed ? backbuffer : null;
+			VkCommandBuffer commands = list.PresentCommands(source);
+			DxgiPresenter.Frame frame = presenter.NextFrame();
+			TransferWithDirect3D(commands, frame.Image, true);
+			if (source != null)
+			{
+				VkImageBlit blit = default;
+				blit.SrcSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, LayerCount = 1 };
+				blit.DstSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, LayerCount = 1 };
+				VkOffset3D* from = (VkOffset3D*)&blit.SrcOffsets;
+				VkOffset3D* to = (VkOffset3D*)&blit.DstOffsets;
+				// The back buffer's first row is the lowest, the screen's the highest.
+				from[0] = new VkOffset3D { X = 0, Y = source.Height, Z = 0 };
+				from[1] = new VkOffset3D { X = source.Width, Y = 0, Z = 1 };
+				to[1] = new VkOffset3D { X = presenter.Width, Y = presenter.Height, Z = 1 };
+				device.Vk->vkCmdBlitImage.Invoke(commands, source.Image, source.CopySourceLayout, frame.Image, VkImageLayout.TransferDstOptimal, 1, &blit, VkFilter.Nearest);
+				list.AfterPresent(source);
+			}
+
+			TransferWithDirect3D(commands, frame.Image, false);
+			device.Submit(frame.WaitValue > 0 ? presenter.D3dDone : default, presenter.VulkanDone, Sync.Transfer, frame.WaitValue, frame.SignalValue);
+			device.CountFrame();
+			device.SavePipelineCacheWhenQuiet();
+			try
+			{
+				presenter.Present(frame, swapInterval > 0);
+			}
+			catch (DxgiPresentException e)
+			{
+				GiveUpDxgi(e);
+			}
+		}
+
+		// A slot shared with Direct3D: taken from it (its contents not kept: the whole image is written) into a copy's
+		// destination, or given back to it in the general layout once written.
+		private void TransferWithDirect3D(VkCommandBuffer commands, VkImage image, bool take)
+		{
+			VkImageMemoryBarrier2 barrier = new VkImageMemoryBarrier2
+			{
+				SrcStageMask = take ? Sync.Transfer : VkPipelineStageFlags2.AllCommandsBit,
+				SrcAccessMask = take ? VkAccessFlags2.None : VkAccessFlags2.MemoryWriteBit,
+				DstStageMask = VkPipelineStageFlags2.AllCommandsBit,
+				DstAccessMask = take ? VkAccessFlags2.MemoryWriteBit : VkAccessFlags2.None,
+				OldLayout = take ? VkImageLayout.Undefined : VkImageLayout.TransferDstOptimal,
+				NewLayout = take ? VkImageLayout.TransferDstOptimal : VkImageLayout.General,
+				SrcQueueFamilyIndex = take ? ExternalQueueFamily : device.QueueFamily,
+				DstQueueFamilyIndex = take ? device.QueueFamily : ExternalQueueFamily,
+				Image = image,
+				SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 }
+			};
+			VkDependencyInfo dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &barrier };
+			device.Vk->vkCmdPipelineBarrier2.Invoke(commands, &dependency);
 		}
 
 		/// <summary>The submissions that presented the frames the GPU may not have finished yet, oldest first.</summary>
@@ -190,6 +332,8 @@ namespace LELEngine.Graphics.Vulkan
 			device.Finish();
 			// The presentation engine lets go of the semaphores of the last presents (the queue's operations).
 			device.Vk->vkQueueWaitIdle.Invoke(device.Queue);
+			presenter?.Dispose();
+			presenter = null;
 			device.SavePipelineCache();
 			backbuffer?.Dispose();
 			backbuffer = null;
@@ -212,6 +356,8 @@ namespace LELEngine.Graphics.Vulkan
 
 			backbuffer?.Dispose();
 			backbuffer = null;
+			presenter?.Dispose();
+			presenter = null;
 			foreach (VkSemaphore semaphore in presentSemaphores)
 			{
 				device.Vk->vkDestroySemaphore.Invoke(device.Handle, semaphore, null);

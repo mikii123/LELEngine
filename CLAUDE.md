@@ -96,7 +96,8 @@
 - `notes/platform/player-build.md`: what `GameBuilder` ships (`BuildDependencies`), always included shaders, batch builds.
 - `notes/platform/build-preprocess.md`: the editor scripts' build steps (`IPreprocessBuild`): run before a build, they
   ship changed copies of assets (`BuildPreprocess.Edit`) while the project's own stay as they are.
-- `notes/platform/frame-pacing-vsync.md`: frame pacing and vsync (a game's "stuttering", 2026-11-12).
+- `notes/platform/frame-pacing-vsync.md`: frame pacing and vsync (a game's "stuttering", 2026-11-12); since 2026-12-14
+  the mean rate over a band, locked onto the display's measured refresh, the debt smoothed and paid past a dead band.
 
 ### device: the graphics device, OpenGL and Vulkan
 
@@ -113,6 +114,9 @@
 - `notes/device/vulkan-3d-texture-copies.md`: 3D texture copies through a buffer (device lost on an RTX 5070 Ti;
   reported on NVIDIA's developer forum, the thread's link there).
 - `notes/device/new-textures-zero.md`: new Vulkan images start zero (random colours after a GI switch).
+- `notes/device/dxgi-presentation.md`: Vulkan windows on Windows presented through DXGI flip-model swapchains
+  (`DxgiPresenter`: textures and fences shared with Direct3D 11), so presents follow the window's monitor and not the
+  compositor's clock (a 75 Hz window beside a 240 Hz monitor); the fallback to Vulkan swapchains, its switches.
 - `notes/device/shader-compile-immutable-textures.md`: OpenGL's parallel shader compile, programs compiled together,
   immutable textures.
 

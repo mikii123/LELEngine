@@ -751,7 +751,7 @@ namespace LELEngine.Editor
 
 				w.WriteStartObject("files");
 				w.WriteString("frames", FramesFile + ": a row per frame of the game, columns as its first line names them; an empty field is not known that frame. "
-					+ "present_ms: between the last two swaps as measured (delta_ms is that made even); refresh_hz: the window's monitor as the frame pacing knows it; "
+					+ "present_ms: between the last two swaps as measured (delta_ms is that made even); refresh_hz: the window's monitor as the frame pacing measures it (its named rate until the frames lock onto its refreshes); "
 					+ "scan_line / scan_vblank: where that monitor was scanning when the frame's swap returned (Windows); compositor_*: DWM's clock (its refresh rate, "
 					+ "frames it composed since the row before, where in its refresh the swap returned, 0..1); *_ms of the parts and stall_ms: the hitch profiler's "
 					+ "(stall_ms: how late a thread sleeping 1 ms woke, the whole machine held up); teleports: bodies put somewhere without the simulation (no "

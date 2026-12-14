@@ -29,3 +29,36 @@
   stall). Seen once, not explained: bursts of 40..110 ms frames in the editor with GPU and swap normal (the CPU, other
   processes on the machine?); a second run had none. A probe for that: a thread sleeping 1 ms and recording its
   oversleep, which tells a machine-wide stall from the game's.
+- Those `FramePacingTests` were never committed anywhere (looked for in both repositories' histories, 2026-12-14); the
+  ones of the section below replace them.
+
+## A compositor's ticks, the display's own rate (2026-12-14)
+
+- Found in a user's play sessions on Vulkan (a 74.97 Hz monitor beside a 240 Hz one, `notes/device/dxgi-presentation.md`):
+  the swaps came back on the compositor's 240 Hz ticks, 12.5, 12.5, 12.5, 12.5, 16.7 ms. The median of 8 was 12.5 ms,
+  6.25 % off the refresh, just outside the 6 % snap: the steps went 12.5..14.3 ms and the debt was paid back in bursts
+  while the display showed one frame a refresh. And where the snap held, it snapped to GLFW's whole hertz (13.333 ms
+  for a 13.339 ms refresh): the debt grew 0.006 ms a frame, crossed half a step every ~16 s and from then on was paid
+  as a single 5 % step every 1.6 s.
+- `FramePacing` now: the rate is the mean of the last 16 intervals (`History`), those beyond 2.5 times the newest 8's
+  median left out (`Band`: a hitch and the quick presents after it; two tick lengths in turn, 1:2 at most, are both
+  in); under vsync a rate within 6 % of a whole number of refreshes locks onto it (`Locked`, `Refreshes`; it holds
+  while within 10 %, `LockTolerance`), and the step is that many periods of the display as measured
+  (`MeasuredRefreshPeriod`: the rate over the refreshes, followed over 2 s, within 1 % of the system's; only from a
+  history whose intervals are all 0.4..1.8 steps, so a lost refresh is not taken for a slower display; the same share
+  every frame: weighed by the interval, the long ticks of a compositor, which raise the mean as they come in, counted
+  more and measured the refresh 0.1 % long, found by the tests); otherwise the rate. When the newest 8 intervals' mean
+  is 15 % or more off the history's, the rate changed (half the rate) and it is theirs (`RateChange`: the history's
+  older intervals held the steps back for a dozen frames, 104 ms owed, against 57 now, as the old median's). A step
+  within 25 % of the new value goes over to it over 0.25 s (`StepSettle`: taking or losing a lock), a bigger change is
+  taken at once (`JumpShare`: smoothed over 0.25 s of 4 ms frames, another monitor ran the game half a second ahead).
+  A display change (`RefreshPeriod` another) starts the history again. The debt is
+  smoothed (an eighth a frame) and only what is past half a step is paid back, a tenth of it a frame (at most a tenth
+  of the step): a compositor's ticks (a tick early or late in turn) never pay anything, a lost refresh is paid back
+  smoothly to the dead band. The play sessions' `refresh_hz` is the measured period.
+- Tests (`NewFrontier/Assets/Tests/Core/FramePacingTests.cs`, made presents, deterministic): 20 s of a 74.97 Hz
+  display on 240 Hz ticks give steps of its refresh within 0.1 %; a minute of 74.97 Hz named 75 within 0.02 % (no
+  kicks); a lost refresh paid back at most 6 % a step, 1 % a frame of change, the measured refresh unchanged; a stall
+  passed on and the next 7 as measured; 36 ms frames under vsync at 60 Hz taken as 36; without vsync the mean rate,
+  smooth; half the rate followed within 8 frames (within 10 % of two refreshes), never past two refreshes and the
+  payback's tenth nor below one, locked onto two within 2 s; another monitor measured anew.
