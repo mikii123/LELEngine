@@ -325,6 +325,9 @@ namespace LELEngine.Editor
 		public string VSync;
 		public double CompositorHz;
 
+		/// <summary>How the window's frames reach the screen (<c>DeviceCapabilities.Presentation</c>).</summary>
+		public string Presentation;
+
 		public override string Kind => "display";
 
 		protected override void WriteFields(Utf8JsonWriter json)
@@ -362,6 +365,11 @@ namespace LELEngine.Editor
 			if (CompositorHz > 0)
 			{
 				json.WriteNumber("compositorHz", Math.Round(CompositorHz, 3));
+			}
+
+			if (!string.IsNullOrEmpty(Presentation))
+			{
+				json.WriteString("presentation", Presentation);
 			}
 		}
 	}

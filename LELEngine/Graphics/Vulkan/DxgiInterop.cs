@@ -134,6 +134,32 @@ namespace LELEngine.Graphics.Vulkan
 			}
 		}
 
+		// IDXGIFactory: 7 EnumAdapters. IDXGIAdapter: 7 EnumOutputs. IDXGIOutput: 7 GetDesc, 10 WaitForVBlank.
+		public static int EnumAdapters(void* factory, uint index, void** adapter) => ((delegate* unmanaged[Stdcall]<void*, uint, void**, int>)Table(factory)[7])(factory, index, adapter);
+
+		public static int EnumOutputs(void* adapter, uint index, void** output) => ((delegate* unmanaged[Stdcall]<void*, uint, void**, int>)Table(adapter)[7])(adapter, index, output);
+
+		/// <summary>The output's monitor (DXGI_OUTPUT_DESC.Monitor: after the 32 characters of its name, its rectangle, two 4-byte fields).</summary>
+		public static IntPtr OutputMonitor(void* output)
+		{
+			byte* description = stackalloc byte[96];
+			if (((delegate* unmanaged[Stdcall]<void*, byte*, int>)Table(output)[7])(output, description) < 0)
+			{
+				return IntPtr.Zero;
+			}
+
+			return *(IntPtr*)(description + 88);
+		}
+
+		public static int WaitForVBlank(void* output) => ((delegate* unmanaged[Stdcall]<void*, int>)Table(output)[10])(output);
+
+		public const int DXGI_ERROR_NOT_FOUND = unchecked((int)0x887A0002);
+		public const uint MONITOR_DEFAULTTONEAREST = 2;
+		public static readonly Guid IID_IDXGIFactory1 = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+
+		[DllImport("user32.dll", ExactSpelling = true)]
+		public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
 		// IDXGIFactory: 8 MakeWindowAssociation. IDXGIFactory2: 15 CreateSwapChainForHwnd. IDXGIFactory4: 26 EnumAdapterByLuid.
 		// IDXGIFactory5: 28 CheckFeatureSupport.
 		public static int MakeWindowAssociation(void* factory, IntPtr window, uint flags) => ((delegate* unmanaged[Stdcall]<void*, IntPtr, uint, int>)Table(factory)[8])(factory, window, flags);

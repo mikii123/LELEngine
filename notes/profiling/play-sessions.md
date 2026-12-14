@@ -104,7 +104,9 @@
   writer's drain never parts a row from its values.
 - events.jsonl: `display` when the session starts and whenever it changed (looked at once a second through a hash of
   it; names read only then): every monitor (name, place, size, Hz, primary), the window's monitor and its GDI device,
-  the window's place, size and state, focus, vsync, the compositor's rate. The scan line follows the monitor under the
+  the window's place, size and state, focus, vsync, the compositor's rate; since 2026-12-14 `presentation`, how the
+  frames reach the screen (`DeviceCapabilities.Presentation`: on Vulkan through DXGI or a Vulkan swapchain and why,
+  after the monitor's blank or not: `notes/device/dxgi-presentation.md`). The scan line follows the monitor under the
   window's middle (`Window.MonitorAtCentre`, also the frame pacing's refresh).
 - session.json: `settings.vsync`, `settings.framesInFlight`; the summary `presentMs` (statistics), `fixedSteps` (frames
   with 0, 1, 2, 3+ steps), `teleports`, `worstStallMs`, `peakVramMB`, `displayChanges`; the files' description names

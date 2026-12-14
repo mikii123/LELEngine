@@ -17,6 +17,9 @@ namespace LELEngine.Graphics
 		/// <summary>The driver's own version text.</summary>
 		public string DriverVersion { get; internal set; } = "";
 
+		/// <summary>How the windows' frames reach the screen (Vulkan: through DXGI or a Vulkan swapchain, and why; paced by the monitor's blank or not). Empty until a window presented.</summary>
+		public string Presentation { get; internal set; } = "";
+
 		/// <summary>Names the device, driver and shading language: programs kept as binaries are valid for one value of it.</summary>
 		public string DriverIdentity { get; internal set; } = "";
 

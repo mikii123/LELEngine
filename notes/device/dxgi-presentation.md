@@ -52,3 +52,28 @@
   return).
 - Not checked: WORKSTATION's two monitors (what it is for: present_ms even and scan_vblank 1 in a session there),
   NVIDIA and Intel drivers, F12's fullscreen, the editor's own windows (each its presenter), a device lost.
+
+### DXGI alone did not do it: presents after the monitor's blank (2026-12-14, later)
+
+- The user on WORKSTATION with the above: "jest dokładnie tak samo, a nawet szarpnięcia są bardziej zauważalne".
+  Their sessions (e9eeacf2, 77feb6eb; editor a21dda8): the swaps still on the 240 Hz ticks, the four-frame cycle
+  every 2.12..2.19 s as before; the frame pacing doing what it was made for (every step 13.337 ms, the refresh
+  measured 74.97..74.98 Hz, the debt within +-3 ms). Read: the hitch is on the screen's side, and even steps made it
+  stand out (the uneven ones had blurred it). Whether DXGI ran there the session could not say (the log line comes
+  before play): now the sessions' `display` event has `presentation` (`DeviceCapabilities.Presentation`: which way,
+  why not DXGI, paced or not).
+- So a window's presents through the compositor follow its clock either way (a flip-model swapchain in a window is
+  composed too: its sync interval is the compositor's). OpenGL's swap there returns in the 75 Hz monitor's blank. Now
+  under vsync a Vulkan window presents right after the blank of its own monitor (`VBlankWaiter`:
+  `IDXGIOutput::WaitForVBlank` of the output whose HMONITOR is the window's, every adapter's, found again when the
+  window moves; Chromium paces its frames on the same call): DXGI's present with sync interval 0 after Direct3D's copy
+  is on its way (`DxgiPresenter.Submit`, then `Show`), the Vulkan swapchain's `vkQueuePresentKHR` after the wait.
+  The frame then reaches the compositor at the same place of every refresh, with most of it left to be composed in
+  time. A monitor whose output is not found (or a failing wait) leaves the presents to the swapchain from then on
+  (logged); `LEL_VULKAN_VBLANK=0` turns it off.
+- On the 780M (one 60 Hz virtual display), TestGame vsync on: both ways found the output and waited (the log), means
+  16.67..16.72 ms. Not seen yet where it matters.
+- Found on the way: the first version (a21dda8) waited on the swapchain's waitable object after every vsync'd
+  present, 1 s at most; a window nobody sees (a batch editor's, hidden) has no frames taken off its queue, so every
+  frame waited the whole second: the game's 866 tests took 405 s. Now no wait after a present DXGI calls occluded,
+  100 ms at most otherwise: 22 s, and 21.7 s with `LEL_VULKAN_VBLANK=0` (the DXGI-paced way).

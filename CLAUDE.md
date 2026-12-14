@@ -115,8 +115,9 @@
   reported on NVIDIA's developer forum, the thread's link there).
 - `notes/device/new-textures-zero.md`: new Vulkan images start zero (random colours after a GI switch).
 - `notes/device/dxgi-presentation.md`: Vulkan windows on Windows presented through DXGI flip-model swapchains
-  (`DxgiPresenter`: textures and fences shared with Direct3D 11), so presents follow the window's monitor and not the
-  compositor's clock (a 75 Hz window beside a 240 Hz monitor); the fallback to Vulkan swapchains, its switches.
+  (`DxgiPresenter`: textures and fences shared with Direct3D 11); that alone still followed the compositor's clock (a
+  75 Hz window beside a 240 Hz monitor), so under vsync presents go right after the blank of the window's monitor
+  (`VBlankWaiter`), either way; the fallback to Vulkan swapchains, its switches, `presentation` in the play sessions.
 - `notes/device/shader-compile-immutable-textures.md`: OpenGL's parallel shader compile, programs compiled together,
   immutable textures.
 

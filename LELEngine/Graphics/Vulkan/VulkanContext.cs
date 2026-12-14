@@ -45,6 +45,15 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>The window's DXGI swapchain (null: it presents through the Vulkan swapchain).</summary>
 		private DxgiPresenter presenter;
 
+		/// <summary>Under vsync the window presents right after its monitor's blank (null: not on Windows, or turned off).</summary>
+		private VBlankWaiter vblank;
+
+		/// <summary>Why the window presents through a Vulkan swapchain (null: through DXGI).</summary>
+		private string notDxgi;
+
+		/// <summary>Why presents are not paced by the monitor's blank (null: they are).</summary>
+		private string notPaced;
+
 		/// <summary>Whether the window presents through DXGI or Vulkan is decided (at its first frame with a size).</summary>
 		private bool presentDecided;
 
@@ -78,19 +87,51 @@ namespace LELEngine.Graphics.Vulkan
 		private void DecidePresent(int w, int h)
 		{
 			presentDecided = true;
-			presenter = DxgiPresenter.TryCreate(device, nativeWindow, w, h, out string why);
+			presenter = DxgiPresenter.TryCreate(device, nativeWindow, w, h, out notDxgi);
+			vblank = VBlankWaiter.TryCreate(nativeWindow.Win32Window, out notPaced);
+			DescribePresentation();
 			if (!presentReported)
 			{
 				presentReported = true;
-				Console.WriteLine(presenter != null
-					? $"[Vulkan] Windows present through DXGI flip-model swapchains (the window's monitor's refresh){(presenter.AllowsTearing ? ", tearing allowed without vsync" : "")}"
-					: $"[Vulkan] Windows present through Vulkan swapchains: {why}");
+				Console.WriteLine("[Vulkan] Windows present " + device.Capabilities.Presentation);
 			}
 
 			if (presenter == null)
 			{
 				CreateSwapchain(w, h);
 			}
+		}
+
+		// What the play sessions and the log say of how the frames reach the screen.
+		private void DescribePresentation()
+		{
+			string way = presenter != null
+				? "through DXGI flip-model swapchains" + (presenter.AllowsTearing ? " (tearing allowed without vsync)" : "")
+				: "through Vulkan swapchains (not DXGI: " + notDxgi + ")";
+			string pacing = vblank != null ? ", under vsync right after the blank of the window's monitor" : ", under vsync as the swapchain paces them (not after the monitor's blank: " + notPaced + ")";
+			device.Capabilities.Presentation = way + pacing;
+		}
+
+		// Under vsync, right after the blank of the window's monitor (VBlankWaiter); a monitor whose blank cannot be
+		// waited for leaves the presents to the swapchain from then on.
+		private bool WaitForBlank()
+		{
+			if (swapInterval <= 0 || vblank == null)
+			{
+				return false;
+			}
+
+			if (vblank.Wait())
+			{
+				return true;
+			}
+
+			notPaced = "the window's monitor has no DXGI output to wait for";
+			vblank.Dispose();
+			vblank = null;
+			DescribePresentation();
+			Console.WriteLine("[Vulkan] Windows present " + device.Capabilities.Presentation);
+			return false;
 		}
 
 		/// <summary>A DXGI present failed: the window gets a Vulkan swapchain from the next frame on.</summary>
@@ -101,6 +142,8 @@ namespace LELEngine.Graphics.Vulkan
 			presenter?.Dispose();
 			presenter = null;
 			swapStale = true;
+			notDxgi = "a present failed: " + e.Message;
+			DescribePresentation();
 		}
 
 		public override GpuTexture Backbuffer
@@ -202,6 +245,7 @@ namespace LELEngine.Graphics.Vulkan
 			device.CountFrame();
 			device.SavePipelineCacheWhenQuiet();
 			VkSwapchainKHR chain = swapchain;
+			WaitForBlank();
 			VkPresentInfoKHR present = new VkPresentInfoKHR { WaitSemaphoreCount = 1, WaitSemaphores = &rendered, SwapchainCount = 1, Swapchains = &chain, ImageIndices = &index };
 			VkResult result = device.Vk->vkQueuePresentKHR.Invoke(device.Queue, &present);
 			if (result == VkResult.ErrorOutOfDateKHR || result == VkResult.SuboptimalKHR)
@@ -273,7 +317,8 @@ namespace LELEngine.Graphics.Vulkan
 			device.SavePipelineCacheWhenQuiet();
 			try
 			{
-				presenter.Present(frame, swapInterval > 0);
+				presenter.Submit(frame);
+				presenter.Show(swapInterval > 0, WaitForBlank());
 			}
 			catch (DxgiPresentException e)
 			{
@@ -334,6 +379,8 @@ namespace LELEngine.Graphics.Vulkan
 			device.Vk->vkQueueWaitIdle.Invoke(device.Queue);
 			presenter?.Dispose();
 			presenter = null;
+			vblank?.Dispose();
+			vblank = null;
 			device.SavePipelineCache();
 			backbuffer?.Dispose();
 			backbuffer = null;
@@ -358,6 +405,8 @@ namespace LELEngine.Graphics.Vulkan
 			backbuffer = null;
 			presenter?.Dispose();
 			presenter = null;
+			vblank?.Dispose();
+			vblank = null;
 			foreach (VkSemaphore semaphore in presentSemaphores)
 			{
 				device.Vk->vkDestroySemaphore.Invoke(device.Handle, semaphore, null);

@@ -216,10 +216,9 @@ namespace LELEngine.Graphics.Vulkan
 
 		/// <summary>
 		///     Direct3D's part of the frame once Vulkan's is submitted: waits on the GPU for the slot to be written, copies it
-		///     into the swapchain's buffer, signals the copy, presents (at the monitor's refresh when <paramref name="vsync" />)
-		///     and returns when the next frame may be queued.
+		///     into the swapchain's buffer and signals the copy (sent to the GPU now); <see cref="Show" /> presents it.
 		/// </summary>
-		public void Present(Frame frame, bool vsync)
+		public void Submit(Frame frame)
 		{
 			Check(Wait(context4, vulkanFence, (ulong)frame.SignalValue), "ID3D11DeviceContext4::Wait");
 			void* buffer = null;
@@ -229,18 +228,32 @@ namespace LELEngine.Graphics.Vulkan
 			d3dValue++;
 			Check(Signal(context4, d3dFence, d3dValue), "ID3D11DeviceContext4::Signal");
 			slots[frame.Slot].Copied = d3dValue;
-			int result = DxgiInterop.Present(swapChain, vsync ? 1u : 0u, !vsync && tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+			// On its way to the GPU before the present (which may wait for the monitor's blank first).
+			Flush(context);
+		}
+
+		/// <summary>
+		///     Presents what <see cref="Submit" /> copied: at once when <paramref name="paced" /> (the caller waited for the
+		///     blank of the window's monitor: <see cref="VBlankWaiter" />), else at DXGI's next sync under
+		///     <paramref name="vsync" /> (the compositor's clock), returning when the next frame may be queued.
+		/// </summary>
+		public void Show(bool vsync, bool paced)
+		{
+			uint interval = vsync && !paced ? 1u : 0u;
+			int result = DxgiInterop.Present(swapChain, interval, !vsync && tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
 			if (result < 0)
 			{
 				throw new DxgiPresentException($"IDXGISwapChain::Present failed: 0x{result:X8}");
 			}
 
-			// Under vsync the swap returns when the next frame may be queued: at the monitor's refresh. Without it the
-			// frames ahead the device allows hold the CPU back (a wait here would wait for the compositor's refresh now
+			// Paced by DXGI, the swap returns when the next frame may be queued (at the compositor's refresh). Without vsync
+			// the frames ahead the device allows hold the CPU back (a wait here would wait for the compositor's refresh now
 			// and then: a frame of 12 ms and one of 1 ms instead of two of 6.5, measured).
-			if (vsync && waitable != IntPtr.Zero)
+			// A window nobody sees (hidden, covered: occluded) has no frames taken off its queue: waiting for that took the
+			// whole timeout every frame (a batch editor's tests ran 405 s instead of 22).
+			if (interval == 1 && waitable != IntPtr.Zero && result != DXGI_STATUS_OCCLUDED)
 			{
-				WaitForSingleObjectEx(waitable, 1000, 1);
+				WaitForSingleObjectEx(waitable, 100, 1);
 			}
 		}
 

@@ -978,6 +978,8 @@ namespace LELEngine.Editor
 				hash.Add(window.WindowState);
 				hash.Add(window.VSync);
 				hash.Add(Math.Round(compositor.RefreshHz, 1));
+				string presentation = LELEngine.Graphics.GraphicsDevice.Current?.Capabilities.Presentation ?? "";
+				hash.Add(presentation);
 				int signature = hash.ToHashCode();
 				if (displayWritten && signature == displaySignature)
 				{
@@ -1016,7 +1018,8 @@ namespace LELEngine.Editor
 					WindowState = window.WindowState.ToString(),
 					Focused = EditorFocus.IsInFront(window),
 					VSync = window.VSync.ToString(),
-					CompositorHz = compositor.RefreshHz
+					CompositorHz = compositor.RefreshHz,
+					Presentation = presentation
 				});
 			}
 			catch (Exception e) when (!(e is OutOfMemoryException))
