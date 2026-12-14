@@ -14,7 +14,9 @@
   SHA-256 of the lowercased project path; owner and ACL = the user, the client checks the owner). `LELEngine.Editor.Console
   [-projectPath P] -command <words...>` (everything after `-command` is the command), `-script file`, `-json`; exit 0 /
   1 failed / 2 no editor. `-command help` lists the commands (`AutomationCommands`). Screenshots default to
-  `<project>/Library/Screenshots/`. Batch: `-batchmode -projectPath P -listen` serves until `quit [--save|--discard]`;
+  `<project>/Library/Screenshots/`. Batch: `-batchmode -projectPath P -listen` serves until `quit [--save|--discard]`
+  and its process then ends, however it was started (a console window of its own waits for a key only when a person
+  opened it from the desktop: `ConsoleHost`, "Found on the way" in `notes/profiling/play-sessions.md`);
   `-executeMethod Type.Method` may return void / bool / int / Task / Task<T> (`string[] args` optional).
 - Commands are actions, not UI (2026-11-19, the user, after a `menu` + `click "button:Reserialize"` lost its question
   twice: "it has to fire the ACTION, not the menu"; "everything has to fire like that"). The main menu's items are

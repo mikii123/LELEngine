@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 
@@ -155,6 +156,14 @@ namespace LELEngine.Editor
 		private const int AttachParentProcess = -1;
 		private const int StdOutputHandle = -11;
 		private const uint FileTypeUnknown = 0;
+		private const int ProcessBasicInformationClass = 0;
+
+		#endregion
+
+		#region PrivateFields
+
+		// The console window made for this process belongs to a person: started from the desktop (Explorer, a shortcut).
+		private static bool openedByPerson;
 
 		#endregion
 
@@ -179,6 +188,7 @@ namespace LELEngine.Editor
 			if (AllocConsole())
 			{
 				ReopenStreams();
+				openedByPerson = StartedFromDesktop();
 				return true;
 			}
 
@@ -186,13 +196,14 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>
-		///     A console window of its own would close with the process: keep it until a key is pressed. Not a hidden one (a
-		///     process started with its window hidden, by a script or a tool): nobody can press a key there, and the process
-		///     would wait for ever.
+		///     A console window of its own would close with the process: keep it until a key is pressed, but only for a
+		///     person who opened it from the desktop (Explorer, a shortcut) and sees it. A process started by a script, an
+		///     agent or a tool (PowerShell's Start-Process, hidden or not) never waits: nobody presses a key there, and a batch
+		///     editor told to 'quit' stayed for ever after its work.
 		/// </summary>
 		public static void Release(bool ownConsole)
 		{
-			if (!ownConsole || !IsWindowVisible(GetConsoleWindow()))
+			if (!ownConsole || !openedByPerson || !IsWindowVisible(GetConsoleWindow()))
 			{
 				return;
 			}
@@ -216,6 +227,28 @@ namespace LELEngine.Editor
 		{
 			IntPtr handle = GetStdHandle(StdOutputHandle);
 			return handle != IntPtr.Zero && handle != new IntPtr(-1) && GetFileType(handle) != FileTypeUnknown;
+		}
+
+		/// <summary>The parent process is the desktop's shell (Explorer), and started before this one (not a reused id).</summary>
+		private static bool StartedFromDesktop()
+		{
+			try
+			{
+				using Process self = Process.GetCurrentProcess();
+				var information = new ProcessBasicInformation();
+				if (NtQueryInformationProcess(self.Handle, ProcessBasicInformationClass, ref information, Marshal.SizeOf<ProcessBasicInformation>(), out _) != 0)
+				{
+					return false;
+				}
+
+				using Process parent = Process.GetProcessById((int)information.InheritedFromUniqueProcessId);
+				return string.Equals(parent.ProcessName, "explorer", StringComparison.OrdinalIgnoreCase) && parent.StartTime <= self.StartTime;
+			}
+			catch (Exception)
+			{
+				// The parent has ended or cannot be read: not a person's desktop.
+				return false;
+			}
 		}
 
 		private static void ReopenStreams()
@@ -243,6 +276,24 @@ namespace LELEngine.Editor
 
 		[DllImport("kernel32.dll")]
 		private static extern uint GetFileType(IntPtr handle);
+
+		[DllImport("ntdll.dll")]
+		private static extern int NtQueryInformationProcess(IntPtr process, int informationClass, ref ProcessBasicInformation information, int length, out int returnLength);
+
+		#endregion
+
+		#region NestedTypes
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct ProcessBasicInformation
+		{
+			public IntPtr ExitStatus;
+			public IntPtr PebBaseAddress;
+			public IntPtr AffinityMask;
+			public IntPtr BasePriority;
+			public IntPtr UniqueProcessId;
+			public IntPtr InheritedFromUniqueProcessId;
+		}
 
 		#endregion
 	}

@@ -77,6 +77,15 @@
   waits only when its console window is visible (`IsWindowVisible`). Verified: `-runTests -logFile` started hidden
   exits by itself (code 0, 11 s), no crash event. Start agents' batch editors hidden: a console window of its own
   shows on the user's screen otherwise.
+- That was not enough (2026-12-14, the user: two editors hung although both sessions had closed them): agents started
+  `LELEngine.Editor.exe -batchmode -listen` with `Start-Process` and no `-WindowStyle Hidden`, so each had a visible
+  console of its own; `quit` ended the work (`[Batch] Done` in the log) and the process then waited for "any key" for
+  ever. Now `ConsoleHost.Release` waits only for a person: a console made for the process (`AllocConsole`) whose parent
+  is the desktop's shell (Explorer: a shortcut, a double click; `StartedFromDesktop`, the parent's id from
+  `NtQueryInformationProcess`, a reused id refused by its start time), checked when the console is made, and visible.
+  Anything a script, an agent or a tool starts never waits, hidden or not. Verified: a `-listen` editor started with
+  `Start-Process` (its own console, minimized) exits at once on `quit` from the CLI; `-help` the same; `-help` from a
+  shortcut opened through Explorer still waits for a key.
 
 ### More per frame: the display's side, the fixed steps, the game's own values (2026-12-08)
 
