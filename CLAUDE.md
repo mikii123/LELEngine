@@ -172,6 +172,9 @@
   Bounds Shape Outline (the ground the convex outline round what the scene holds, widened by Padding) and the baked
   outline kept per navmesh (`SceneNavMesh.Reach`).
 - `notes/physics/navigation-areas.md`: navigation areas (names, costs), cylinder modifier volumes.
+- `notes/physics/collision-avoidance-orca.md`: ORCA written for the engine (`Orca.Solve`: discs, capsules, shares and
+  horizons per neighbour, one-sided walls, the rule of the road), the neighbour grid (`NeighbourGrid`), a navmesh's
+  walls for it (`NavMeshWalls`); what ORCA alone does not do; its benchmark.
 - `notes/physics/overlap-collider.md`: `Collider2D.OverlapCollider`.
 - `notes/physics/pre-solve.md`: `Collider2D.preSolve`: a contact decided before the solver.
 - `notes/physics/gizmos-2d.md`: the 2D physics gizmos in the scene view, editing while expanded.
