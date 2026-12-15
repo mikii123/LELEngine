@@ -368,12 +368,14 @@ namespace LELEngine
 		/// </summary>
 		public static void UpdateScenes(IReadOnlyList<Scene> scenes, float deltaTime, ref double fixedAccumulator)
 		{
+			// Every loop below by index: a foreach over the interface allocated an enumerator per phase and fixed step, every
+			// frame.
 			Time.frameCount++;
 			using (FrameProfiler.Begin("Start, UI input"))
 			{
-				foreach (Scene scene in scenes)
+				for (int s = 0; s < scenes.Count; s++)
 				{
-					scene.BeginFrame();
+					scenes[s].BeginFrame();
 				}
 
 				// UI events first: callbacks run before the components read the same input. Once for the panels of every
@@ -401,9 +403,9 @@ namespace LELEngine
 					fixedAccumulator -= step;
 					steps++;
 					Time.inFixedTimeStep = true;
-					foreach (Scene scene in scenes)
+					for (int s = 0; s < scenes.Count; s++)
 					{
-						scene.FixedStep((float)step);
+						scenes[s].FixedStep((float)step);
 					}
 
 					Time.fixedTimeD += step;
@@ -421,51 +423,51 @@ namespace LELEngine
 			Time.fixedInterpolation = interpolation;
 			using (FrameProfiler.Begin("Physics interpolation"))
 			{
-				foreach (Scene scene in scenes)
+				for (int s = 0; s < scenes.Count; s++)
 				{
-					scene.AfterFixedSteps(deltaTime, interpolation);
+					scenes[s].AfterFixedSteps(deltaTime, interpolation);
 				}
 			}
 
 			using (FrameProfiler.Begin("Update callbacks"))
 			{
-				foreach (Scene scene in scenes)
+				for (int s = 0; s < scenes.Count; s++)
 				{
-					scene.UpdatePhase();
+					scenes[s].UpdatePhase();
 				}
 			}
 
 			// Animators advance after every Update (parameters set there are seen) and before LateUpdate, as in Unity.
 			using (FrameProfiler.Begin("Animation"))
 			{
-				foreach (Scene scene in scenes)
+				for (int s = 0; s < scenes.Count; s++)
 				{
-					scene.AnimationPhase(deltaTime, global::LELEngine.Animation.AnimatorUpdateMode.Normal);
+					scenes[s].AnimationPhase(deltaTime, global::LELEngine.Animation.AnimatorUpdateMode.Normal);
 				}
 			}
 
 			// Navigation step (agents move, obstacles carve) between Update and LateUpdate, as in Unity.
 			using (FrameProfiler.Begin("Navigation"))
 			{
-				foreach (Scene scene in scenes)
+				for (int s = 0; s < scenes.Count; s++)
 				{
-					scene.NavigationPhase(deltaTime);
+					scenes[s].NavigationPhase(deltaTime);
 				}
 			}
 
 			using (FrameProfiler.Begin("LateUpdate callbacks"))
 			{
-				foreach (Scene scene in scenes)
+				for (int s = 0; s < scenes.Count; s++)
 				{
-					scene.LateUpdatePhase();
+					scenes[s].LateUpdatePhase();
 				}
 			}
 
 			using (FrameProfiler.Begin("Destroy queue"))
 			{
-				foreach (Scene scene in scenes)
+				for (int s = 0; s < scenes.Count; s++)
 				{
-					scene.EndFrame();
+					scenes[s].EndFrame();
 				}
 			}
 		}

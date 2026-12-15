@@ -87,19 +87,20 @@ namespace LELEngine.UIElements
 				}
 			}
 
-			if (result.Count > 1)
+			// Stable insertion sort in place (equal orders keep their scene order): a handful of documents, collected every
+			// frame for input and for every camera's UI pass, with nothing allocated.
+			for (int i = 1; i < result.Count; i++)
 			{
-				// Stable sort: equal orders keep their scene order.
-				var indexed = new List<KeyValuePair<int, UIDocument>>(result.Count);
-				for (int i = 0; i < result.Count; i++) indexed.Add(new KeyValuePair<int, UIDocument>(i, result[i]));
-				indexed.Sort((a, b) =>
+				UIDocument document = result[i];
+				float order = document.sortingOrder;
+				int place = i;
+				while (place > 0 && result[place - 1].sortingOrder.CompareTo(order) > 0)
 				{
-					int order = a.Value.sortingOrder.CompareTo(b.Value.sortingOrder);
-					return order != 0 ? order : a.Key.CompareTo(b.Key);
-				});
+					result[place] = result[place - 1];
+					place--;
+				}
 
-				result.Clear();
-				foreach (KeyValuePair<int, UIDocument> pair in indexed) result.Add(pair.Value);
+				result[place] = document;
 			}
 		}
 
