@@ -220,6 +220,12 @@
   field set, `Count` set to 3, `undo`s back to 14; an asset inspector's list unfolded by `click tree:Items` (its rows
   listed) and folded again. Not checked: the GUI editor (the same code paths, the context aside), an asset's field of
   type GameObject (none in the project to try), interface fields.
+- A failed `set` changes no list (2026-12-15, found by reading the code): the element just past an array's end, or of
+  a missing list, was added (the field given the longer copy) before the value was parsed, and a list's new element
+  before its member further down was written, so `set Obj Comp.Values.3 abc` on a 3-long array reported the error and
+  left 4 elements (`Comp.Items.2.Speed abc` on a 2-long list: 3), the change folded into the next undo step. Now the
+  new copy takes the element first and the field the copy only after that succeeded, and a list's new element is added
+  once its member was written. Not run in an editor (review container without a display).
 - Interface fields (2026-12-15, found by reading the code): the object-reference branch above took every interface
   field's value as an object's name, before `new:Class` (`TestHooks.ParseValue`) was reached, so `set Obj
   Comp.effect new:Burn` failed with "No object 'new:Burn' in the open scene" (it worked before), as did a

@@ -1550,11 +1550,15 @@ namespace LELEngine.Editor
 					if (wanted >= 0)
 					{
 						value = Resized(value as IList, memberType, wanted);
-						SetMember(target, field, property, value, name);
-						if (resize)
+						if (!resize)
 						{
-							return;
+							// The new element is written into the new copy (an array's, or the missing list) before the field
+							// takes it: a value that does not parse leaves the field as it was.
+							WriteMember(value, path, index + 1, text);
 						}
+
+						SetMember(target, field, property, value, name);
+						return;
 					}
 				}
 
@@ -1621,7 +1625,11 @@ namespace LELEngine.Editor
 
 			if (element == list.Count)
 			{
-				list.Add(NewElement(elementType));
+				// Added once its member was written: a value that does not parse adds nothing.
+				object added = NewElement(elementType) ?? throw new ArgumentException($"Element {element} is null: set it first (null, new:Class or an asset path)");
+				WriteMember(added, path, index + 1, text);
+				list.Add(added);
+				return;
 			}
 
 			object value = list[element];
