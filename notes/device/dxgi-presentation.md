@@ -38,6 +38,10 @@
   windows present and why not DXGI ("[Vulkan] Windows present through DXGI flip-model swapchains ..."). A window
   presents through its Vulkan swapchain when anything is missing (not Windows, the extensions, the imports, the LUID,
   a Direct3D 11.4 device for the fences, a failing call) and from the next frame on when a DXGI present fails.
+- A resize's slots failing in a Vulkan call (`vkCreateImage`, `vkAllocateMemory`, `vkBindImageMemory` of
+  `ImportTexture`, which throw `InvalidOperationException` through `VulkanDevice.Check`) falls back to the Vulkan
+  swapchain too (2026-12-15): `PresentThroughDxgi` caught only `DxgiPresentException` there, so the exception left the
+  frame, and the presenter kept the new size with its slots gone (a later frame blitted into a null image).
   `LEL_VULKAN_PRESENT=swapchain` asks for the Vulkan swapchain, `LEL_VULKAN_DISABLE=dxgi` makes a device without the
   interop. The same on every GPU on Windows: the reason is the window's presentation through the compositor, not a
   vendor.
