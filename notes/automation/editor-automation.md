@@ -226,6 +226,13 @@
   left 4 elements (`Comp.Items.2.Speed abc` on a 2-long list: 3), the change folded into the next undo step. Now the
   new copy takes the element first and the field the copy only after that succeeded, and a list's new element is added
   once its member was written. Not run in an editor (review container without a display).
+- Interface fields (2026-12-15, found by reading the code): the object-reference branch above took every interface
+  field's value as an object's name, before `new:Class` (`TestHooks.ParseValue`) was reached, so `set Obj
+  Comp.effect new:Burn` failed with "No object 'new:Burn' in the open scene" (it worked before), as did a
+  ScriptableObject asset implementing the interface by its path, and an asset's interface field took nothing but null.
+  Now `new:` comes first (an inline instance, any field), an interface field's text that is a path in the project (it
+  has a GUID; a sub-asset after '#') loads that asset (`AssetDatabase.Load` checks it implements the interface), and
+  anything else names an object of the scene, as before. Not run in an editor (review container without a display).
 
 ### Asset files, list elements, objects and prefabs (2026-12-13)
 

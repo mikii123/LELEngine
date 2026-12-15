@@ -188,6 +188,9 @@ namespace LELEngine.Benchmarks
 			int taken = 0;
 			int arrivedAt = -1;
 			long before = GC.GetAllocatedBytesForCurrentThread();
+			// Out of the loop: a stackalloc in it took more of the stack every step until the method returned.
+			Span<int> again = stackalloc int[MaxNeighbours];
+			Span<float> againDistances = stackalloc float[MaxNeighbours];
 			for (int step = 0; step < steps; step++)
 			{
 				long start = Stopwatch.GetTimestamp();
@@ -213,8 +216,6 @@ namespace LELEngine.Benchmarks
 
 				long solved = Stopwatch.GetTimestamp();
 				// The queries alone, once more: their share of the above.
-				Span<int> again = stackalloc int[MaxNeighbours];
-				Span<float> againDistances = stackalloc float[MaxNeighbours];
 				for (int i = 0; i < count; i++)
 				{
 					neighbourTotal += grid.Nearest(positions[i], Range, i, again, againDistances);

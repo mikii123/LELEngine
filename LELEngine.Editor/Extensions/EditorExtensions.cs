@@ -716,6 +716,13 @@ namespace LELEngine.Editor
 			recordPending = true;
 		}
 
+		/// <summary>As <see cref="RecordAsset" /> for several assets changed together: one undo step for all of them.</summary>
+		public void RecordAssets(IReadOnlyList<ScriptableObject> assets, string name)
+		{
+			editor.Edits.Begin(assets[0], assets, name);
+			recordPending = true;
+		}
+
 		public void RecordSceneChange(string name, Action change)
 		{
 			editor.RecordStructural(name, change);

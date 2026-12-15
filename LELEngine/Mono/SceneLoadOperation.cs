@@ -102,6 +102,9 @@ namespace LELEngine
 
 		private volatile LoadState state = LoadState.Queued;
 		private volatile bool cancelRequested;
+
+		// Between the loading thread beginning the read and the main thread dropping a load cancelled in the queue.
+		private readonly object gate = new object();
 		private volatile float readProgress;
 		private readonly bool background;
 		private List<object> assets = new List<object>();
@@ -157,7 +160,17 @@ namespace LELEngine
 		/// </summary>
 		internal void Read()
 		{
-			state = LoadState.Reading;
+			lock (gate)
+			{
+				if (state == LoadState.Cancelled)
+				{
+					// Dropped while it waited in the queue (TryDropQueued).
+					return;
+				}
+
+				state = LoadState.Reading;
+			}
+
 			long start = Stopwatch.GetTimestamp();
 			LoadState next;
 			// A scene of the running game: the prefabs its objects reference are read through, so what the game will
@@ -256,6 +269,27 @@ namespace LELEngine
 			AssetLoadScope.RunDeferred(held);
 			Summary = $"failed after {Milliseconds(readTicks)} ms: {Error?.Message}";
 			Completed?.Invoke(this);
+		}
+
+		/// <summary>
+		///     Main thread: a load cancelled while it still waits in the loading thread's queue is cancelled now (the thread
+		///     will not read it). False when its read has begun (it ends as a read scene, discarded then) or it is not
+		///     cancelled.
+		/// </summary>
+		internal bool TryDropQueued()
+		{
+			lock (gate)
+			{
+				if (state != LoadState.Queued || !cancelRequested)
+				{
+					return false;
+				}
+
+				state = LoadState.Cancelled;
+			}
+
+			MarkCancelled();
+			return true;
 		}
 
 		internal void MarkCancelled()

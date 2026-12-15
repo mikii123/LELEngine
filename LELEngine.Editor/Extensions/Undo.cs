@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace LELEngine.Editor
 {
@@ -33,6 +34,20 @@ namespace LELEngine.Editor
 			if (asset != null)
 			{
 				EditorExtensions.Current.RecordAsset(asset, name);
+			}
+		}
+
+		/// <summary>
+		///     <see cref="RecordObject(ScriptableObject, string)" /> for several assets changed together (Unity's
+		///     Undo.RecordObjects): one undo step for all of them, every changed file written when the edit ends. Call it
+		///     again with the same assets in the same order before each change.
+		/// </summary>
+		/// <param name="name">Undo menu text (default: "Edit &lt;the first asset's name&gt;"); how many changed is added to it.</param>
+		public static void RecordObjects(IReadOnlyList<ScriptableObject> assets, string name = null)
+		{
+			if (assets != null && assets.Count > 0)
+			{
+				EditorExtensions.Current.RecordAssets(assets, name);
 			}
 		}
 

@@ -9,6 +9,15 @@
   the later ones, which still prepare). Also `Cancel()`, `UnloadScene(scene | path)`, `GetSceneByPath`,
   `MoveGameObjectToScene`, `DontDestroyOnLoad`, events `SceneLoaded` / `SceneUnloaded` / `ActiveSceneChanged`.
   Single unloads every loaded scene but DontDestroyOnLoad, Additive adds.
+- A load cancelled while it still waited in the loading thread's queue (2026-12-15): the thread skipped it
+  (`ReadNext`: `CancelRequested`) and nothing else touched it, so it stayed `Queued` in the list for good, and since
+  scenes activate in request order, every scene asked for after it loaded and never activated (a game that cancelled a
+  load and asked for the same scene again kept its player in a loading screen). Now `UpdateOperations` drops it
+  (`SceneLoadOperation.TryDropQueued`: cancelled, `Completed` raised). The drop and the read's start take one lock
+  (`gate`): a read that began first goes on and its scene is discarded as before; one that comes after finds it
+  cancelled and reads nothing (`Read` returns). Test: a game's test holds the loading thread on a first load through
+  `SceneManager.SceneRead`, cancels a second one in the queue and asks for a third: the third activates (it stayed
+  `Loaded, 100%` before the fix).
 - Hosts call `SceneManager.Update()` and `UpdateScenes(dt)` every frame (all loaded scenes phase by phase, one
   fixed-step accumulator; each scene keeps its own Physics2D world), draw `GetRenderLists`, and set `Lifecycle`
   (`StartLifecycle(true)` in the player, Edit / Play in the editor). `Camera.main` and `DirectionalLight.This` go
@@ -24,6 +33,11 @@
     (`Scene.MoveRootTo`: its components get OnDisable and OnEnable, so physics bodies and per-scene registrations
     follow), as in Unity; it stayed in its own scene's lists before, drawn, updated and unloaded with a scene its
     parent is not in.
+  - A move (`MoveRootTo`, so `MoveGameObjectToScene`, `DontDestroyOnLoad` and `SetParent` across scenes) takes the
+    subtree's pending destroys with it (2026-12-15): a child or component destroyed earlier in the frame was taken out
+    of the old scene's destroy queues and put in no other, and stayed in the new scene dead for good (no OnDestroy,
+    resources never released); `Destroy(x, delay)` of a moved object stayed with the old scene and was lost when it
+    unloaded. Now both queues' entries and the timed destroys move to the target scene. Not run in the editor.
   - The editor's Hierarchy and the CLI's `hierarchy` show play mode's other loaded scenes under the active one, each
     under its name (`notes/editor/console-preferences-theme.md`).
 - GL work off the GL thread: `GraphicsThread.HasContext`; a `ShaderProgram` created without a context compiles on

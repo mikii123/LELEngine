@@ -108,6 +108,7 @@ namespace LELEngine.Editor
 		public void Reset()
 		{
 			OnTestsUnloading();
+			editor.ForgetSceneLeftForTests();
 			results.Clear();
 			LastSummary = null;
 			LastRunFailed = false;
@@ -139,6 +140,12 @@ namespace LELEngine.Editor
 			if (Root == null)
 			{
 				return editor.Scripts != null && editor.Scripts.TestDiagnostics.Any(d => d.IsError) ? "The tests do not compile." : "No tests are loaded.";
+			}
+
+			if (editor.Stage != null)
+			{
+				// The run leaves the open scene for an empty one: the prefab being edited has to be closed first.
+				return "Tests run without the open scenes: close prefab mode first.";
 			}
 
 			return null;
@@ -176,6 +183,9 @@ namespace LELEngine.Editor
 				FrameBudgetMilliseconds = editor.HasUI ? settings.FrameBudgetMilliseconds : 250
 			});
 			Run.TestFinished += (node, result) => results[node.FullName] = result;
+			// As Unity's Test Runner: the tests run without the open scenes (their navmeshes, colliders and cameras would
+			// answer the tests' queries); the edit scene comes back when the run ends.
+			editor.LeaveSceneForTests();
 			runTests.Clear();
 			runTests.UnionWith(tests);
 			LastSummary = null;
@@ -358,6 +368,7 @@ namespace LELEngine.Editor
 				Debug.Log(message);
 			}
 
+			editor.GiveSceneBackAfterTests();
 			RunFinished?.Invoke(run);
 		}
 

@@ -256,7 +256,9 @@ namespace LELEngine.Editor
 		/// <summary>
 		///     The serialized field <paramref name="fieldName" /> of <paramref name="target" /> with the inspector's own
 		///     widget (headers, tooltips, [Range] included). Edits of a component's field are undoable and mark the scene
-		///     dirty, also from an editor window.
+		///     dirty, also from an editor window; those of a ScriptableObject asset's are undoable and written to its file as
+		///     they end. An object inside an asset (a serialized class) is the script's to record:
+		///     <see cref="Undo.RecordObject(ScriptableObject, string)" /> on the asset before this.
 		/// </summary>
 		/// <returns>True when the value changed.</returns>
 		public static bool PropertyField(object target, string fieldName, string label = null)
@@ -285,9 +287,9 @@ namespace LELEngine.Editor
 			IReadOnlyList<object> group = current.UndoGroup;
 			MixedValues mixed = current.Mixed;
 			Behaviour component = target as Behaviour;
-			if (component != null)
+			if (component != null || target is ScriptableObject)
 			{
-				current.UndoTarget = component;
+				current.UndoTarget = target;
 			}
 
 			// The inspected component's field: its path (mixed values of several selected objects, prefab overrides); any
