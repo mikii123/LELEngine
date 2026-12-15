@@ -1793,17 +1793,27 @@ namespace LELEngine.Editor
 				return text == "1" || bool.Parse(text);
 			}
 
+			// An inline instance of a class ("new:Burn"): a polymorphic slot's, an interface field's among them.
+			if (text.StartsWith("new:", StringComparison.Ordinal))
+			{
+				return TestHooks.ParseValue(type, text);
+			}
+
+			// An interface field holds a component that has it, or a ScriptableObject asset that implements it: a path in the
+			// project is the asset (below), anything else names an object of the scene.
+			bool interfaceAsset = type.IsInterface && !typeof(IAsset).IsAssignableFrom(type) && AssetDatabase.GetGuid(ReferencePath(text)) != null;
+
 			// An object of the open scene (or of the prefab open for editing) for a GameObject field, its component of the
 			// field's type for a component's (or an interface a component has): "Parent/Child", a unique name or "#id", as
 			// every command names objects; what a drag from the hierarchy onto the field sets.
-			if (text != "null" && (type == typeof(GameObject) || typeof(Behaviour).IsAssignableFrom(type) || (type.IsInterface && !typeof(IAsset).IsAssignableFrom(type))))
+			if (text != "null" && !interfaceAsset && (type == typeof(GameObject) || typeof(Behaviour).IsAssignableFrom(type) || (type.IsInterface && !typeof(IAsset).IsAssignableFrom(type))))
 			{
 				return SceneReference(type, text);
 			}
 
 			// An asset reference by its path in the project ("Data/Shakes/Rumble.asset", a sub-asset after '#'), as the
 			// inspector's field takes it by a drag from the Project panel.
-			if (text != "null" && ((typeof(EngineObject).IsAssignableFrom(type) && !typeof(Behaviour).IsAssignableFrom(type) && type != typeof(GameObject)) || typeof(IAsset).IsAssignableFrom(type)))
+			if (text != "null" && (interfaceAsset || (typeof(EngineObject).IsAssignableFrom(type) && !typeof(Behaviour).IsAssignableFrom(type) && type != typeof(GameObject)) || typeof(IAsset).IsAssignableFrom(type)))
 			{
 				int hash = text.IndexOf('#');
 				string path = hash >= 0 ? text[..hash] : text;
@@ -1813,6 +1823,13 @@ namespace LELEngine.Editor
 			}
 
 			return TestHooks.ParseValue(type, text);
+		}
+
+		// The asset path of an asset reference's text (a sub-asset's name after '#' left out).
+		private static string ReferencePath(string text)
+		{
+			int hash = text.IndexOf('#');
+			return hash >= 0 ? text[..hash] : text;
 		}
 
 		// While a ScriptableObject asset's field is written: an asset cannot hold an object of a scene.
