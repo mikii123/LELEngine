@@ -706,6 +706,16 @@ namespace LELEngine
 				SceneLoadOperation operation = operations[i];
 				switch (operation.State)
 				{
+					case SceneLoadOperation.LoadState.Queued:
+						// Cancelled before its read began: the loading thread skips it, so it is dropped here (left in the list it
+						// never got further, and no scene asked for after it activated).
+						if (operation.TryDropQueued())
+						{
+							operations.RemoveAt(i--);
+							continue;
+						}
+
+						break;
 					case SceneLoadOperation.LoadState.Failed:
 						Debug.LogError($"[SceneManager] Cannot load {operation.Path}: {operation.Error?.Message}");
 						operations.RemoveAt(i--);

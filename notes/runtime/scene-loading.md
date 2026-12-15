@@ -9,6 +9,15 @@
   the later ones, which still prepare). Also `Cancel()`, `UnloadScene(scene | path)`, `GetSceneByPath`,
   `MoveGameObjectToScene`, `DontDestroyOnLoad`, events `SceneLoaded` / `SceneUnloaded` / `ActiveSceneChanged`.
   Single unloads every loaded scene but DontDestroyOnLoad, Additive adds.
+- A load cancelled while it still waited in the loading thread's queue (2026-12-15): the thread skipped it
+  (`ReadNext`: `CancelRequested`) and nothing else touched it, so it stayed `Queued` in the list for good, and since
+  scenes activate in request order, every scene asked for after it loaded and never activated (a game that cancelled a
+  load and asked for the same scene again kept its player in a loading screen). Now `UpdateOperations` drops it
+  (`SceneLoadOperation.TryDropQueued`: cancelled, `Completed` raised). The drop and the read's start take one lock
+  (`gate`): a read that began first goes on and its scene is discarded as before; one that comes after finds it
+  cancelled and reads nothing (`Read` returns). Test: a game's test holds the loading thread on a first load through
+  `SceneManager.SceneRead`, cancels a second one in the queue and asks for a third: the third activates (it stayed
+  `Loaded, 100%` before the fix).
 - Hosts call `SceneManager.Update()` and `UpdateScenes(dt)` every frame (all loaded scenes phase by phase, one
   fixed-step accumulator; each scene keeps its own Physics2D world), draw `GetRenderLists`, and set `Lifecycle`
   (`StartLifecycle(true)` in the player, Edit / Play in the editor). `Camera.main` and `DirectionalLight.This` go
