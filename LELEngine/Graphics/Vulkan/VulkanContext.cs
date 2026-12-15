@@ -285,8 +285,11 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				presenter.EnsureSize(w, h);
 			}
-			catch (DxgiPresentException e)
+			catch (Exception e) when (e is DxgiPresentException || e is InvalidOperationException)
 			{
+				// The slots made again at the new size import through Vulkan calls (VulkanDevice.Check throws
+				// InvalidOperationException, an out of memory on a large window): uncaught, the frame threw and the presenter
+				// was left with the new size and no slots. Either way the window presents through its Vulkan swapchain.
 				GiveUpDxgi(e);
 				device.Submit();
 				return;
