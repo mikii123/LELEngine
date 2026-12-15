@@ -24,6 +24,11 @@
     (`Scene.MoveRootTo`: its components get OnDisable and OnEnable, so physics bodies and per-scene registrations
     follow), as in Unity; it stayed in its own scene's lists before, drawn, updated and unloaded with a scene its
     parent is not in.
+  - A move (`MoveRootTo`, so `MoveGameObjectToScene`, `DontDestroyOnLoad` and `SetParent` across scenes) takes the
+    subtree's pending destroys with it (2026-12-15): a child or component destroyed earlier in the frame was taken out
+    of the old scene's destroy queues and put in no other, and stayed in the new scene dead for good (no OnDestroy,
+    resources never released); `Destroy(x, delay)` of a moved object stayed with the old scene and was lost when it
+    unloaded. Now both queues' entries and the timed destroys move to the target scene. Not run in the editor.
   - The editor's Hierarchy and the CLI's `hierarchy` show play mode's other loaded scenes under the active one, each
     under its name (`notes/editor/console-preferences-theme.md`).
 - GL work off the GL thread: `GraphicsThread.HasContext`; a `ShaderProgram` created without a context compiles on
