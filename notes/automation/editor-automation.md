@@ -220,6 +220,13 @@
   field set, `Count` set to 3, `undo`s back to 14; an asset inspector's list unfolded by `click tree:Items` (its rows
   listed) and folded again. Not checked: the GUI editor (the same code paths, the context aside), an asset's field of
   type GameObject (none in the project to try), interface fields.
+- Interface fields (2026-12-15, found by reading the code): the object-reference branch above took every interface
+  field's value as an object's name, before `new:Class` (`TestHooks.ParseValue`) was reached, so `set Obj
+  Comp.effect new:Burn` failed with "No object 'new:Burn' in the open scene" (it worked before), as did a
+  ScriptableObject asset implementing the interface by its path, and an asset's interface field took nothing but null.
+  Now `new:` comes first (an inline instance, any field), an interface field's text that is a path in the project (it
+  has a GUID; a sub-asset after '#') loads that asset (`AssetDatabase.Load` checks it implements the interface), and
+  anything else names an object of the scene, as before. Not run in an editor (review container without a display).
 
 ### Asset files, list elements, objects and prefabs (2026-12-13)
 
