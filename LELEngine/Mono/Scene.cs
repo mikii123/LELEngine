@@ -546,15 +546,25 @@ namespace LELEngine
 				}
 			}
 
+			// What was destroyed in the subtree this frame (a dead child, a dead component) finishes in the target scene:
+			// left out of both queues, it stayed in the target dead for good (no OnDestroy, its resources never released).
 			foreach (GameObject node in subtree)
 			{
 				objects.Remove(node);
-				destroyQueue.Remove(node);
+				if (destroyQueue.Remove(node))
+				{
+					target.destroyQueue.Add(node);
+				}
+
 				foreach (Behaviour component in node.Components)
 				{
 					components.Remove(component);
 					pendingStart.Remove(component);
-					componentDestroyQueue.Remove(component);
+					if (componentDestroyQueue.Remove(component))
+					{
+						target.componentDestroyQueue.Add(component);
+					}
+
 					deferredActivation.Remove(component);
 				}
 
@@ -563,6 +573,19 @@ namespace LELEngine
 				foreach (Behaviour component in node.Components)
 				{
 					target.components.Add(component);
+				}
+			}
+
+			// Destroy(target, delay) of the moved objects and components goes with them: left here, it was lost when this
+			// scene unloaded first.
+			for (int i = timedDestroys.Count - 1; i >= 0; i--)
+			{
+				EngineObject due = timedDestroys[i].Target;
+				Scene owner = due is GameObject go ? go.scene : (due as Behaviour)?.gameObject?.scene;
+				if (owner == target)
+				{
+					target.timedDestroys.Add(timedDestroys[i]);
+					timedDestroys.RemoveAt(i);
 				}
 			}
 
