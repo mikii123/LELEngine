@@ -125,8 +125,9 @@
 - A system still spawning (a play pending or a spawner of its own running) is seen while a box of `EmitterReach` (2
   units) round its emitter is in the view, whatever its bounds of a few frames ago say (`VfxInstance.CollectDraws`).
 - Properties: `VisualEffect.SetProperty` keeps a copy and tells the instance of that property alone (was: every
-  override set again); a number equal to the one set changes nothing; `SetFloat` / `SetVector2/3/4` / `SetColor`
-  change the override's value in place (no allocation). The instance bakes its curves again only when a curve or
+  override set again); a number equal to the one set changes nothing; `SetFloat` / `SetInt` / `SetBool` / `SetVector2/3/4` /
+  `SetColor` change the override's value in place (no allocation; `SetInt` / `SetBool` allocated a value every call,
+  the same number included, and a copy too for a new one, until 2026-12-15). The instance bakes its curves again only when a curve or
   gradient changes (`CurveVersion`, apart from `PropertyVersion`, which still has the values depending on properties
   worked out again).
 - Verified by a game's tests (every graph compiles with a known reach but the strips; a beam's update reads its scale;
