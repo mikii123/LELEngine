@@ -584,6 +584,8 @@ namespace LELEngine.Editor
 
 			// The project's unit tests run a little per frame (edit mode only; play mode aborts a run).
 			Tests.Update();
+			// The edit scene back once a run that left it has ended (EditorApplication.Tests.cs).
+			UpdateSceneLeftForTests();
 
 			Scene scene = Scene;
 			if (scene == null || PlayState == PlayState.Paused)
@@ -2519,6 +2521,13 @@ namespace LELEngine.Editor
 		{
 			if (IsPlaying || Scene == null)
 			{
+				return false;
+			}
+
+			if (Tests.IsRunning)
+			{
+				// The scene open now is the run's empty one: play would play it, and the edit scene would come back into play.
+				Debug.LogWarning("[Editor] Play waits: unit tests are running (stop them in the Test Runner)");
 				return false;
 			}
 

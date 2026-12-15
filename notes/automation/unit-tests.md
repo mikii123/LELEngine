@@ -47,3 +47,20 @@
   `click item:FailsOnPurpose`, `screenshot "Test Runner" 1000x760 f.png`): running state, details with snippet, debug
   modal (a size forces the layout path, which does not show live popups: screenshot without a size), play during a run
   aborts it. Not verified: an IDE debugger actually attached (Debugger.Break paths).
+
+## Tests run without the open scenes (2026-12-15)
+
+- The ask (after a game test failed in the Test Runner and passed in a batch run): run the tests as Unity's Test Runner
+  does, the scenes unloaded for the run. Why: what a loaded scene registers is global (its baked navmeshes in the one
+  navigation world, its colliders, cameras, lights), so an open scene answered a test's queries: a point the test's own
+  navmesh does not reach was on the open scene's navmesh for the same agent type.
+- `EditorTests.Start` calls `EditorApplication.LeaveSceneForTests` (`EditorApplication.Tests.cs`): the edit scene kept
+  as bytes with its path, unsaved changes (`SceneDirty`) and selection, every scene unloaded (`ReplaceScene` with an
+  empty "Tests" scene). `Finish` asks for it back (`GiveSceneBackAfterTests`), and the next editor frame loads it
+  (`UpdateSceneLeftForTests`), so a run that a script reload aborted does not have it loaded under the old scripts or
+  overwritten by the reload's own snapshot of the empty scene. Undo is kept (object ids survive the bytes, as
+  `RestoreSnapshot`). Play waits while tests run; tests do not start in prefab mode ("close prefab mode first"); a
+  closed project drops the kept scene.
+- Verified: a batch run with `-scene` naming a game scene with baked navmeshes passes the test that failed with it
+  open (all of the project's tests); without the change the same run fails it. Not checked: the GUI editor by hand (the scene shown
+  empty during a run and back after it, its unsaved changes and undo).
