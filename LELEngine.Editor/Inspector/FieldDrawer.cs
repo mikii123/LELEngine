@@ -112,7 +112,7 @@ namespace LELEngine.Editor
 		{
 			if (ImGui.IsItemActivated() || changed)
 			{
-				Editor.Edits.Begin(UndoTarget, UndoGroup);
+				BeginEdit();
 			}
 
 			if (changed)
@@ -126,10 +126,18 @@ namespace LELEngine.Editor
 			}
 		}
 
-		/// <summary>Before a change that is not a widget's (a button, a drop, a list operation): captures the "before" state.</summary>
+		/// <summary>
+		///     Before a change that is not a widget's (a button, a drop, a list operation): captures the "before" state.
+		///     With no target (a script's window drawing an object that is neither a component nor an asset) the record the
+		///     script began itself (<see cref="Undo.RecordObject(ScriptableObject, string)" />) goes on: ending it here, before
+		///     the value is written, lost the edit.
+		/// </summary>
 		public void BeginEdit()
 		{
-			Editor?.Edits.Begin(UndoTarget, UndoGroup);
+			if (UndoTarget != null)
+			{
+				Editor?.Edits.Begin(UndoTarget, UndoGroup);
+			}
 		}
 
 		/// <summary>After such a change: the undo record is committed at the end of the frame.</summary>

@@ -10,6 +10,17 @@
   a batch editor through a script (an element added: the file has it; undo: gone from the loaded asset and the file;
   redo: back).
   The editor's own main window class is `MainWindow` (the name `EditorWindow` belongs to the public API).
+- `Undo.RecordObjects(assets, name)` (2026-12-15, Unity's; a window dragging several assets' values at once): one step
+  for all of them, through the edit tracker's group (the inspector's multi-object editing). Not checked with a real
+  mouse.
+- `EditorGUILayout.PropertyField` on an asset or an object inside one (2026-12-15): the edit was lost, the value changed
+  in memory only, no undo step, the file not written. The widget's `InspectorContext.Track` began an edit of its
+  context's `UndoTarget`, null in a script's window, which ended the record the script had begun just before the value
+  was written. Now an asset passed as the target is the undo target itself (nothing to record by hand: the edit is a
+  step and is written as it ends), and without a target `BeginEdit` leaves a record going on alone, so fields of a
+  serialized class inside an asset count to the script's own `Undo.RecordObject`. Verified in a batch editor: a string
+  and a vector of an asset set with `input`, each in the file, undone and redone one by one; the second case is built
+  only.
 - Scripts in any `Editor` folder under `Assets` build into `Game.Editor.dll` through a second generated project
   (`<Name>.Editor.csproj`, ProjectReference to `<Name>.csproj`, which excludes `Assets\**\Editor\**` and
   `Assets\**\Tests\**`; Tests folders are the third project, see `notes/automation/unit-tests.md`). Each project has its own obj
