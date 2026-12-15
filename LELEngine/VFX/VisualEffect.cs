@@ -256,8 +256,8 @@ namespace LELEngine.VFX
 		// Numbers set every frame (a beam's length, a reach) neither allocate nor change anything when they stay the same:
 		// the override's value is changed in place, and the instance told only of a new number.
 		public void SetFloat(string propertyName, float value) => SetNumber(propertyName, VfxValueType.Float, new Vector4(value, 0f, 0f, 0f));
-		public void SetInt(string propertyName, int value) => SetProperty(propertyName, VfxValue.FromInt(value));
-		public void SetBool(string propertyName, bool value) => SetProperty(propertyName, VfxValue.FromBool(value));
+		public void SetInt(string propertyName, int value) => SetNumber(propertyName, VfxValueType.Int, new Vector4(value, 0f, 0f, 0f));
+		public void SetBool(string propertyName, bool value) => SetNumber(propertyName, VfxValueType.Bool, new Vector4(value ? 1f : 0f, 0f, 0f, 0f));
 		public void SetVector2(string propertyName, Vector2 value) => SetNumber(propertyName, VfxValueType.Vector2, new Vector4(value.X, value.Y, 0f, 0f));
 		public void SetVector3(string propertyName, Vector3 value) => SetNumber(propertyName, VfxValueType.Vector3, new Vector4(value.X, value.Y, value.Z, 0f));
 		public void SetVector4(string propertyName, Vector4 value) => SetNumber(propertyName, VfxValueType.Vector4, value);
