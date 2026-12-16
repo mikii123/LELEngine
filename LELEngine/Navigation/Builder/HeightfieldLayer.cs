@@ -192,6 +192,99 @@ namespace LELEngine.Navigation.Builder
 			}
 		}
 
+		/// <summary>
+		///     Cells within <paramref name="inflate" /> of a convex polygon (local x and z pairs, either winding) get the area:
+		///     the polygon widened by a round margin (the agent's radius keeps it off), plus half a cell as the other shapes.
+		///     A cell counts when its floor lies within <paramref name="minY" />..<paramref name="maxY" /> or the
+		///     <paramref name="clearance" /> cells under it, as in <see cref="MarkCylinderArea" />.
+		/// </summary>
+		public void MarkConvexArea(Vector2[] polygon, float inflate, float minY, float maxY, int clearance, byte area)
+		{
+			if (polygon == null || polygon.Length < 3)
+			{
+				return;
+			}
+
+			float ics = 1f / CellSize;
+			float ich = 1f / CellHeight;
+			int n = polygon.Length;
+			var points = new Vector2[n];
+			float lowX = float.MaxValue, lowZ = float.MaxValue, highX = float.MinValue, highZ = float.MinValue;
+			float twiceArea = 0f;
+			for (int i = 0; i < n; i++)
+			{
+				points[i] = new Vector2((polygon[i].X - BoundsMin.X) * ics, (polygon[i].Y - BoundsMin.Z) * ics);
+				lowX = Math.Min(lowX, points[i].X);
+				lowZ = Math.Min(lowZ, points[i].Y);
+				highX = Math.Max(highX, points[i].X);
+				highZ = Math.Max(highZ, points[i].Y);
+			}
+
+			for (int i = 0; i < n; i++)
+			{
+				Vector2 a = points[i];
+				Vector2 b = points[(i + 1) % n];
+				twiceArea += a.X * b.Y - b.X * a.Y;
+			}
+
+			float side = twiceArea >= 0f ? 1f : -1f;
+			float reach = Math.Max(0f, inflate) * ics + 0.5f;
+			float reach2 = reach * reach;
+			int minx = (int)Math.Floor(lowX - reach);
+			int maxx = (int)Math.Floor(highX + reach);
+			int minz = (int)Math.Floor(lowZ - reach);
+			int maxz = (int)Math.Floor(highZ + reach);
+			int miny = (int)Math.Floor((minY - BoundsMin.Y) * ich);
+			int maxy = (int)Math.Floor((maxY - BoundsMin.Y) * ich);
+			if (maxx < 0 || minx >= Width || maxz < 0 || minz >= Height)
+			{
+				return;
+			}
+
+			minx = Math.Max(0, minx);
+			maxx = Math.Min(Width - 1, maxx);
+			minz = Math.Max(0, minz);
+			maxz = Math.Min(Height - 1, maxz);
+			for (int z = minz; z <= maxz; z++)
+			{
+				for (int x = minx; x <= maxx; x++)
+				{
+					var c = new Vector2(x + 0.5f, z + 0.5f);
+					bool inside = true;
+					float nearest = float.MaxValue;
+					for (int i = 0; i < n; i++)
+					{
+						Vector2 a = points[i];
+						Vector2 b = points[(i + 1) % n];
+						Vector2 edge = b - a;
+						Vector2 to = c - a;
+						if ((edge.X * to.Y - edge.Y * to.X) * side < 0f)
+						{
+							inside = false;
+						}
+
+						float length2 = edge.LengthSquared;
+						float t = length2 > 1e-12f ? Math.Clamp((to.X * edge.X + to.Y * edge.Y) / length2, 0f, 1f) : 0f;
+						nearest = Math.Min(nearest, (to - edge * t).LengthSquared);
+					}
+
+					if (!inside && nearest > reach2)
+					{
+						continue;
+					}
+
+					int index = x + z * Width;
+					int y = Heights[index];
+					if (y == EmptyHeight || y < miny - clearance || y > maxy)
+					{
+						continue;
+					}
+
+					Areas[index] = area;
+				}
+			}
+		}
+
 		#endregion
 	}
 

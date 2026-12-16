@@ -284,8 +284,25 @@ namespace LELEngine.Navigation
 				return;
 			}
 
-			obstacle.GetWorldShape(out Vector3 center, out Vector2 ax, out Vector2 az, out Vector3 half, out float radius);
 			Color4 color = obstacle.Carved ? ObstacleColor : new Color4(ObstacleColor.R, ObstacleColor.G, ObstacleColor.B, 0.5f);
+			if (obstacle.shape == NavMeshObstacleShape.Colliders)
+			{
+				// The footprint's outlines on the plane: the one carved, else as it is now.
+				bool carved = obstacle.Carved && obstacle.CarvedFootprint.Count > 0;
+				Vector3 origin = carved ? obstacle.FootprintOrigin : obstacle.transform.position;
+				PlaneBasis basis = PlaneBasis.Current;
+				foreach (Vector2[] polygon in carved ? obstacle.CarvedFootprint : obstacle.ReadFootprint())
+				{
+					for (int i = 0; i < polygon.Length; i++)
+					{
+						DebugDraw.Line(basis.FromPlane(polygon[i], origin), basis.FromPlane(polygon[(i + 1) % polygon.Length], origin), color);
+					}
+				}
+
+				return;
+			}
+
+			obstacle.GetWorldShape(out Vector3 center, out Vector2 ax, out Vector2 az, out Vector3 half, out float radius);
 			if (obstacle.shape == NavMeshObstacleShape.Capsule)
 			{
 				DebugDraw.Cylinder(center - new Vector3(0f, half.Y, 0f), radius, half.Y * 2f, color);

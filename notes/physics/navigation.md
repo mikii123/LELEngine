@@ -161,3 +161,39 @@
   navmesh is the rounded outline, both agents' edges inside it. Not checked: the GUI editor by hand, Render Meshes with
   the setting (a box by design). Window > Navigation's Scene View Shows options are not automation elements (its
   combo's selectables), so a capture shows every agent type.
+
+## Carving obstacles: part of the level for a bake, carved before a playing scene's first frame (2026-12-16)
+
+- The ask (a game's): objects of a level that come and go while it runs (things mined out and coming back) must still
+  count in the baked reach (Bounds Shape Outline: arrivals land on its edge), but not as baked cuts: they carve their
+  holes while the scene runs and leave them when they go.
+- A scene bake reads every enabled carving `NavMeshObstacle` on an included layer (`SceneNavigation.CollectCarvingObstacles`)
+  as part of what the scene holds: its footprint (box corners, the upright cylinder as 32 sides 1/cos(pi/32) larger,
+  widened by the voxels' cover as the colliders' footprints are) joins Auto Bounds' box and the Outline's hull; nothing
+  of it is cut. Colliders on the obstacle's own object were already left out of bakes (agents and obstacles); colliders
+  elsewhere (a parent holding the colliders, a child the model with the obstacle) need a `NavMeshModifier` with Ignore
+  From Build, or they are cut as well as carved.
+- A playing scene's start carves its obstacles before the first frame (`Scene.StartLifecycle` after every Awake /
+  OnEnable -> `NavMesh.SettleCarving` -> `NavMeshCarver.Settle`): blocking, every tile due rebuilt in one parallel job
+  (one snapshot of the shapes) and swapped in, so Start calls, paths, samples and placements see the holes. An obstacle
+  that has not moved since it registered (`NeverMoved`) counts as standing still there whatever Carve Only Stationary
+  says. Edit mode carves as before, over frames. With the hitch profiler on it logs "navigation: carving settled N ms
+  (T tiles rebuilt round O obstacles)".
+- `NavMeshObstacleShape.Colliders` (new, after Box): the footprint of the enabled solid 2D colliders on the obstacle's
+  object exactly as a scene bake cuts them (`SceneNavigation.Footprint`: polygons, circles, capsules, edges, a closed
+  counter-clockwise outline filled), read when it begins to carve (`CarvedFootprint`, world plane coordinates; moves are
+  measured by its reach from the pivot), carved as convex polygons widened by the agent's radius
+  (`CarveShape.IsPolygon`, `HeightfieldLayer.MarkConvexArea`), `FootprintDepth` 10 off the plane either side. A collider
+  changed while it carves is not followed until the obstacle moves or its fields change. The inspector shows each
+  shape's fields only. Not used by any game asset yet.
+- `NavMeshObstacle.Reset` fits the meshes of the object and its children (a LOD group's levels), as a bounds volume's
+  does; it read only a mesh on the object itself (none on a LOD group's root).
+- `NavMeshCarver.MarkSurface` marks the tiles of the hole carved (`CarvedMin` / `CarvedMax`), not of the shape as it is now.
+- Verified: a game's test (`SceneNavigationTests.ACarvingObstacleStandsInTheOutlineUncutAndCarvesBeforeAPlayingScenesFirstFrame`:
+  a box obstacle on a rock's child, the rock's collider ignored: baked uncut, the outline 8 past the box walkable and 14
+  past not; a playing scene with the same navmeshes and only the obstacle, Carve Only Stationary on: carved at its
+  start, the agent's radius kept off, the hole closed after the obstacle is switched off); the game's suite (949).
+  Measured on a game's two levels in a batch editor's play mode (780M machine, 16 threads): 190 box obstacles, 59 tiles
+  in 19-31 ms; 600 obstacles, 183 tiles in 75-99 ms (before one job for all: 38-62 and 114-124 ms in jobs of 32 tiles).
+  Their outlines baked with the obstacles in place of the colliders lie within 1-2 units of the colliders' outlines.
+  Not checked: the GUI editor by hand, the Colliders shape in a level.

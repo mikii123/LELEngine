@@ -336,6 +336,20 @@ namespace LELEngine
 				TryActivate(component);
 			}
 
+			// Playing: the obstacles that started with the scene carve its navmeshes before the first frame (Start calls,
+			// paths and placements see the holes).
+			if (playing)
+			{
+				try
+				{
+					Navigation.NavMesh.SettleCarving();
+				}
+				catch (Exception e)
+				{
+					Debug.LogException(e);
+				}
+			}
+
 			// Only with the hitch profiler on (its text is not built otherwise).
 			if (started != 0)
 			{

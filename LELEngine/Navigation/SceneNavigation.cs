@@ -224,6 +224,10 @@ namespace LELEngine.Navigation
 			CollectBakeObstacles(scene, settings, agentType.Id, build, worldToSurface, plane, volumes, ref min, ref max);
 			// What the scene holds (the colliders' and the bake obstacles' footprints): what Auto Bounds wrap.
 			int held = volumes.Count;
+			// Carving obstacles stand in the level too: their footprints are wrapped as well, never cut (they carve their
+			// holes while the scene runs, and leave them when they go).
+			var standing = new List<Vector2>();
+			CollectCarvingObstacles(scene, settings, build, worldToSurface, plane, standing, ref min, ref max);
 			CollectModifierVolumes(scene, agentType.Id, worldToSurface, plane, Math.Max(10f, build.AgentHeight * 4f), volumes);
 			foreach (NavMeshAreaVolume volume in volumes)
 			{
@@ -242,7 +246,7 @@ namespace LELEngine.Navigation
 			}
 			else if (plane && settings.BoundsShape == NavMeshBoundsShape.Outline)
 			{
-				outline = Outline(scene, volumes, held, Math.Max(0f, settings.Padding), worldToSurface, build.CellSize * 0.5f);
+				outline = Outline(scene, volumes, held, standing, Math.Max(0f, settings.Padding), worldToSurface, build.CellSize * 0.5f);
 				min = new Vector3(float.MaxValue);
 				max = new Vector3(float.MinValue);
 				if (outline != null)
@@ -565,9 +569,9 @@ namespace LELEngine.Navigation
 		///     <paramref name="tolerance" /> of the arcs), and round every enabled NavMesh Bounds Volume as it stands:
 		///     counter-clockwise in the surface's x and z; null when there is nothing to wrap.
 		/// </summary>
-		private static Vector2[] Outline(Scene scene, List<NavMeshAreaVolume> volumes, int count, float padding, in Matrix4 worldToSurface, float tolerance)
+		private static Vector2[] Outline(Scene scene, List<NavMeshAreaVolume> volumes, int count, List<Vector2> standing, float padding, in Matrix4 worldToSurface, float tolerance)
 		{
-			var points = new List<Vector2>();
+			var points = new List<Vector2>(standing);
 			for (int i = 0; i < count; i++)
 			{
 				points.AddRange(volumes[i].Polygon);
@@ -720,6 +724,109 @@ namespace LELEngine.Navigation
 
 			NavMeshShapes.Extend(polygon, ref lo, ref hi);
 			volumes.Add(new NavMeshAreaVolume { Polygon = polygon, MinY = -depth, MaxY = depth, Area = area, Obstacle = obstacle });
+		}
+
+		/// <summary>
+		///     A collider's footprint as a bake cuts it: convex polygons in the simulation plane's coordinates (the scene
+		///     surface's x and z), widened by <paramref name="margin" />, round shapes within <paramref name="tolerance" />.
+		/// </summary>
+		internal static void Footprint(Collider2D collider, float margin, float tolerance, List<Vector2[]> into)
+		{
+			var shapes = new List<PhysicsShape2D>();
+			var vertices = new List<Vector2>();
+			collider.GetWorldShapes(shapes, vertices);
+			var volumes = new List<NavMeshAreaVolume>();
+			Vector2 lo = new Vector2(float.MaxValue);
+			Vector2 hi = new Vector2(float.MinValue);
+			AddShapes(shapes, vertices, margin, tolerance, NavMeshObstacle.FootprintDepth, NavMeshArea.NotWalkable, true, volumes, ref lo, ref hi);
+			foreach (NavMeshAreaVolume volume in volumes)
+			{
+				into.Add(volume.Polygon);
+			}
+		}
+
+		/// <summary>
+		///     The footprints of the enabled carving obstacles on included layers (<paramref name="points" />, the surface's x
+		///     and z): what the bake wraps with the rest of the level, without cutting it.
+		/// </summary>
+		private static void CollectCarvingObstacles(Scene scene, SceneNavigationSettings settings, NavMeshBuildSettings build, in Matrix4 worldToSurface, bool plane, List<Vector2> points, ref Vector3 min, ref Vector3 max)
+		{
+			float cell = build.CellSize;
+			PlaneBasis basis = PlaneBasis.Current;
+			var footprint = new List<Vector2[]>();
+			var corners = new List<Vector3>();
+			foreach (NavMeshObstacle obstacle in scene.FindObjectsOfType<NavMeshObstacle>())
+			{
+				if (!obstacle.enabled || !obstacle.carving || !Included(obstacle.gameObject, settings))
+				{
+					continue;
+				}
+
+				corners.Clear();
+				Vector3 origin = obstacle.transform.position;
+				if (obstacle.shape == NavMeshObstacleShape.Colliders)
+				{
+					footprint.Clear();
+					foreach (Collider2D collider in obstacle.GetComponents<Collider2D>())
+					{
+						if (collider != null && collider.enabled && !collider.isTrigger)
+						{
+							Footprint(collider, NavMeshShapes.CoverMargin(cell), cell * 0.25f, footprint);
+						}
+					}
+
+					foreach (Vector2[] polygon in footprint)
+					{
+						foreach (Vector2 p in polygon)
+						{
+							corners.Add(basis.FromPlane(p, origin));
+						}
+					}
+				}
+				else
+				{
+					obstacle.GetWorldShape(out Vector3 center, out Vector2 ax, out Vector2 az, out Vector3 half, out float radius);
+					if (obstacle.shape == NavMeshObstacleShape.Capsule)
+					{
+						for (int i = 0; i < 32; i++)
+						{
+							float angle = i * MathF.PI * 2f / 32f;
+							// 1 / cos(pi / n) larger, so the polygon holds the circle.
+							float r = radius / MathF.Cos(MathF.PI / 32f);
+							corners.Add(center + new Vector3(MathF.Cos(angle) * r, 0f, MathF.Sin(angle) * r));
+						}
+					}
+					else
+					{
+						Vector3 ex = new Vector3(ax.X, 0f, ax.Y) * half.X;
+						Vector3 ez = new Vector3(az.X, 0f, az.Y) * half.Z;
+						corners.Add(center - ex - ez);
+						corners.Add(center + ex - ez);
+						corners.Add(center + ex + ez);
+						corners.Add(center - ex + ez);
+					}
+				}
+
+				var flat = new List<Vector2>(corners.Count);
+				float y = 0f;
+				foreach (Vector3 corner in corners)
+				{
+					Vector3 p = Vector3.TransformPosition(corner, worldToSurface);
+					flat.Add(new Vector2(p.X, p.Z));
+					y = p.Y;
+				}
+
+				// Widened by the voxels' cover as the colliders' footprints are (the Colliders shape's already is).
+				IReadOnlyList<Vector2> footprintPoints = obstacle.shape == NavMeshObstacleShape.Colliders || flat.Count < 3
+					? flat
+					: NavMeshShapes.Rounded(NavMeshShapes.ConvexHull(flat), NavMeshShapes.CoverMargin(cell), cell * 0.25f);
+				foreach (Vector2 p in footprintPoints)
+				{
+					points.Add(p);
+					min = Vector3.ComponentMin(min, new Vector3(p.X, plane ? 0f : y, p.Y));
+					max = Vector3.ComponentMax(max, new Vector3(p.X, plane ? 0f : y, p.Y));
+				}
+			}
 		}
 
 		private static void CollectBakeObstacles(Scene scene, SceneNavigationSettings settings, int agentTypeId, NavMeshBuildSettings build, in Matrix4 worldToSurface, bool plane, List<NavMeshAreaVolume> volumes, ref Vector3 min, ref Vector3 max)

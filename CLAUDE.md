@@ -175,7 +175,8 @@
 
 - `notes/physics/navigation.md`: scene navigation: agent types, bakes from 2D colliders, bake obstacles, bounds volumes;
   Bounds Shape Outline (the ground the convex outline round what the scene holds, widened by Padding) and the baked
-  outline kept per navmesh (`SceneNavMesh.Reach`).
+  outline kept per navmesh (`SceneNavMesh.Reach`); carving obstacles wrapped by bakes uncut and carved before a playing
+  scene's first frame (`NavMeshCarver.Settle`), the obstacle's Colliders shape (2026-12-16).
 - `notes/physics/navigation-areas.md`: navigation areas (names, costs), cylinder modifier volumes.
 - `notes/physics/collision-avoidance-orca.md`: ORCA written for the engine (`Orca.Solve`: discs, capsules, shares and
   horizons per neighbour, one-sided walls, the rule of the road), the neighbour grid (`NeighbourGrid`), a navmesh's

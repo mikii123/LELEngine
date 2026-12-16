@@ -378,6 +378,22 @@ namespace LELEngine.Navigation
 			}
 		}
 
+		/// <summary>
+		///     A playing scene's components are enabled: its carving obstacles are carved now, blocking, before its first frame
+		///     (<see cref="NavMeshCarver.Settle" />), so paths, samples and whatever places things on the navmesh at the start
+		///     see the holes.
+		/// </summary>
+		internal static void SettleCarving()
+		{
+			long started = FrameProfiler.Timestamp;
+			int tiles = Carver.Settle();
+			// Only with the hitch profiler on.
+			if (started != 0 && tiles > 0)
+			{
+				FrameProfiler.EventSince(started, "navigation", "carving settled", $"{tiles} tiles rebuilt round {Carver.Obstacles.Count} obstacles");
+			}
+		}
+
 		/// <summary>Drops everything registered (the scene is gone).</summary>
 		internal static void Reset()
 		{

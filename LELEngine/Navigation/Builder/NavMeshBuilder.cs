@@ -142,7 +142,11 @@ namespace LELEngine.Navigation.Builder
 				int clearance = (int)Math.Ceiling(settings.AgentHeight / ch);
 				foreach (CarveShape shape in shapes)
 				{
-					if (shape.IsCylinder)
+					if (shape.IsPolygon)
+					{
+						layer.MarkConvexArea(shape.Polygon, inflate, shape.Center.Y - shape.HalfExtents.Y, shape.Center.Y + shape.HalfExtents.Y, clearance, NavMeshArea.Null);
+					}
+					else if (shape.IsCylinder)
 					{
 						layer.MarkCylinderArea(shape.Center - new Vector3(0f, shape.HalfExtents.Y, 0f), shape.Radius + inflate, shape.HalfExtents.Y * 2f, clearance, NavMeshArea.Null);
 					}
@@ -309,6 +313,11 @@ namespace LELEngine.Navigation.Builder
 	public struct CarveShape
 	{
 		public bool IsCylinder;
+
+		/// <summary>A convex polygon (<see cref="Polygon" />, local x and z, either winding) through the height <see cref="Center" />.Y ± <see cref="HalfExtents" />.Y.</summary>
+		public bool IsPolygon;
+
+		public Vector2[] Polygon;
 
 		/// <summary>Center of the shape (cylinder: center of the axis).</summary>
 		public Vector3 Center;

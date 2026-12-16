@@ -8,14 +8,23 @@ namespace LELEngine.Navigation
 {
 	public enum NavMeshObstacleShape
 	{
+		/// <summary>An upright cylinder (Unity's name).</summary>
 		Capsule,
-		Box
+		Box,
+
+		/// <summary>
+		///     The footprint of the enabled solid 2D colliders on the obstacle's object, exactly as a scene bake with
+		///     Physics Colliders cuts them (polygons, circles, capsules, edges; a closed counter-clockwise outline filled).
+		/// </summary>
+		Colliders
 	}
 
 	/// <summary>
 	///     A moving or temporary obstacle (Unity's NavMeshObstacle). Agents steer around it; with <see cref="carving" />
 	///     it also cuts a hole into the navmesh (rebuilding the touched tiles in the background), so paths go around
 	///     it. By default a moving obstacle stops carving until it has stood still for <see cref="carvingTimeToStationary" />.
+	///     Obstacles that start with a playing scene are carved before its first frame (<see cref="NavMesh" />); a scene
+	///     bake leaves a carving obstacle's footprint uncut and wraps it in the baked reach (it is part of the level).
 	/// </summary>
 	[ExecuteAlways]
 	[InspectorColor(InspectorColorKind.Navigation)]
@@ -23,18 +32,22 @@ namespace LELEngine.Navigation
 	{
 		#region PublicFields
 
+		/// <summary>How far the <see cref="NavMeshObstacleShape.Colliders" /> footprint reaches off the simulation plane, either side.</summary>
+		public const float FootprintDepth = 10f;
+
+		[Tooltip("Colliders: the footprint of the solid 2D colliders on this object, as a scene bake cuts them (read when it begins to carve).")]
 		public NavMeshObstacleShape shape = NavMeshObstacleShape.Box;
 
-		[Tooltip("Center of the shape in the object's local space.")]
+		[Tooltip("Center of the shape in the object's local space.")] [HideIf(nameof(shape), NavMeshObstacleShape.Colliders)]
 		public Vector3 center;
 
-		[Tooltip("Box size in local space.")]
+		[Tooltip("Box size in local space.")] [ShowIf(nameof(shape), NavMeshObstacleShape.Box)]
 		public Vector3 size = Vector3.One;
 
-		[Tooltip("Capsule radius in local space.")]
+		[Tooltip("Capsule radius in local space.")] [ShowIf(nameof(shape), NavMeshObstacleShape.Capsule)]
 		public float radius = 0.5f;
 
-		[Tooltip("Capsule height in local space.")]
+		[Tooltip("Capsule height in local space.")] [ShowIf(nameof(shape), NavMeshObstacleShape.Capsule)]
 		public float height = 2f;
 
 		[Header("Carving")]
@@ -69,6 +82,18 @@ namespace LELEngine.Navigation
 		internal bool ShapeChanged;
 		internal Vector3 CarvedMin;
 		internal Vector3 CarvedMax;
+
+		/// <summary>The <see cref="NavMeshObstacleShape.Colliders" /> footprint carved: convex polygons in the simulation plane's coordinates.</summary>
+		internal readonly List<Vector2[]> CarvedFootprint = new List<Vector2[]>();
+
+		/// <summary>Where the obstacle's object stood when <see cref="CarvedFootprint" /> was read (the plane's offset of the footprint).</summary>
+		internal Vector3 FootprintOrigin;
+
+		/// <summary>How far <see cref="CarvedFootprint" /> reaches from <see cref="FootprintOrigin" /> (world units): its moves are measured by it.</summary>
+		internal float FootprintReach;
+
+		/// <summary>The obstacle has not moved since it was registered (a scene's start carves it at once: <see cref="NavMeshCarver.Settle" />).</summary>
+		internal bool NeverMoved;
 
 		#endregion
 
@@ -107,17 +132,35 @@ namespace LELEngine.Navigation
 			ShapeChanged = true;
 		}
 
-		/// <summary>Added in the editor: the shape fits the object's mesh (as Unity's obstacle does).</summary>
+		/// <summary>Added in the editor: the shape fits the meshes of the object and its children (a LOD group's levels), as a bounds volume's does.</summary>
 		public override void Reset()
 		{
-			Mesh mesh = GetComponent<MeshRenderer>()?.Mesh;
-			if (mesh == null)
+			Vector3 min = new Vector3(float.MaxValue);
+			Vector3 max = new Vector3(float.MinValue);
+			foreach (MeshRenderer renderer in GetComponentsInChildren<MeshRenderer>())
+			{
+				Mesh mesh = renderer.Mesh;
+				if (mesh == null)
+				{
+					continue;
+				}
+
+				Vector3 lo = mesh.BoundsMin;
+				Vector3 hi = mesh.BoundsMax;
+				for (int i = 0; i < 8; i++)
+				{
+					Vector3 corner = new Vector3((i & 1) != 0 ? hi.X : lo.X, (i & 2) != 0 ? hi.Y : lo.Y, (i & 4) != 0 ? hi.Z : lo.Z);
+					Vector3 local = transform.InverseTransformPoint(renderer.transform.TransformPoint(corner));
+					min = Vector3.ComponentMin(min, local);
+					max = Vector3.ComponentMax(max, local);
+				}
+			}
+
+			if (min.X > max.X)
 			{
 				return;
 			}
 
-			Vector3 min = mesh.BoundsMin;
-			Vector3 max = mesh.BoundsMax;
 			center = (min + max) * 0.5f;
 			size = max - min;
 			radius = Math.Max(size.X, size.Z) * 0.5f;
@@ -129,10 +172,26 @@ namespace LELEngine.Navigation
 
 		#region PublicMethods
 
-		/// <summary>World-space footprint of the obstacle (yaw-aligned; pitch and roll are ignored).</summary>
+		/// <summary>
+		///     World-space footprint of the obstacle (yaw-aligned; pitch and roll are ignored). For
+		///     <see cref="NavMeshObstacleShape.Colliders" /> the box along the world's axes round its colliders' footprint.
+		/// </summary>
 		public void GetWorldShape(out Vector3 worldCenter, out Vector2 axisX, out Vector2 axisZ, out Vector3 halfExtents, out float worldRadius)
 		{
 			Transform t = transform;
+			if (shape == NavMeshObstacleShape.Colliders)
+			{
+				// While it carves: the footprint carved (read once), else as it is now.
+				bool carved = Carved && CarvedFootprint.Count > 0;
+				GetFootprintBounds(carved ? FootprintOrigin : t.position, carved ? CarvedFootprint : ReadFootprint(), out Vector3 min, out Vector3 max);
+				worldCenter = (min + max) * 0.5f;
+				halfExtents = (max - min) * 0.5f;
+				axisX = Vector2.UnitX;
+				axisZ = Vector2.UnitY;
+				worldRadius = Math.Max(halfExtents.X, halfExtents.Z);
+				return;
+			}
+
 			Vector3 scale = t.lossyScale;
 			worldCenter = t.TransformPoint(center);
 			Vector3 right = t.right;
@@ -155,9 +214,57 @@ namespace LELEngine.Navigation
 			}
 		}
 
+		/// <summary>
+		///     The <see cref="NavMeshObstacleShape.Colliders" /> footprint as it is now: the enabled solid 2D colliders on the
+		///     object as convex polygons in the simulation plane's coordinates, the way a scene bake cuts them (no widening).
+		/// </summary>
+		public List<Vector2[]> ReadFootprint()
+		{
+			var polygons = new List<Vector2[]>();
+			foreach (Collider2D collider in GetComponents<Collider2D>())
+			{
+				if (collider != null && collider.enabled && !collider.isTrigger)
+				{
+					SceneNavigation.Footprint(collider, 0f, 0.05f, polygons);
+				}
+			}
+
+			return polygons;
+		}
+
+		/// <summary>World-space bounds of a footprint read at <paramref name="origin" /> (<see cref="FootprintDepth" /> off the plane either side).</summary>
+		internal static void GetFootprintBounds(Vector3 origin, List<Vector2[]> footprint, out Vector3 min, out Vector3 max)
+		{
+			min = new Vector3(float.MaxValue);
+			max = new Vector3(float.MinValue);
+			PlaneBasis basis = PlaneBasis.Current;
+			Vector3 depth = basis.Normal * FootprintDepth;
+			foreach (Vector2[] polygon in footprint)
+			{
+				foreach (Vector2 point in polygon)
+				{
+					Vector3 world = basis.FromPlane(point, origin);
+					min = Vector3.ComponentMin(min, Vector3.ComponentMin(world - depth, world + depth));
+					max = Vector3.ComponentMax(max, Vector3.ComponentMax(world - depth, world + depth));
+				}
+			}
+
+			if (min.X > max.X)
+			{
+				min = origin;
+				max = origin;
+			}
+		}
+
 		/// <summary>World-space bounds of the footprint.</summary>
 		public void GetWorldBounds(out Vector3 min, out Vector3 max)
 		{
+			if (shape == NavMeshObstacleShape.Colliders)
+			{
+				GetFootprintBounds(transform.position, ReadFootprint(), out min, out max);
+				return;
+			}
+
 			GetWorldShape(out Vector3 c, out Vector2 ax, out Vector2 az, out Vector3 half, out float r);
 			float ex = shape == NavMeshObstacleShape.Box ? Math.Abs(ax.X) * half.X + Math.Abs(az.X) * half.Z : r;
 			float ez = shape == NavMeshObstacleShape.Box ? Math.Abs(ax.Y) * half.X + Math.Abs(az.Y) * half.Z : r;
@@ -198,6 +305,9 @@ namespace LELEngine.Navigation
 			public bool IsCylinder;
 			public Vector3 BoundsMin;
 			public Vector3 BoundsMax;
+
+			/// <summary>A colliders' footprint (convex polygons in the plane's coordinates, read at <see cref="WorldCenter" />), or null.</summary>
+			public Vector2[][] Footprint;
 		}
 
 		#endregion
@@ -221,6 +331,7 @@ namespace LELEngine.Navigation
 				registry.Add(obstacle);
 				obstacle.Carved = false;
 				obstacle.StationaryTime = 0f;
+				obstacle.NeverMoved = true;
 				obstacle.LastPosition = obstacle.transform.position;
 				obstacle.LastRotation = obstacle.transform.rotation;
 				obstacle.LastScale = obstacle.transform.lossyScale;
@@ -257,8 +368,7 @@ namespace LELEngine.Navigation
 					continue;
 				}
 
-				obstacle.GetWorldBounds(out Vector3 min, out Vector3 max);
-				MarkTiles(min, max, surface);
+				MarkTiles(obstacle.CarvedMin, obstacle.CarvedMax, surface);
 			}
 		}
 
@@ -301,6 +411,49 @@ namespace LELEngine.Navigation
 
 		public void Update(float dt, bool playing)
 		{
+			Step(dt, false);
+		}
+
+		/// <summary>
+		///     Carves now, blocking, what is due (a playing scene's start: its obstacles are carved before its first frame, so
+		///     paths, samples and placements see the holes at once). An obstacle that has not moved since it was registered
+		///     counts as standing still whatever <see cref="NavMeshObstacle.carveOnlyStationary" /> says. Every tile waiting
+		///     is rebuilt (in parallel) and swapped in.
+		/// </summary>
+		/// <returns>The tiles looked at (rebuilt, or given their baked data back).</returns>
+		public int Settle()
+		{
+			Step(0f, true);
+			int tiles = dirty.Count;
+			while (job != null || dirty.Count > 0)
+			{
+				if (job != null)
+				{
+					try
+					{
+						job.Wait();
+					}
+					catch (AggregateException)
+					{
+						// Logged by Apply.
+					}
+
+					Apply();
+				}
+
+				if (dirty.Count > 0)
+				{
+					// Every tile waiting in one job (one snapshot of the shapes). Tiles no shape touches get their baked data back
+					// without a job: StartJob may start none.
+					StartJob(int.MaxValue);
+				}
+			}
+
+			return tiles;
+		}
+
+		private void Step(float dt, bool settling)
+		{
 			// Obstacles that moved: their old and new footprints need rebuilding.
 			foreach (NavMeshObstacle obstacle in obstacles)
 			{
@@ -317,14 +470,15 @@ namespace LELEngine.Navigation
 					obstacle.LastRotation = t.rotation;
 					obstacle.LastScale = t.lossyScale;
 					obstacle.StationaryTime = 0f;
+					obstacle.NeverMoved = false;
 				}
 				else
 				{
 					obstacle.StationaryTime += dt;
 				}
 
-				bool shouldCarve = obstacle.carving && obstacle.isActiveAndEnabled
-					&& (!obstacle.carveOnlyStationary || obstacle.StationaryTime >= obstacle.carvingTimeToStationary);
+				bool still = !obstacle.carveOnlyStationary || obstacle.StationaryTime >= obstacle.carvingTimeToStationary || (settling && obstacle.NeverMoved);
+				bool shouldCarve = obstacle.carving && obstacle.isActiveAndEnabled && still;
 				if (shouldCarve)
 				{
 					bool changed = !obstacle.Carved || obstacle.ShapeChanged
@@ -341,7 +495,17 @@ namespace LELEngine.Navigation
 						obstacle.CarvedScale = t.lossyScale;
 						obstacle.Carved = true;
 						obstacle.ShapeChanged = false;
-						obstacle.GetWorldBounds(out obstacle.CarvedMin, out obstacle.CarvedMax);
+						if (obstacle.shape == NavMeshObstacleShape.Colliders)
+						{
+							// The colliders' footprint read once, where it begins to carve.
+							ReadFootprint(obstacle);
+							NavMeshObstacle.GetFootprintBounds(obstacle.FootprintOrigin, obstacle.CarvedFootprint, out obstacle.CarvedMin, out obstacle.CarvedMax);
+						}
+						else
+						{
+							obstacle.GetWorldBounds(out obstacle.CarvedMin, out obstacle.CarvedMax);
+						}
+
 						MarkTiles(obstacle.CarvedMin, obstacle.CarvedMax, null);
 					}
 				}
@@ -354,27 +518,10 @@ namespace LELEngine.Navigation
 
 			if (job != null && job.IsCompleted)
 			{
-				List<(NavTile tile, NavMeshTileData data, bool carved)> results = job.IsFaulted ? null : job.Result;
-				if (job.IsFaulted)
-				{
-					Debug.LogException(job.Exception?.GetBaseException() ?? job.Exception);
-				}
-
-				job = null;
-				if (results != null)
-				{
-					foreach ((NavTile tile, NavMeshTileData data, bool carved) in results)
-					{
-						// The tile may have been replaced or removed meanwhile.
-						if (tile.Surface.Tiles.Length > tile.Index && tile.Surface.Tiles[tile.Index] == tile)
-						{
-							world.ReplaceTile(tile, data, carved);
-						}
-					}
-				}
+				Apply();
 			}
 
-			if (job == null && dirty.Count > 0)
+			if (job == null && dirty.Count > 0 && !settling)
 			{
 				StartJob();
 			}
@@ -383,6 +530,50 @@ namespace LELEngine.Navigation
 		#endregion
 
 		#region PrivateMethods
+
+		// The finished job's tiles swapped in.
+		private void Apply()
+		{
+			List<(NavTile tile, NavMeshTileData data, bool carved)> results = job.IsFaulted ? null : job.Result;
+			if (job.IsFaulted)
+			{
+				Debug.LogException(job.Exception?.GetBaseException() ?? job.Exception);
+			}
+
+			job = null;
+			if (results == null)
+			{
+				return;
+			}
+
+			foreach ((NavTile tile, NavMeshTileData data, bool carved) in results)
+			{
+				// The tile may have been replaced or removed meanwhile.
+				if (tile.Surface.Tiles.Length > tile.Index && tile.Surface.Tiles[tile.Index] == tile)
+				{
+					world.ReplaceTile(tile, data, carved);
+				}
+			}
+		}
+
+		// The colliders' footprint as it is now, where the obstacle stands (it carves this until it moves or changes).
+		private static void ReadFootprint(NavMeshObstacle obstacle)
+		{
+			obstacle.CarvedFootprint.Clear();
+			obstacle.CarvedFootprint.AddRange(obstacle.ReadFootprint());
+			obstacle.FootprintOrigin = obstacle.transform.position;
+			Vector2 origin = PlaneBasis.Current.ToPlane(obstacle.FootprintOrigin);
+			float reach = 0f;
+			foreach (Vector2[] polygon in obstacle.CarvedFootprint)
+			{
+				foreach (Vector2 point in polygon)
+				{
+					reach = Math.Max(reach, (point - origin).Length);
+				}
+			}
+
+			obstacle.FootprintReach = reach;
+		}
 
 		private static void AddBoxSide(ObstacleAvoidanceQuery query, in Vector3 position, in Vector3 a, in Vector3 b)
 		{
@@ -405,6 +596,26 @@ namespace LELEngine.Navigation
 		{
 			Transform t = obstacle.transform;
 			Vector3 currentScale = t.lossyScale;
+			if (obstacle.shape == NavMeshObstacleShape.Colliders)
+			{
+				// The footprint's reach from the pivot as it was read (world units).
+				float moved = (t.position - position).Length;
+				float reach = obstacle.FootprintReach;
+				if (t.rotation != rotation)
+				{
+					float turn = Math.Min(1f, Math.Abs(NavMath.QuaternionDot(t.rotation, rotation)));
+					moved += 2f * (float)Math.Acos(turn) * reach;
+				}
+
+				if (currentScale != scale)
+				{
+					float before = Math.Max(Math.Abs(scale.X), Math.Max(Math.Abs(scale.Y), Math.Abs(scale.Z)));
+					moved += before > 1e-6f ? (currentScale - scale).Length / before * reach : reach;
+				}
+
+				return moved;
+			}
+
 			// Local reach of the shape: from the pivot to its farthest point.
 			Vector3 extent = obstacle.shape == NavMeshObstacleShape.Box ? obstacle.size * 0.5f : new Vector3(obstacle.radius, obstacle.height * 0.5f, obstacle.radius);
 			Vector3 local = new Vector3(Math.Abs(obstacle.center.X), Math.Abs(obstacle.center.Y), Math.Abs(obstacle.center.Z)) + new Vector3(Math.Abs(extent.X), Math.Abs(extent.Y), Math.Abs(extent.Z));
@@ -479,12 +690,24 @@ namespace LELEngine.Navigation
 
 		private void StartJob()
 		{
+			StartJob(NavMesh.CarveTilesPerJob);
+		}
+
+		private void StartJob(int tilesAtMost)
+		{
 			// Snapshot the carving shapes in world space; the worker transforms them into each surface's space.
 			var shapes = new List<ObstacleShape>();
 			foreach (NavMeshObstacle obstacle in obstacles)
 			{
 				if (!obstacle.Carved || obstacle.destroyed)
 				{
+					continue;
+				}
+
+				if (obstacle.shape == NavMeshObstacleShape.Colliders)
+				{
+					// The footprint read when it began to carve.
+					shapes.Add(new ObstacleShape { Obstacle = obstacle, WorldCenter = obstacle.FootprintOrigin, BoundsMin = obstacle.CarvedMin, BoundsMax = obstacle.CarvedMax, Footprint = obstacle.CarvedFootprint.ToArray() });
 					continue;
 				}
 
@@ -504,7 +727,7 @@ namespace LELEngine.Navigation
 			foreach (NavTile tile in dirty)
 			{
 				batch.Add(tile);
-				if (batch.Count >= NavMesh.CarveTilesPerJob)
+				if (batch.Count >= tilesAtMost)
 				{
 					break;
 				}
@@ -539,7 +762,14 @@ namespace LELEngine.Navigation
 						continue;
 					}
 
-					local.Add(ToLocal(shape, surface));
+					if (shape.Footprint != null)
+					{
+						AddFootprint(shape, surface, local);
+					}
+					else
+					{
+						local.Add(ToLocal(shape, surface));
+					}
 				}
 
 				if (local.Count == 0)
@@ -572,6 +802,31 @@ namespace LELEngine.Navigation
 				});
 				return new List<(NavTile, NavMeshTileData, bool)>(results);
 			});
+		}
+
+		// A colliders' footprint in the surface's space: a convex polygon each, through the depth round the plane.
+		private static void AddFootprint(in ObstacleShape shape, NavSurface surface, List<CarveShape> into)
+		{
+			Matrix4 m = surface.WorldToLocal;
+			PlaneBasis basis = PlaneBasis.Current;
+			Vector3 origin = Vector3.TransformPosition(shape.WorldCenter, m);
+			float half = NavMeshObstacle.FootprintDepth * Vector3.TransformVector(basis.Normal, m).Length;
+			foreach (Vector2[] polygon in shape.Footprint)
+			{
+				if (polygon == null || polygon.Length < 3)
+				{
+					continue;
+				}
+
+				var local = new Vector2[polygon.Length];
+				for (int i = 0; i < polygon.Length; i++)
+				{
+					Vector3 point = Vector3.TransformPosition(basis.FromPlane(polygon[i], shape.WorldCenter), m);
+					local[i] = new Vector2(point.X, point.Z);
+				}
+
+				into.Add(new CarveShape { IsPolygon = true, Polygon = local, Center = origin, HalfExtents = new Vector3(0f, half, 0f) });
+			}
 		}
 
 		private static CarveShape ToLocal(in ObstacleShape shape, NavSurface surface)
