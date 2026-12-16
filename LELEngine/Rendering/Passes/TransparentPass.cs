@@ -88,6 +88,9 @@ namespace LELEngine.Rendering.Passes
 			public float DistanceSquared;
 			public ulong Order;
 
+			/// <summary>The entry's place in the collection order: the last tie-break of <see cref="SortEntries" />.</summary>
+			public int Index;
+
 			/// <summary>The renderer's local-to-world matrix (mesh and custom entries).</summary>
 			public Matrix4 World;
 
@@ -632,7 +635,8 @@ namespace LELEngine.Rendering.Passes
 					}
 
 					grabs |= grab;
-					ulong slot = (ulong)System.Math.Min(31, k * 4 + i);
+					// Overlay-major, as collected; past the 32 slots the collection order (SortEntries) still settles ties.
+					ulong slot = (ulong)System.Math.Min(31, k * mesh.SubMeshCount + i);
 					entries.Add(new Entry { Renderer = renderer, SubMesh = i, Material = overlay, Block = block, Overlay = true, Queue = overlay.renderQueue, DistanceSquared = distanceSquared, Order = renderer.Id * 64 + 32 + slot, World = world, Grab = grab, GrabCopy = -1 });
 				}
 			}
@@ -1071,12 +1075,21 @@ namespace LELEngine.Rendering.Passes
 
 		private void SortEntries()
 		{
-			// List.Sort is not stable; the order key settles ties so the order is the same every frame.
+			// List.Sort is not stable; the order key settles ties so the order is the same every frame, and where two keys
+			// are equal (a renderer's overlays past its 32 slots) the order the entries were collected in does.
+			System.Span<Entry> span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(entries);
+			for (int i = 0; i < span.Length; i++)
+			{
+				span[i].Index = i;
+			}
+
 			entries.Sort((a, b) =>
 			{
 				if (a.Queue != b.Queue) return a.Queue.CompareTo(b.Queue);
 				int byDistance = b.DistanceSquared.CompareTo(a.DistanceSquared);
-				return byDistance != 0 ? byDistance : a.Order.CompareTo(b.Order);
+				if (byDistance != 0) return byDistance;
+				int byOrder = a.Order.CompareTo(b.Order);
+				return byOrder != 0 ? byOrder : a.Index.CompareTo(b.Index);
 			});
 		}
 
