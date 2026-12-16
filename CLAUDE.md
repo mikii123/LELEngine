@@ -229,7 +229,8 @@
 
 - `notes/editor/editor-start.md`: the editor's start: the windows first, the project over frames.
 - `notes/editor/editor-scripts.md`: custom inspectors, editor windows, menu items, script domains, the leak report;
-  scene overlays (`SceneOverlay`: the Scene view's drawing of a scene's state, whatever is selected).
+  scene overlays (`SceneOverlay`: the Scene view's drawing of a scene's state, whatever is selected); `ISceneSaved`, the
+  editor scripts' hook after a scene's file is written; prefab instances' transforms drifting at every save (not fixed).
 - `notes/editor/inspector-fields.md`: serialized slots, drag and drop, polymorphism, ScriptableObjects, `[ShowIf]`,
   sliders, the inspector's icons and colours.
 - `notes/editor/multi-selection.md`: selecting several objects, multi-object editing (inspector, hierarchy, project).

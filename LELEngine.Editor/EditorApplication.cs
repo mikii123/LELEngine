@@ -3162,6 +3162,8 @@ namespace LELEngine.Editor
 			}
 
 			Debug.Log("[Editor] Saved " + assetPath);
+			// The editor scripts' hooks (what they make of the scene's contents).
+			SceneSavedHooks.Run(Scripts?.EditorAssembly, Scene, assetPath);
 
 			Action after = pendingAfterSave;
 			pendingAfterSave = null;

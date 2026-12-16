@@ -166,3 +166,17 @@
   Begin/Push is reported as an error.
 - Test hook: `menuitem=N;Tools/Item|M;Window/Other` runs `[MenuItem]`s at frames N, M (with `touchscript=` for a
   reload, `playframe=`/`stopframe=` for play mode and `buildgame=` for a player build).
+
+## Scene saved hook (2026-12-16)
+
+- `ISceneSaved` (`LELEngine.Editor/SceneSaved.cs`, Unity's EditorSceneManager.sceneSaved): every class of the editor
+  scripts that implements it (a constructor without parameters) is made and called with the scene and its path after
+  the editor wrote a scene's file (`EditorApplication.SaveSceneTo`, so the menu's Save, Save As, the CLI's `scene save`),
+  the scene still open; in the classes' name order. An exception is logged ("[Editor] Type, after X was saved: ...")
+  and the save stands. Found the way build steps are (`IPreprocessBuild`). Made for a game's assets kept from a scene's
+  contents (what a level holds, for code that runs while the scene is not loaded).
+- Seen on the way, not fixed: opening and saving a scene with nothing changed rewrites prefab instances'
+  `m_LocalPosition` / `m_LocalRotation` modifications by float noise, larger far from the world's origin (4e-4 on
+  instances under a parent at about (-1850, 0, -2700); 1e-5 near the origin): the instances' transforms seem to go
+  through world space on the way in or out. Each save moves them a little more.
+- Verified through a game: its hook wrote its asset at a CLI `scene save` (and the log line), its tests 953.
