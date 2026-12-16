@@ -109,6 +109,11 @@ namespace LELEngine.Rendering
 					{
 						return "transparent surfaces whose shader does not trace";
 					}
+
+					if (renderer.ReceiveShadows && OverlayReadsMapsOnly(renderer))
+					{
+						return "overlays whose shader does not trace";
+					}
 				}
 			}
 
@@ -184,20 +189,40 @@ namespace LELEngine.Rendering
 					continue;
 				}
 
-				ShaderProgram program = material.Program;
-				if (transparent && Lighting.TransparentShadowRays && program != null && program.RenderState.RayQueries)
-				{
-					// Its ray query variant traces this frame's shadows (Lighting.RayQueryProgram).
-					program = program.GetRayQueryVariant() ?? program;
-				}
-
-				if (program != null && program.ReadsShadowMapsOnly)
+				if (ProgramReadsMapsOnly(material.Program, transparent))
 				{
 					return true;
 				}
 			}
 
 			return false;
+		}
+
+		// An overlay of the renderer (MeshRenderer.AddOverlay) reads the maps and not the traced shadows: overlays draw in
+		// the transparent pass, with the renderer's ReceiveShadows and the transparent ray query variant.
+		private static bool OverlayReadsMapsOnly(MeshRenderer renderer)
+		{
+			for (int k = 0; k < renderer.OverlayCount; k++)
+			{
+				Material overlay = renderer.GetOverlay(k);
+				if (overlay != null && ProgramReadsMapsOnly(overlay.Program, true))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		private static bool ProgramReadsMapsOnly(ShaderProgram program, bool transparent)
+		{
+			if (transparent && Lighting.TransparentShadowRays && program != null && program.RenderState.RayQueries)
+			{
+				// Its ray query variant traces this frame's shadows (Lighting.RayQueryProgram).
+				program = program.GetRayQueryVariant() ?? program;
+			}
+
+			return program != null && program.ReadsShadowMapsOnly;
 		}
 
 		private static bool StackHasOthers(Camera camera)
