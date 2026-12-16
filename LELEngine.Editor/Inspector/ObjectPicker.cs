@@ -458,13 +458,27 @@ namespace LELEngine.Editor
 			}
 		}
 
+		/// <summary>
+		///     Closes the window. A selection made with the double click that closed it stays for its field to take
+		///     (<see cref="TakeResult" />); the field's type goes, as it may be a script type (a script reload unloads it).
+		/// </summary>
 		public static void Close()
 		{
 			open = false;
+			type = null;
 			scene = null;
 			current = null;
 			sceneEntries = null;
 			assetEntries = null;
+		}
+
+		/// <summary>Closes the window and drops a selection no field took (before a script reload: it may be a script's object).</summary>
+		public static void Reset()
+		{
+			Close();
+			result = null;
+			hasResult = false;
+			ownerKey = 0;
 		}
 
 		public static string TypeLabel(Type assetType)

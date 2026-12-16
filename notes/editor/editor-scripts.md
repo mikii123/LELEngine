@@ -135,6 +135,29 @@
   the slot before, and named the neighbouring static (`static BuilderWindow.ScreenshotFolder -> List<RaycastHit2D>`, a
   string field, for `Physics2D.hitBuffer`); `Edge` printed element i as [i - 1] (element 0 as `[]`). Both use the
   measured base now; the example paths above were printed before the fix.
+- Found with it (2026-12-16, a play session of WORKSTATION's, the user's report): "ObjectPicker.type -> Type
+  ShipDefinition". The object field's Select window kept the type of the field it last opened for after it was closed:
+  `ObjectPicker.Close` emptied the scene, the entries and the current value, not `type`, and `ClearTypeCaches` (before
+  every unload) only called `Close`. `Close` now drops `type` too; `ObjectPicker.Reset` (from `ClearTypeCaches` and the
+  project's close) also drops a selection no field took (`result`, which can be a script's object). A double click's
+  selection survives `Close` as before, for its field to take on the next draw. Built; the reload not repeated (it needs
+  the picker opened in the GUI editor).
+- The snapshot refused on WORKSTATION (2026-12-16, the user's ask): "The GC roots of the old scripts could not be read
+  from a snapshot of the process: InvalidOperationException: Could not create snapshot to process. Error 1450" (ClrMD's
+  text for PssCaptureSnapshot's VA clone failing with ERROR_NO_SYSTEM_RESOURCES). Every leak report fetched from the
+  portal (`sessions --remote`, all machines, the 12 sessions with warnings): WORKSTATION (RTX 5070 Ti, Vulkan, 32 GB) 6 of
+  6 refused, at once ("snapshot 0 ms"), from 2026-11-27 (working set 1.9 GB) to 2026-12-16 (4.2 GB); SERVER-A8 (780M,
+  Vulkan, 28 GB) 2 of 2 taken, in 7.2 and 7.5 s with 4.6 GB working sets. Measured here (scratchpad `snapprobe` of that
+  session, ClrMD 4.2's `CreateSnapshotAndAttach` as the editor calls it): the clone is charged as much commit as the
+  process's private memory while it exists (2 GB committed: the system's commit 30.07 -> 32.08 GB; 6 GB: 34.05 -> 40.07
+  GB, the system-managed page file growing the limit from 38.28 to 41.15 GB, so it was taken); a native debugger
+  attached (DEBUG_ONLY_THIS_PROCESS) changes nothing; a job's memory limit below the clone's charge ends the process
+  with a stack overflow, not an error (not WORKSTATION's case). Likely, not proven: WORKSTATION's commit limit cannot
+  take a second copy of the editor's private memory (a fixed or no page file); its private commit and limit were never
+  recorded, and NVIDIA's mappings are not ruled out. Nothing on the web names this failure. The refusal's warning now
+  says what it had to go on (`LeakRoots.Capture` / `MemoryState`): the error's text, the editor's private memory ("which
+  the copy is charged again"), the system's commit and limit and the RAM, so the next one tells. Checked through the
+  built editor (the text for a made-up refusal); a real refusal not seen here.
 - Open windows are saved (type, ImGui id, serialized fields) before a reload, before play mode and as they change
   (`Library/EditorWindows.txt`), and restored on the next frame. Their capture runs before the scene unloads, since
   references to scene objects are only written for objects of the current scene.

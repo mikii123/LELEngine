@@ -1627,7 +1627,7 @@ namespace LELEngine.Editor
 			Selected = null;
 			SelectedAsset = null;
 			AssetInspectors.Deselected();
-			ObjectPicker.Close();
+			ObjectPicker.Reset();
 			DragAndDrop.Clear();
 			CollectionDrawers.Reset();
 			AssetThumbnails.Clear();
@@ -2985,7 +2985,7 @@ namespace LELEngine.Editor
 			DragAndDrop.Clear();
 			CollectionDrawers.Reset();
 			TypeSelector.ClearCache();
-			ObjectPicker.Close();
+			ObjectPicker.Reset();
 			Edits.Cancel();
 			InlineEditors.Clear();
 			// The renderers of window captures (a view captured at another size) keep what their GI caches saw of the scene

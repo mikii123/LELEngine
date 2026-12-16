@@ -161,7 +161,12 @@ namespace LELEngine.Editor
 			try
 			{
 				long frames = Time.frameCount;
-				using DataTarget target = DataTarget.CreateSnapshotAndAttach(Environment.ProcessId);
+				using DataTarget target = Capture(report);
+				if (target == null)
+				{
+					return report;
+				}
+
 				report.SnapshotMilliseconds = watch.Elapsed.TotalMilliseconds;
 				report.SnapshotFrames = Time.frameCount - frames;
 				Captured();
@@ -303,6 +308,66 @@ namespace LELEngine.Editor
 		#endregion
 
 		#region PrivateMethods
+
+		[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+		private struct PerformanceInformation
+		{
+			public int Size;
+			public IntPtr CommitTotal, CommitLimit, CommitPeak, PhysicalTotal, PhysicalAvailable, SystemCache, KernelTotal, KernelPaged, KernelNonpaged, PageSize;
+			public int HandleCount, ProcessCount, ThreadCount;
+		}
+
+		[System.Runtime.InteropServices.DllImport("psapi.dll", SetLastError = true)]
+		private static extern bool GetPerformanceInfo(out PerformanceInformation information, int size);
+
+		/// <summary>
+		///     The snapshot of this process; null when it was refused (<see cref="Report.Error" /> says why, with the memory
+		///     it needed). Its copy of the process (a copy-on-write clone) is charged as much commit as the process's private
+		///     memory while it exists (measured: 2 GB private, the system's commit 2.0 GB higher).
+		/// </summary>
+		private static DataTarget Capture(Report report)
+		{
+			try
+			{
+				return DataTarget.CreateSnapshotAndAttach(Environment.ProcessId);
+			}
+			catch (Exception e)
+			{
+				report.Error = e.GetType().Name + ": " + e.Message + " " + MemoryState(e.Message);
+				return null;
+			}
+		}
+
+		/// <summary>
+		///     "Insufficient system resources ...; the editor's private memory 7.9 GB, which the copy is charged again; the
+		///     system's commit 26.1 of 31.8 GB, RAM 31.8 GB": what a refused snapshot had to go on.
+		/// </summary>
+		private static string MemoryState(string message)
+		{
+			var text = new StringBuilder();
+			Match code = Regex.Match(message ?? "", @"Error (\d+)");
+			if (code.Success && int.TryParse(code.Groups[1].Value, out int error))
+			{
+				text.Append(new System.ComponentModel.Win32Exception(error).Message.TrimEnd('.', ' ')).Append("; ");
+			}
+
+			try
+			{
+				using Process process = Process.GetCurrentProcess();
+				text.Append($"the editor's private memory {process.PrivateMemorySize64 / 1073741824.0:0.0} GB, which the copy is charged again");
+				if (GetPerformanceInfo(out PerformanceInformation info, System.Runtime.InteropServices.Marshal.SizeOf<PerformanceInformation>()))
+				{
+					double page = (long)info.PageSize / 1073741824.0;
+					text.Append($"; the system's commit {(long)info.CommitTotal * page:0.0} of {(long)info.CommitLimit * page:0.0} GB, RAM {(long)info.PhysicalTotal * page:0.0} GB");
+				}
+			}
+			catch (Exception)
+			{
+				// The numbers are a help, not the report.
+			}
+
+			return text.ToString();
+		}
 
 		/// <summary>
 		///     A root that keeps its object alive: strong, pinned, sized and dependent handles, ref-counted ones with refs,
