@@ -60,6 +60,10 @@
   `Overlay` true: `DrawMaterialEntry` sets the entry's block, not the renderer's). The renderer's own opaque parts keep
   their path (GPU-driven where they can be): the overlay adds draws, it changes nothing of them. A part of a static
   batch leaves the batch when it gets one. Sorted where the renderer is, after its own transparent parts among equals.
+- (2026-12-16) The overlays' order keys were `k * 4 + sub-mesh` clamped to 31: with 5 or more opaque sub-meshes two
+  overlays' entries had the same key (overlay 0 / sub-mesh 4, overlay 1 / sub-mesh 0), and the unstable sort could swap
+  them from frame to frame (a flicker where blended layers overlap). Now `k * SubMeshCount + sub-mesh` (overlay-major,
+  as collected), and `SortEntries` breaks any tie left (past the 32 slots) by the order entries were collected in.
 - Lying on the surface: the overlay's geometry is the mesh's, so a shader that writes `gl_Position` as the opaque
   passes do (`invariant gl_Position;`, `projectionMatrix * viewMatrix * modelMatrix * vec4(vPosition, 1.0)`) lies on
   it under `ZTest LEqual`; a hair of depth pulled towards the camera (the outline shader's way, `clip.z` from a pushed
