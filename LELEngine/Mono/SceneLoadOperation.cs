@@ -274,7 +274,7 @@ namespace LELEngine
 		/// <summary>
 		///     Main thread: a load cancelled while it still waits in the loading thread's queue is cancelled now (the thread
 		///     will not read it). False when its read has begun (it ends as a read scene, discarded then) or it is not
-		///     cancelled.
+		///     cancelled. True: the caller takes it out of the list, then raises <see cref="Completed" /> (<see cref="MarkCancelled" />).
 		/// </summary>
 		internal bool TryDropQueued()
 		{
@@ -288,7 +288,6 @@ namespace LELEngine
 				state = LoadState.Cancelled;
 			}
 
-			MarkCancelled();
 			return true;
 		}
 

@@ -18,6 +18,11 @@
   cancelled and reads nothing (`Read` returns). Test: a game's test holds the loading thread on a first load through
   `SceneManager.SceneRead`, cancels a second one in the queue and asks for a third: the third activates (it stayed
   `Loaded, 100%` before the fix).
+- A cancelled load leaves the operations list before its `Completed` runs (2026-12-16), as a failed or activated one
+  already did: the queued drop, the discards of a cancelled read scene in `UpdateOperations` and `UnloadScene` raised
+  it first, so a handler that loaded or unloaded scenes changed the list under the loop (`UnloadAll` from a handler:
+  `ArgumentOutOfRangeException` at the `RemoveAt` after it; an unload of an earlier load: the wrong element removed, a
+  pending load skipped for the frame).
 - Hosts call `SceneManager.Update()` and `UpdateScenes(dt)` every frame (all loaded scenes phase by phase, one
   fixed-step accumulator; each scene keeps its own Physics2D world), draw `GetRenderLists`, and set `Lifecycle`
   (`StartLifecycle(true)` in the player, Edit / Play in the editor). `Camera.main` and `DirectionalLight.This` go
