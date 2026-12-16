@@ -176,7 +176,8 @@
 - `notes/physics/navigation.md`: scene navigation: agent types, bakes from 2D colliders, bake obstacles, bounds volumes;
   Bounds Shape Outline (the ground the convex outline round what the scene holds, widened by Padding) and the baked
   outline kept per navmesh (`SceneNavMesh.Reach`); carving obstacles wrapped by bakes uncut and carved before a playing
-  scene's first frame (`NavMeshCarver.Settle`), the obstacle's Colliders shape (2026-12-16).
+  scene's first frame (`NavMeshCarver.Settle`), the obstacle's Colliders shape; the carver never writes an obstacle's
+  transform (it drifted the local values at every job, 2026-12-16).
 - `notes/physics/navigation-areas.md`: navigation areas (names, costs), cylinder modifier volumes.
 - `notes/physics/collision-avoidance-orca.md`: ORCA written for the engine (`Orca.Solve`: discs, capsules, shares and
   horizons per neighbour, one-sided walls, the rule of the road), the neighbour grid (`NeighbourGrid`), a navmesh's
@@ -230,7 +231,7 @@
 - `notes/editor/editor-start.md`: the editor's start: the windows first, the project over frames.
 - `notes/editor/editor-scripts.md`: custom inspectors, editor windows, menu items, script domains, the leak report;
   scene overlays (`SceneOverlay`: the Scene view's drawing of a scene's state, whatever is selected); `ISceneSaved`, the
-  editor scripts' hook after a scene's file is written; prefab instances' transforms drifting at every save (not fixed).
+  editor scripts' hook after a scene's file is written.
 - `notes/editor/inspector-fields.md`: serialized slots, drag and drop, polymorphism, ScriptableObjects, `[ShowIf]`,
   sliders, the inspector's icons and colours.
 - `notes/editor/multi-selection.md`: selecting several objects, multi-object editing (inspector, hierarchy, project).

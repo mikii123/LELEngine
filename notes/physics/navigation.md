@@ -197,3 +197,13 @@
   in 19-31 ms; 600 obstacles, 183 tiles in 75-99 ms (before one job for all: 38-62 and 114-124 ms in jobs of 32 tiles).
   Their outlines baked with the obstacles in place of the colliders lie within 1-2 units of the colliders' outlines.
   Not checked: the GUI editor by hand, the Colliders shape in a level.
+- The carver wrote obstacles' transforms (fixed 2026-12-16): every job snapshot each carving box / cylinder obstacle at
+  its carved pose by setting its transform's world `position` / `rotation` there and back. Each set goes through the
+  parent's inverse, so the local values took float noise at every job (in edit mode too, the carver running there):
+  objects under a parent far from the origin drifted most (4e-4 a save cycle at about (-1850, 0, -2700)), and a scene
+  saved after them held the drift. The shape is now taken once where the obstacle begins to carve (`CarvedCenter`,
+  `CarvedAxisX` / `Z`, `CarvedHalfExtents`, `CarvedRadius`, as the Colliders footprint already was) and the transform is
+  never written. A game's test (`SceneNavigationTests.CarvingNeverWritesAnObstaclesTransform`: a box obstacle under a
+  turned parent at (-1850, 0, -2716), six rebuilds by another obstacle switched on and off): its local position and
+  rotation exactly as set; with the old snapshot it fails (-0.5837222 became -0.58358765). Two levels opened, played,
+  carved in edit mode and saved: their files unchanged to the byte.

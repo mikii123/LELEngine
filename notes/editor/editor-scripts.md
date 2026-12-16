@@ -175,8 +175,9 @@
   the scene still open; in the classes' name order. An exception is logged ("[Editor] Type, after X was saved: ...")
   and the save stands. Found the way build steps are (`IPreprocessBuild`). Made for a game's assets kept from a scene's
   contents (what a level holds, for code that runs while the scene is not loaded).
-- Seen on the way, not fixed: opening and saving a scene with nothing changed rewrites prefab instances'
-  `m_LocalPosition` / `m_LocalRotation` modifications by float noise, larger far from the world's origin (4e-4 on
-  instances under a parent at about (-1850, 0, -2700); 1e-5 near the origin): the instances' transforms seem to go
-  through world space on the way in or out. Each save moves them a little more.
+- Seen on the way (fixed the same day): opening and saving a scene with nothing changed rewrote prefab instances'
+  `m_LocalPosition` / `m_LocalRotation` modifications by float noise, larger far from the world's origin (4e-4 under a
+  parent at about (-1850, 0, -2700); 1e-5 near the origin). Not the scene's load or save: the navmesh carver moved every
+  carving box / cylinder obstacle's transform to its carved pose and back through world space at every job, edit mode
+  included (`notes/physics/navigation.md`, "Carving obstacles").
 - Verified through a game: its hook wrote its asset at a CLI `scene save` (and the log line), its tests 953.

@@ -83,6 +83,13 @@ namespace LELEngine.Navigation
 		internal Vector3 CarvedMin;
 		internal Vector3 CarvedMax;
 
+		// The box or cylinder carved, in world space, as it stood when it began to carve (GetWorldShape then).
+		internal Vector3 CarvedCenter;
+		internal Vector2 CarvedAxisX;
+		internal Vector2 CarvedAxisZ;
+		internal Vector3 CarvedHalfExtents;
+		internal float CarvedRadius;
+
 		/// <summary>The <see cref="NavMeshObstacleShape.Colliders" /> footprint carved: convex polygons in the simulation plane's coordinates.</summary>
 		internal readonly List<Vector2[]> CarvedFootprint = new List<Vector2[]>();
 
@@ -503,6 +510,8 @@ namespace LELEngine.Navigation
 						}
 						else
 						{
+							// The shape as it stands now, where it carves from (read again only when it moves or changes).
+							obstacle.GetWorldShape(out obstacle.CarvedCenter, out obstacle.CarvedAxisX, out obstacle.CarvedAxisZ, out obstacle.CarvedHalfExtents, out obstacle.CarvedRadius);
 							obstacle.GetWorldBounds(out obstacle.CarvedMin, out obstacle.CarvedMax);
 						}
 
@@ -711,16 +720,13 @@ namespace LELEngine.Navigation
 					continue;
 				}
 
-				Transform t = obstacle.transform;
-				Vector3 position = t.position;
-				Quaternion rotation = t.rotation;
-				t.position = obstacle.CarvedPosition;
-				t.rotation = obstacle.CarvedRotation;
-				obstacle.GetWorldShape(out Vector3 c, out Vector2 ax, out Vector2 az, out Vector3 half, out float r);
-				obstacle.GetWorldBounds(out Vector3 min, out Vector3 max);
-				t.position = position;
-				t.rotation = rotation;
-				shapes.Add(new ObstacleShape { Obstacle = obstacle, WorldCenter = c, AxisX = ax, AxisZ = az, HalfExtents = half, Radius = r, IsCylinder = obstacle.shape == NavMeshObstacleShape.Capsule, BoundsMin = min, BoundsMax = max });
+				// The shape taken where it began to carve (its transform is never written: moving it there and back went
+				// through world space and left float noise in the local values, more far from the origin, at every job).
+				shapes.Add(new ObstacleShape
+				{
+					Obstacle = obstacle, WorldCenter = obstacle.CarvedCenter, AxisX = obstacle.CarvedAxisX, AxisZ = obstacle.CarvedAxisZ, HalfExtents = obstacle.CarvedHalfExtents,
+					Radius = obstacle.CarvedRadius, IsCylinder = obstacle.shape == NavMeshObstacleShape.Capsule, BoundsMin = obstacle.CarvedMin, BoundsMax = obstacle.CarvedMax
+				});
 			}
 
 			var batch = new List<NavTile>();
