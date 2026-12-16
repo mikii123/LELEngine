@@ -312,8 +312,8 @@ namespace LELEngine
 				if (operation.Scene == scene && !operation.IsDone)
 				{
 					operation.Cancel();
-					DiscardPending(operation);
 					operations.Remove(operation);
+					DiscardPending(operation);
 					ReleaseAssets();
 					return;
 				}
@@ -711,7 +711,9 @@ namespace LELEngine
 						// never got further, and no scene asked for after it activated).
 						if (operation.TryDropQueued())
 						{
+							// Out of the list before Completed runs (a handler may load or unload scenes).
 							operations.RemoveAt(i--);
+							operation.MarkCancelled();
 							continue;
 						}
 
@@ -724,8 +726,8 @@ namespace LELEngine
 					case SceneLoadOperation.LoadState.Preparing:
 						if (operation.CancelRequested)
 						{
-							DiscardPending(operation);
 							operations.RemoveAt(i--);
+							DiscardPending(operation);
 							ReleaseAssets();
 							continue;
 						}
@@ -747,8 +749,8 @@ namespace LELEngine
 
 				if (operation.CancelRequested)
 				{
-					DiscardPending(operation);
 					operations.RemoveAt(i--);
+					DiscardPending(operation);
 					ReleaseAssets();
 					continue;
 				}
