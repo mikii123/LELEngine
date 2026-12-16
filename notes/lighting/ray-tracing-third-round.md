@@ -33,7 +33,8 @@
 - Directional shadow maps only for what reads them (`RayTracingSettings.SkipUnneededShadowMaps`, on; with the sun
   traced): `DirectionalShadowMapReaders.Decide` (per frame, before the shadow pass) gives `All` (every caster: the other
   cameras of a stack, clouds, lit particle outputs that receive shadows, a transparent renderer whose program does not
-  trace, an opaque one whose program reads only the maps: `ShaderProgram.ReadsShadowMapsOnly`, a game's own shaders),
+  trace, a renderer's overlay (`MeshRenderer.AddOverlay`) whose program does not trace (2026-12-16: overlays were not
+  looked at, so a lit overlay over an opaque renderer read maps that were not drawn), an opaque one whose program reads only the maps: `ShaderProgram.ReadsShadowMapsOnly`, a game's own shaders),
   `Untraced` (only the casters the rays do not see: transparent casters' tint, particle casters, casters that draw their
   own shadow such as impostors) or `None` (the pass draws nothing, the maps are null). `ShadowPass` leaves the opaque
   buckets out for `Untraced` (the culling dispatches stay: the own-pass buckets read them); the traced receivers
