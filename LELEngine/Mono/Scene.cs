@@ -460,12 +460,17 @@ namespace LELEngine
 				}
 			}
 
-			// Navigation step (agents move, obstacles carve) between Update and LateUpdate, as in Unity.
+			// Navigation step (agents move, obstacles carve) between Update and LateUpdate, as in Unity: once a frame for every
+			// scene (the navigation world, the carver and the crowd are shared by the loaded scenes).
 			using (FrameProfiler.Begin("Navigation"))
 			{
-				for (int s = 0; s < scenes.Count; s++)
+				try
 				{
-					scenes[s].NavigationPhase(deltaTime);
+					Navigation.NavMesh.Update(scenes, deltaTime);
+				}
+				catch (Exception e)
+				{
+					Debug.LogException(e);
 				}
 			}
 
@@ -896,23 +901,6 @@ namespace LELEngine
 			if (ms >= 1.0)
 			{
 				FrameProfiler.Event("callback", component.GetType().Name + "." + callback, ms, "on '" + component.gameObject?.Name + "'");
-			}
-		}
-
-		private void NavigationPhase(float deltaTime)
-		{
-			if (!LifecycleStarted)
-			{
-				return;
-			}
-
-			try
-			{
-				Navigation.NavMesh.Update(this, deltaTime);
-			}
-			catch (Exception e)
-			{
-				Debug.LogException(e);
 			}
 		}
 

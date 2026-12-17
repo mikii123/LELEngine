@@ -167,3 +167,13 @@
   (counted as underruns) and, `Consume` never moving the window on, the ring stayed full and nothing more was decoded.
   A streamed voice's position now keeps counting past the end (the reader wraps); in-memory voices wrap as before.
   Checked by reading and the build only (not listened to, no offline render).
+
+## The engine's own resampler (a device refusing AUTOCONVERTPCM) (2026-12-17)
+
+- `WasapiDevice.Fill`'s conversion path (used only when the device refuses AUTOCONVERTPCM: "converted by the engine" in
+  the output's line) kept only the last two rendered frames between calls while every call rendered two more than it
+  read: the frames rendered and not read yet were dropped, the position fell two frames before the buffer's start each
+  call and the third call indexed before it (`IndexOutOfRangeException`: the audio thread ended, silence, the mixer's
+  command queue never drained again). Now it keeps the frames from the one the position stands on and renders only up
+  to the frame the last device frame reads next, so the renderer advances exactly as the device consumes. Checked by
+  reading, a trace at step 1 and 480 frames, and the build (no device here).

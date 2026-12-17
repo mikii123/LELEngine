@@ -631,11 +631,36 @@ namespace LELEngine.Audio
 					return;
 				}
 
-				// Rate: how many renderer frames these device frames need (linear resampling, continuous position).
-				int needed = (int)Math.Ceiling(frames * (double)SampleRate / streamRate) + 2;
-				if (resampleSource == null || resampleSource.Length < (needed + 2) * Channels)
+				double step = SampleRate / (double)streamRate;
+				if (streamRate == SampleRate)
 				{
-					resampleSource = new float[(needed + 2) * Channels + 1024];
+					step = 1.0;
+				}
+
+				// Keep the source frames from the one the position stands on (linear resampling, continuous position): every
+				// rendered frame is read once. Keeping only the last two dropped the frames rendered but not read yet, so the
+				// position fell behind the buffer's start by two frames a call and indexed before it (the thread died).
+				int keep = Math.Clamp((int)Math.Floor(resamplePosition), 0, resampleSourceFrames);
+				int tail = resampleSourceFrames - keep;
+				if (keep > 0 && tail > 0)
+				{
+					Array.Copy(resampleSource, keep * Channels, resampleSource, 0, tail * Channels);
+				}
+
+				resamplePosition -= keep;
+				resampleSourceFrames = tail;
+
+				// The renderer frames these device frames read: up to the last one's next frame.
+				int needed = (int)Math.Floor(resamplePosition + (frames - 1) * step) + 2;
+				if (resampleSource == null || resampleSource.Length < needed * Channels)
+				{
+					float[] grown = new float[needed * Channels + 1024];
+					if (resampleSource != null && resampleSourceFrames > 0)
+					{
+						Array.Copy(resampleSource, grown, resampleSourceFrames * Channels);
+					}
+
+					resampleSource = grown;
 				}
 
 				if (converted == null || converted.Length < frames * streamChannels)
@@ -643,27 +668,12 @@ namespace LELEngine.Audio
 					converted = new float[frames * streamChannels];
 				}
 
-				// Keep the last two source frames for interpolation continuity.
-				int carry = Math.Min(resampleSourceFrames, 2);
-				if (carry > 0 && resampleSourceFrames > carry)
+				while (resampleSourceFrames < needed)
 				{
-					Array.Copy(resampleSource, (resampleSourceFrames - carry) * Channels, resampleSource, 0, carry * Channels);
-					resamplePosition -= resampleSourceFrames - carry;
-				}
-
-				resampleSourceFrames = carry;
-				while (resampleSourceFrames < needed + carry)
-				{
-					int count = Math.Min(needed + carry - resampleSourceFrames, MaxBlockFrames);
+					int count = Math.Min(needed - resampleSourceFrames, MaxBlockFrames);
 					output.RenderBlock(count);
 					Array.Copy(output.block, 0, resampleSource, resampleSourceFrames * Channels, count * Channels);
 					resampleSourceFrames += count;
-				}
-
-				double step = SampleRate / (double)streamRate;
-				if (streamRate == SampleRate)
-				{
-					step = 1.0;
 				}
 
 				for (int frame = 0; frame < frames; frame++)
