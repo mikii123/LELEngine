@@ -159,6 +159,15 @@
   game build of a project with audio after the change, the GUI editor's Project Settings > Audio tab, the main
   editor's own windows with the studio open.
 
+## Looping streamed voices past their first pass (2026-12-17)
+
+- A voice of a looping instrument on a Streaming sound went silent after one pass: `EventPlayback.WrapPosition` wrapped
+  its position back to the start, but its `StreamingReader` numbers frames without wrapping (the decoder seeks to 0 and
+  writes on past `Sample.Frames`), so the wrapped position fell before the reader's window: every fetch read silence
+  (counted as underruns) and, `Consume` never moving the window on, the ring stayed full and nothing more was decoded.
+  A streamed voice's position now keeps counting past the end (the reader wraps); in-memory voices wrap as before.
+  Checked by reading and the build only (not listened to, no offline render).
+
 ## The engine's own resampler (a device refusing AUTOCONVERTPCM) (2026-12-17)
 
 - `WasapiDevice.Fill`'s conversion path (used only when the device refuses AUTOCONVERTPCM: "converted by the engine" in
