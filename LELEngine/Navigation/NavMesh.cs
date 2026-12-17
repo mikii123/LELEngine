@@ -349,18 +349,49 @@ namespace LELEngine.Navigation
 			Surfaces.Remove(surface);
 		}
 
-		/// <summary>One navigation step: moved surfaces, obstacle carving and the agents.</summary>
-		internal static void Update(Scene scene, float deltaTime)
+		/// <summary>
+		///     One navigation step for the scenes loaded together: every started scene's baked navmeshes synced, then once for
+		///     all of them (the navigation world, the carver and the crowd are shared) moved surfaces, obstacle carving and
+		///     the agents (when a scene plays). Stepped scene by scene, the agents moved and the obstacles' stationary time
+		///     ran once per loaded scene every frame (twice as fast with a DontDestroyOnLoad scene).
+		/// </summary>
+		internal static void Update(IReadOnlyList<Scene> scenes, float deltaTime)
 		{
 			long start = System.Diagnostics.Stopwatch.GetTimestamp();
-			SceneNavigation.Sync(scene);
+			bool started = false;
+			bool playing = false;
+			for (int s = 0; s < scenes.Count; s++)
+			{
+				Scene scene = scenes[s];
+				if (scene == null || !scene.LifecycleStarted)
+				{
+					continue;
+				}
+
+				started = true;
+				playing |= scene.IsPlaying;
+				try
+				{
+					SceneNavigation.Sync(scene);
+				}
+				catch (Exception e)
+				{
+					Debug.LogException(e);
+				}
+			}
+
+			if (!started)
+			{
+				return;
+			}
+
 			foreach (NavMeshSurface surface in Surfaces)
 			{
 				surface.SyncTransform();
 			}
 
-			Carver.Update(deltaTime, scene.IsPlaying);
-			if (scene.IsPlaying)
+			Carver.Update(deltaTime, playing);
+			if (playing)
 			{
 				Crowd.Update(deltaTime);
 			}
