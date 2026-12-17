@@ -2174,7 +2174,9 @@ namespace LELEngine.Audio
 			long frames = voice.Sample.Frames;
 			if (voice.Loop)
 			{
-				if (frames > 0 && voice.Position >= frames)
+				// A streamed voice keeps counting past the end: its reader numbers its frames without wrapping (the decoder
+				// wraps), so a wrapped position fell before the reader's window and read silence for good.
+				if (voice.Stream == null && frames > 0 && voice.Position >= frames)
 				{
 					voice.Position %= frames;
 				}
