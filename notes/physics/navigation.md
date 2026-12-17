@@ -207,6 +207,15 @@
   turned parent at (-1850, 0, -2716), six rebuilds by another obstacle switched on and off): its local position and
   rotation exactly as set; with the old snapshot it fails (-0.5837222 became -0.58358765). Two levels opened, played,
   carved in edit mode and saved: their files unchanged to the byte.
+- Carving missed a coarse navmesh (fixed 2026-12-17; a game's report: one of a level's two navmeshes "lifted up", most
+  obstacles not carving it). A floor is stored at the top of its ground's voxel, one cell height over the surface: with
+  voxels from the agent's radius (cell = radius / 3, height half of it) a radius-15 agent's navmesh lies 2.5 over the
+  plane, a radius-6 one's 1. The markers (`MarkCylinderArea`, `MarkOrientedBoxArea`, `MarkConvexArea`) took a cell only
+  when the shape reached its stored floor, so a rock of the plane whose top stayed under 2.5 carved the small navmesh and
+  not the large one. A shape now counts when it reaches the floor's own cell (`y > maxy + 1` skips). A game's test
+  (`SceneNavigationTests.AFlatObstacleInThePlaneCarvesEveryAgentsNavMesh`: a box 0.4 high in the plane carves both
+  agents' navmeshes; the large one failed before); the game's suite (957). The lift itself (where the navmesh is drawn
+  and sampled) is unchanged.
 
 ## The navigation step once a frame for the scenes loaded together (2026-12-17)
 
