@@ -356,6 +356,10 @@ namespace LELEngine.Editor
 			{
 				Enabled = () => Scene != null && !IsPlaying, SeparatorBefore = true
 			});
+			all.Add(new EditorAction("Edit/Prefab/Remove Unused Overrides In Scene", () => RemoveUnusedOverridesInScene())
+			{
+				Enabled = () => Scene != null && !IsPlaying && Stage == null
+			});
 			all.Add(new EditorAction("Edit/Navigation/Clear Scene NavMeshes", ClearSceneNavigation)
 			{
 				Enabled = () => Scene?.Settings.Navigation?.NavMesh != null && !IsPlaying

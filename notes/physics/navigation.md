@@ -226,3 +226,5 @@
   sooner. Now `NavMesh.Update(scenes, dt)` syncs every started scene's baked navmeshes (`SceneNavigation.Sync`), then
   steps surfaces, carving and the crowd once (the crowd when any of them plays); nothing runs while no scene has started,
   as before. One scene loaded: unchanged. Checked by reading and the build only (no game run).
+- A switched-off NavMeshObstacle (or agent) no longer keeps its object's colliders out of a scene bake (2026-12-17):
+  only one that is on carves, so only that one stands in for them (`SceneNavigation.IsAgentOrObstacle`).

@@ -342,6 +342,29 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>Breaks an instance's link to its prefab (one undo step).</summary>
+		/// <summary>
+		///     Drops every prefab instance's unused overrides in the open scene (what names a part its prefab lost), one undo
+		///     step; logs the number.
+		/// </summary>
+		public int RemoveUnusedOverridesInScene()
+		{
+			int count = 0;
+			if (Scene == null)
+			{
+				return 0;
+			}
+
+			RecordStructural("Remove Unused Overrides", () =>
+			{
+				foreach (GameObject go in new List<GameObject>(Scene.GameObjects))
+				{
+					count += PrefabUtility.RemoveUnusedOverrides(go);
+				}
+			});
+			Debug.Log($"[Prefab] {count} unused overrides removed");
+			return count;
+		}
+
 		public void UnpackPrefab(GameObject root, PrefabUnpackMode mode)
 		{
 			if (!PrefabUtility.IsPrefabInstanceRoot(root))

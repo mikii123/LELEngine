@@ -438,7 +438,8 @@ namespace LELEngine.Navigation
 		{
 			foreach (Behaviour component in go.Components)
 			{
-				if (component is NavMeshAgent || component is NavMeshObstacle)
+				// Only one that is on: a switched-off obstacle carves nothing, so its object's colliders are the bake's again.
+				if ((component is NavMeshAgent || component is NavMeshObstacle) && component.enabled)
 				{
 					return true;
 				}

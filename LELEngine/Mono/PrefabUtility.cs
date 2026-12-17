@@ -130,6 +130,24 @@ namespace LELEngine
 			return obj?.prefabInstance != null;
 		}
 
+		/// <summary>
+		///     Drops the overrides an instance keeps that name nothing of its prefab any more (Unity's Remove Unused Overrides:
+		///     a value overridden on a component or object the prefab has lost since), leaving every other override as it is.
+		///     The number dropped.
+		/// </summary>
+		public static int RemoveUnusedOverrides(GameObject instanceRoot)
+		{
+			PrefabInstance instance = instanceRoot?.prefabInstance;
+			if (instance == null || instance.Root != instanceRoot)
+			{
+				return 0;
+			}
+
+			int count = instance.UnusedModifications.Count;
+			instance.UnusedModifications.Clear();
+			return count;
+		}
+
 		/// <summary>The root of an outermost prefab instance.</summary>
 		public static bool IsPrefabInstanceRoot(GameObject go)
 		{

@@ -62,3 +62,11 @@
   unpack, runtime instantiate, missing prefab round trip, cycles, Resources.Load), scripted editor runs (hooks
   `instantiateprefab=`, `openprefab=`, `createprefab=`, `setfield=`, `applyprefab=`, `undoat=`, `replacetext=`, ...;
   screenshots), a game build and the player's log.
+
+## Remove Unused Overrides (2026-12-17)
+
+- `PrefabUtility.RemoveUnusedOverrides(root)` drops an instance's overrides that name nothing of its prefab any more (a
+  component or object the prefab lost since: kept as unused modifications and written back at every save), the rest
+  untouched; Edit > Prefab > Remove Unused Overrides In Scene does it for every instance of the open scene, one undo
+  step, and logs the number (Unity's Remove Unused Overrides). Before, only Revert All cleared them, with every other
+  override. Used on a game's level: ten "obstacle off" overrides of a component its prefab no longer had, removed.
