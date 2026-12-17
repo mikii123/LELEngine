@@ -207,3 +207,12 @@
   turned parent at (-1850, 0, -2716), six rebuilds by another obstacle switched on and off): its local position and
   rotation exactly as set; with the old snapshot it fails (-0.5837222 became -0.58358765). Two levels opened, played,
   carved in edit mode and saved: their files unchanged to the byte.
+
+## The navigation step once a frame for the scenes loaded together (2026-12-17)
+
+- `Scene.UpdateScenes` called `NavMesh.Update` once per loaded scene, and each call stepped the shared carver and crowd
+  (`NavMesh.Carver`, `NavMesh.Crowd`: one for every scene) with the frame's time: with a DontDestroyOnLoad scene or an
+  additive scene loaded, agents moved twice (or N times) as far a frame and carving obstacles became stationary that much
+  sooner. Now `NavMesh.Update(scenes, dt)` syncs every started scene's baked navmeshes (`SceneNavigation.Sync`), then
+  steps surfaces, carving and the crowd once (the crowd when any of them plays); nothing runs while no scene has started,
+  as before. One scene loaded: unchanged. Checked by reading and the build only (no game run).
