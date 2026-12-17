@@ -158,3 +158,13 @@
   a project with `Assets/Audio/Game.lelaudio` moved it on load (meta gone, 1 event in the Master bank). Not checked: a
   game build of a project with audio after the change, the GUI editor's Project Settings > Audio tab, the main
   editor's own windows with the studio open.
+
+## The engine's own resampler (a device refusing AUTOCONVERTPCM) (2026-12-17)
+
+- `WasapiDevice.Fill`'s conversion path (used only when the device refuses AUTOCONVERTPCM: "converted by the engine" in
+  the output's line) kept only the last two rendered frames between calls while every call rendered two more than it
+  read: the frames rendered and not read yet were dropped, the position fell two frames before the buffer's start each
+  call and the third call indexed before it (`IndexOutOfRangeException`: the audio thread ended, silence, the mixer's
+  command queue never drained again). Now it keeps the frames from the one the position stands on and renders only up
+  to the frame the last device frame reads next, so the renderer advances exactly as the device consumes. Checked by
+  reading, a trace at step 1 and 480 frames, and the build (no device here).
