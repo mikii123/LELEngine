@@ -90,9 +90,7 @@ namespace LELEngine.Navigation.Builder
 
 		/// <summary>
 		///     Cells inside a vertical cylinder (local space) get the area (0 carves them out). A cell counts when the
-		///     shape overlaps the <paramref name="clearance" /> cells above its floor (the space an agent stands in), the
-		///     floor's own cell included: a floor is stored at the top of its ground's voxel, a cell over the surface (a
-		///     large agent's coarse voxels lift its navmesh by their height), so a shape reaching the surface stands on it.
+		///     shape overlaps the <paramref name="clearance" /> cells above its floor (the space an agent stands in).
 		/// </summary>
 		public void MarkCylinderArea(Vector3 position, float radius, float height, int clearance, byte area)
 		{
@@ -130,7 +128,7 @@ namespace LELEngine.Navigation.Builder
 
 					int index = x + z * Width;
 					int y = Heights[index];
-					if (y == EmptyHeight || y < miny - clearance || y > maxy + 1)
+					if (y == EmptyHeight || y < miny - clearance || y > maxy)
 					{
 						continue;
 					}
@@ -184,7 +182,7 @@ namespace LELEngine.Navigation.Builder
 
 					int index = x + z * Width;
 					int y = Heights[index];
-					if (y == EmptyHeight || y < miny - clearance || y > maxy + 1)
+					if (y == EmptyHeight || y < miny - clearance || y > maxy)
 					{
 						continue;
 					}
@@ -277,7 +275,7 @@ namespace LELEngine.Navigation.Builder
 
 					int index = x + z * Width;
 					int y = Heights[index];
-					if (y == EmptyHeight || y < miny - clearance || y > maxy + 1)
+					if (y == EmptyHeight || y < miny - clearance || y > maxy)
 					{
 						continue;
 					}

@@ -276,8 +276,11 @@ namespace LELEngine.Navigation.Builder
 					if (smin < 0f) smin = 0f;
 					if (smax > by) smax = by;
 
-					int ismin = Math.Clamp((int)Math.Floor(smin * ich), 0, Heightfield.MaxHeight);
-					int ismax = Math.Clamp((int)Math.Ceiling(smax * ich), ismin + 1, Heightfield.MaxHeight);
+					// The span's top is the surface's highest point (ceil); a span is at least a cell, grown downwards. Grown
+					// upwards (Recast's ismin + 1), a flat surface lying on a cell boundary (a plane bake's ground, one cell over
+					// the bounds' bottom) stood a whole cell high: the navmesh floated a cell height over its ground.
+					int ismax = Math.Clamp((int)Math.Ceiling(smax * ich), 1, Heightfield.MaxHeight);
+					int ismin = Math.Clamp(Math.Min((int)Math.Floor(smin * ich), ismax - 1), 0, Heightfield.MaxHeight);
 					hf.AddSpan(x, z, ismin, ismax, area, flagMergeThreshold);
 				}
 			}

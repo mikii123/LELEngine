@@ -207,15 +207,16 @@
   turned parent at (-1850, 0, -2716), six rebuilds by another obstacle switched on and off): its local position and
   rotation exactly as set; with the old snapshot it fails (-0.5837222 became -0.58358765). Two levels opened, played,
   carved in edit mode and saved: their files unchanged to the byte.
-- Carving missed a coarse navmesh (fixed 2026-12-17; a game's report: one of a level's two navmeshes "lifted up", most
-  obstacles not carving it). A floor is stored at the top of its ground's voxel, one cell height over the surface: with
-  voxels from the agent's radius (cell = radius / 3, height half of it) a radius-15 agent's navmesh lies 2.5 over the
-  plane, a radius-6 one's 1. The markers (`MarkCylinderArea`, `MarkOrientedBoxArea`, `MarkConvexArea`) took a cell only
-  when the shape reached its stored floor, so a rock of the plane whose top stayed under 2.5 carved the small navmesh and
-  not the large one. A shape now counts when it reaches the floor's own cell (`y > maxy + 1` skips). A game's test
-  (`SceneNavigationTests.AFlatObstacleInThePlaneCarvesEveryAgentsNavMesh`: a box 0.4 high in the plane carves both
-  agents' navmeshes; the large one failed before); the game's suite (957). The lift itself (where the navmesh is drawn
-  and sampled) is unchanged.
+- A plane bake's navmesh floated a cell height over its ground, and carving missed it (fixed 2026-12-17; a game's
+  report: one of a level's two navmeshes visibly lifted, most obstacles not carving it). The bake's bounds start one cell
+  under the plane, so the ground lies exactly on a cell boundary; the rasterizer took a span floor(bottom)..ceil(top) at
+  least a cell high grown upwards (Recast's ismin + 1), so a flat ground on a boundary got a span one cell above it:
+  the floor at 1 for a radius-6 agent (cells 2 x 1), 2.5 for a radius-15 one (5 x 2.5). Obstacles in the plane whose
+  top stayed under that floor carved nothing. Now a span's top is the surface's top (ceil) and a span is grown
+  downwards (`Heightfield`: ismin = min(floor, ismax - 1)): both navmeshes lie on the plane. (A first attempt that day
+  only let the carve markers take the floor's cell under it; reverted.) A game's test
+  (`SceneNavigationTests.AFlatObstacleInThePlaneCarvesEveryAgentsNavMesh`: both navmeshes at y 0, a box 0.4 high carving
+  both); a game's level baked again and played in a batch editor: both navmeshes at y 0, every carving rock cut in both.
 
 ## The navigation step once a frame for the scenes loaded together (2026-12-17)
 
