@@ -2291,6 +2291,13 @@ namespace LELEngine.Editor
 		/// <summary>Duplicates the selected objects, each next to its original, as one undo step; the copies are selected.</summary>
 		public void DuplicateSelected()
 		{
+			// Files selected in the Project panel (a GameObject selection is cleared then): the files.
+			if (Selected == null && SelectedAssets.Count > 0)
+			{
+				DuplicateSelectedAssets();
+				return;
+			}
+
 			if (Scene == null)
 			{
 				return;
@@ -3631,9 +3638,17 @@ namespace LELEngine.Editor
 				if (shift) TogglePause();
 				else TogglePlay();
 			}
-			else if (ctrl && ImGui.IsKeyPressed(ImGuiKey.D, false)) DuplicateSelected();
 			else if (ctrl && shift && ImGui.IsKeyPressed(ImGuiKey.B, false)) ShowBuildWindow();
-			else if (!ctrl && ImGui.IsKeyPressed(ImGuiKey.Delete, false) && Selected != null && (hierarchy.IsFocused || SceneView.IsFocused)) DeleteSelected();
+			// Duplicate, copy, paste and delete act on what the inspector shows (the selected objects, else the selected
+			// files), wherever the focus is (the user's rule, 2026-12-18); not while a popup or a menu is open (its own keys:
+			// the delete dialog's Delete confirms). A folder picked in the Project panel is the panel's own (nothing shown).
+			else if (!ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
+			{
+				if (ctrl && ImGui.IsKeyPressed(ImGuiKey.D, false)) DuplicateSelected();
+				else if (ctrl && ImGui.IsKeyPressed(ImGuiKey.C, false)) CopySelected();
+				else if (ctrl && ImGui.IsKeyPressed(ImGuiKey.V, false)) Paste();
+				else if (!ctrl && ImGui.IsKeyPressed(ImGuiKey.Delete, false)) DeleteInspected();
+			}
 		}
 
 		/// <summary>Docks <paramref name="window" /> where <paramref name="target" /> is docked (test runs: dockwindow=).</summary>

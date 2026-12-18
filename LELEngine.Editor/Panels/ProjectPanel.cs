@@ -317,9 +317,16 @@ namespace LELEngine.Editor
 				StartRename(relative, true);
 			}
 
-			if (current && relative.Length > 0 && ImGui.IsWindowFocused() && ImGui.IsKeyPressed(ImGuiKey.Delete, false) && renaming == null)
+			// The shown folder's Delete and Ctrl+D only while the inspector shows nothing: else the keys are for what it shows
+			// (EditorApplication.HandleShortcuts).
+			if (current && relative.Length > 0 && NothingInspected() && ImGui.IsWindowFocused() && ImGui.IsKeyPressed(ImGuiKey.Delete, false) && renaming == null)
 			{
 				StartDelete(new[] { relative });
+			}
+
+			if (current && relative.Length > 0 && NothingInspected() && ImGui.IsWindowFocused() && ImGui.GetIO().KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.D, false) && renaming == null)
+			{
+				Duplicate(new List<string> { relative });
 			}
 
 			AcceptSceneObject(relative);
@@ -335,6 +342,11 @@ namespace LELEngine.Editor
 				if (relative.Length > 0 && EditorMenu.Item("Rename", "F2"))
 				{
 					StartRename(relative, true);
+				}
+
+				if (relative.Length > 0 && EditorMenu.Item("Duplicate", "Ctrl+D", false, !editor.IsPlaying))
+				{
+					Duplicate(new List<string> { relative });
 				}
 
 				if (relative.Length > 0 && EditorMenu.Item("Delete", "Del"))
@@ -454,6 +466,7 @@ namespace LELEngine.Editor
 					SelectFolderRow(folderPath);
 					if (EditorMenu.Item("Open")) ShowFolder(folderPath);
 					if (EditorMenu.Item("Rename", "F2")) StartRename(folderPath);
+					if (EditorMenu.Item("Duplicate", "Ctrl+D", false, !editor.IsPlaying)) Duplicate(new List<string> { folderPath });
 					if (EditorMenu.Item("Delete", "Del")) StartDelete(new[] { folderPath });
 					if (EditorMenu.Item("Show in Explorer")) ShowInExplorer(Absolute(folderPath));
 					ImGui.EndPopup();
@@ -487,16 +500,17 @@ namespace LELEngine.Editor
 				}
 			}
 
-			// Delete: the picked folder, or the selected files.
-			if (renaming == null && ImGui.IsWindowFocused() && ImGui.IsKeyPressed(ImGuiKey.Delete, false))
+			// Delete and Ctrl+D on the picked folder, while the inspector shows nothing (a folder is not shown there): the
+			// selected files and objects are the editor's (EditorApplication.HandleShortcuts, wherever the focus is).
+			if (renaming == null && selectedFolder != null && NothingInspected() && ImGui.IsWindowFocused())
 			{
-				if (selectedFolder != null)
+				if (ImGui.IsKeyPressed(ImGuiKey.Delete, false))
 				{
 					StartDelete(new[] { selectedFolder });
 				}
-				else if (selection.Count > 0)
+				else if (ImGui.GetIO().KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.D, false))
 				{
-					StartDelete(SelectedFiles());
+					Duplicate(new List<string> { selectedFolder });
 				}
 			}
 
@@ -687,6 +701,11 @@ namespace LELEngine.Editor
 
 				if (EditorMenu.Item("Rename", "F2")) StartRename(assetPath);
 				// The selected files when the row is one of them, else the row's file.
+				if (EditorMenu.Item("Duplicate", "Ctrl+D", false, !editor.IsPlaying))
+				{
+					Duplicate(selection.Contains(assetPath) ? SelectedFiles() : new List<string> { assetPath });
+				}
+
 				if (EditorMenu.Item(selection.Count > 1 && selection.Contains(assetPath) ? "Delete " + selection.Count + " Files" : "Delete", "Del"))
 				{
 					StartDelete(selection.Contains(assetPath) ? SelectedFiles() : new List<string> { assetPath });
@@ -999,7 +1018,8 @@ namespace LELEngine.Editor
 			selectedFolder = folderPath;
 			selection.Clear();
 			selectedFile = null;
-			if (editor.SelectedAsset != null)
+			// The folder is the selection now, as a file picked is (Unity's one selection): Ctrl+D copies it, not an object.
+			if (editor.SelectedAsset != null || editor.Selected != null)
 			{
 				editor.ClearSelection();
 			}
@@ -1572,6 +1592,33 @@ namespace LELEngine.Editor
 			}
 
 			return files;
+		}
+
+		/// <summary>The delete dialog for files and folders (Delete on files the inspector shows: <see cref="EditorApplication.DeleteInspected" />).</summary>
+		public void AskDelete(IEnumerable<string> assetPaths) => StartDelete(assetPaths);
+
+		// Neither an object nor a file is selected: the inspector shows nothing.
+		private bool NothingInspected() => editor.Selected == null && editor.SelectedAssets.Count == 0;
+
+		/// <summary>
+		///     Copies files and folders, whatever they are, each next to it as "Name 1" (<see cref="EditorApplication.DuplicateAssets" />),
+		///     after the windows are drawn; the copied files are selected, a copied folder (copied alone) picked.
+		/// </summary>
+		private void Duplicate(List<string> assetPaths)
+		{
+			if (editor.IsPlaying || assetPaths == null || assetPaths.Count == 0)
+			{
+				return;
+			}
+
+			editor.Defer(() =>
+			{
+				List<string> copies = editor.DuplicateAssets(assetPaths);
+				if (copies.Count == 1 && Directory.Exists(Absolute(copies[0])))
+				{
+					SelectFolderRow(copies[0]);
+				}
+			});
 		}
 
 		/// <summary>Asks whether to delete the files and folders (the dialog after the rows; nothing is deleted until it is confirmed).</summary>

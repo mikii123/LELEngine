@@ -106,44 +106,22 @@ namespace LELEngine.Editor
 
 		/// <summary>
 		///     Copies an asset file (or a folder with everything in it) to <paramref name="newPath" /> (null: next to it, " 1",
-		///     " 2", ... before the extension; a folder there: into it; no extension: the original's), each copy with its own
-		///     GUID and the original's import settings. References inside the copies still point at what they pointed at.
-		///     Returns the copy's path.
+		///     " 2", ... before the extension, a scene's name one whose own folder is free too; a folder there: into it; no
+		///     extension: the original's), each copy with its own GUID and the original's import settings, as the Project
+		///     panel's Duplicate (Ctrl+D) does: <see cref="EditorApplication.DuplicateAsset" />. References inside the copies
+		///     still point at what they pointed at; a scene is copied without its own folder. Returns the copy's path.
 		/// </summary>
 		public static string DuplicateAsset(string assetPath, string newPath = null)
 		{
 			string from = AssetPathOf(assetPath);
-			string fromAbsolute = AssetDatabase.ToAbsolute(from);
-			bool folder = Directory.Exists(fromAbsolute);
-			if (!folder && !File.Exists(fromAbsolute))
+			bool folder = Directory.Exists(AssetDatabase.ToAbsolute(from));
+			string to = string.IsNullOrWhiteSpace(newPath) ? null : TargetPath(from, newPath, folder);
+			if (to != null)
 			{
-				throw new ArgumentException($"No asset '{from}'.");
+				RequireFolder(FolderOf(to));
 			}
 
-			string to = string.IsNullOrWhiteSpace(newPath) ? UniquePath(from, folder) : TargetPath(from, newPath, folder);
-			string toAbsolute = AssetDatabase.ToAbsolute(to);
-			if (File.Exists(toAbsolute) || Directory.Exists(toAbsolute))
-			{
-				throw new InvalidOperationException($"{to} already exists.");
-			}
-
-			RequireFolder(FolderOf(to));
-			if (folder)
-			{
-				if (to.StartsWith(from + "/", StringComparison.OrdinalIgnoreCase))
-				{
-					throw new ArgumentException("A folder cannot be copied into itself.");
-				}
-
-				CopyFolder(fromAbsolute, toAbsolute);
-			}
-			else
-			{
-				CopyFile(fromAbsolute, toAbsolute);
-			}
-
-			AssetDatabase.Refresh(true);
-			Editor.NotifyAssetsChanged();
+			to = Editor.DuplicateAsset(from, to);
 			if (!folder)
 			{
 				Editor.SelectAsset(to);
@@ -618,58 +596,6 @@ namespace LELEngine.Editor
 			}
 
 			return target;
-		}
-
-		// " 1", " 2", ... before the extension (after a folder's name): the first free one.
-		private static string UniquePath(string path, bool folder)
-		{
-			string extension = folder ? "" : Path.GetExtension(path);
-			string stem = path.Substring(0, path.Length - extension.Length);
-			for (int i = 1; ; i++)
-			{
-				string candidate = stem + " " + i + extension;
-				string absolute = AssetDatabase.ToAbsolute(candidate);
-				if (!File.Exists(absolute) && !Directory.Exists(absolute))
-				{
-					return candidate;
-				}
-			}
-		}
-
-		// A file and its meta file, the meta's GUID a new one (its import settings kept).
-		private static void CopyFile(string from, string to)
-		{
-			File.Copy(from, to);
-			string meta = from + AssetDatabase.MetaExtension;
-			if (!File.Exists(meta))
-			{
-				return;
-			}
-
-			string text = File.ReadAllText(meta);
-			string guid = AssetDatabase.GetGuid(AssetDatabase.ToAssetPath(from));
-			if (!string.IsNullOrEmpty(guid))
-			{
-				text = text.Replace(guid, Guid.NewGuid().ToString("N"), StringComparison.OrdinalIgnoreCase);
-				File.WriteAllText(to + AssetDatabase.MetaExtension, text);
-			}
-		}
-
-		private static void CopyFolder(string from, string to)
-		{
-			Directory.CreateDirectory(to);
-			foreach (string file in Directory.GetFiles(from))
-			{
-				if (!file.EndsWith(AssetDatabase.MetaExtension, StringComparison.OrdinalIgnoreCase))
-				{
-					CopyFile(file, Path.Combine(to, Path.GetFileName(file)));
-				}
-			}
-
-			foreach (string directory in Directory.GetDirectories(from))
-			{
-				CopyFolder(directory, Path.Combine(to, Path.GetFileName(directory)));
-			}
 		}
 
 		// A text file (worth looking into for a GUID): no zero byte in its first 8 KB.

@@ -316,8 +316,11 @@ namespace LELEngine.Editor
 			// Edit (Undo and Redo keep their paths whatever the text says)
 			all.Add(new EditorAction("Edit/Undo", UndoLast) { Label = () => Undo.CanUndo ? "Undo " + Undo.UndoName : "Undo", Shortcut = "Ctrl+Z", Enabled = () => Undo.CanUndo });
 			all.Add(new EditorAction("Edit/Redo", RedoLast) { Label = () => Undo.CanRedo ? "Redo " + Undo.RedoName : "Redo", Shortcut = "Ctrl+Y", Enabled = () => Undo.CanRedo });
-			all.Add(new EditorAction("Edit/Duplicate", DuplicateSelected) { Shortcut = "Ctrl+D", Enabled = () => Selected != null, SeparatorBefore = true });
-			all.Add(new EditorAction("Edit/Delete", DeleteSelected) { Shortcut = "Del", Enabled = () => Selected != null });
+			// On what the inspector shows: the selected objects, else the selected project files.
+			all.Add(new EditorAction("Edit/Copy", CopySelected) { Shortcut = "Ctrl+C", Enabled = () => Selected != null || SelectedAssets.Count > 0, SeparatorBefore = true });
+			all.Add(new EditorAction("Edit/Paste", Paste) { Shortcut = "Ctrl+V", Enabled = () => CanPaste });
+			all.Add(new EditorAction("Edit/Duplicate", DuplicateSelected) { Shortcut = "Ctrl+D", Enabled = () => Selected != null || (SelectedAssets.Count > 0 && !IsPlaying) });
+			all.Add(new EditorAction("Edit/Delete", DeleteInspected) { Shortcut = "Del", Enabled = () => Selected != null || (SelectedAssets.Count > 0 && !IsPlaying) });
 			all.Add(new EditorAction("Edit/Reload Scripts On Play", () =>
 			{
 				reloadScriptsOnPlay = !reloadScriptsOnPlay;

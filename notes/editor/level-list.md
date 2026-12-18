@@ -1,5 +1,13 @@
 ## Lists in levels: LevelList (2026-11-23)
 
+- Since 2026-12-18 (a game's editor tool asked for "a fuzzy search as Add Component has"): public, for editor scripts'
+  own lists (the game's Player Inventory window lists its items with it); the search is fuzzy (`Score`: every word's
+  letters in order, any case, anywhere in the name or its level, the name counting double; whole and at the start most,
+  then letters together and at word starts, less for what is skipped; `Matches` sorts best first, cached per search),
+  Add Component's and the shader drop-down's too; an item may have a text colour (`Item.Color`) and a text the search
+  reads instead of its name (`Item.Search`: "Railgun (Uncommon)" searched as "Railgun", the note's letters matching
+  nothing). Verified in the GUI editor: "rlgn" gives Railgun first, "fire trig" the two Fire Triggers only.
+
 - The user's ask: drop-downs and popups listing scripts or shaders split themselves into levels, scripts by namespace,
   shaders by folder. `LevelList` (`LELEngine.Editor/LevelList.cs`): items with levels (`OfTypes`: the namespace's parts;
   `OfPaths`: the folder's parts, the file's name as the label), drawn as foldable tree nodes (`Draw`: groups first with

@@ -2,36 +2,53 @@ using System;
 using System.Collections.Generic;
 using Hexa.NET.ImGui;
 using NVector2 = System.Numerics.Vector2;
+using NVector4 = System.Numerics.Vector4;
 
 namespace LELEngine.Editor
 {
 	/// <summary>
 	///     A long list of choices split into levels by what the choices are: types by their namespace, files by their folder
-	///     (the Add Component popup, the shader drop-down, type pickers, the Create menu's classes). Drawn as foldable groups
-	///     in a popup or a drop-down (<see cref="Draw" />), or as sub-menus in a menu (<see cref="DrawMenu" />); a search
-	///     shows the matches flat, each with its level. The levels split themselves: a level holding only one other level
-	///     (and nothing else) is one level with both names ("LELEngine.Physics", "Models/Ships"), and the levels everything
-	///     shares are left out (shaders all under "Shaders/" show its contents at the top). Groups come first, then the
-	///     choices of the level itself, each in name order; a group shows how many choices it holds.
+	///     (the Add Component popup, the shader drop-down, type pickers, the Create menu's classes; editor scripts' own
+	///     lists, any choices with levels of their own). Drawn as foldable groups in a popup or a drop-down
+	///     (<see cref="Draw" />), or as sub-menus in a menu (<see cref="DrawMenu" />); a search shows the matches flat, best
+	///     first, each with its level: a fuzzy search (<see cref="Score" />: the letters of each word typed in order,
+	///     anywhere in the name or its level, closer and at word starts counting more). The levels split themselves: a level
+	///     holding only one other level (and nothing else) is one level with both names ("LELEngine.Physics",
+	///     "Models/Ships"), and the levels everything shares are left out (shaders all under "Shaders/" show its contents at
+	///     the top). Groups come first, then the choices of the level itself, each in name order; a group shows how many
+	///     choices it holds.
+	///     <para>
+	///         In a popup, as Add Component does: <see cref="SearchField" />, then <see cref="BeginArea" />, <see cref="Draw" />
+	///         with the search, <c>ImGui.EndChild</c>. Its rows are automation elements (<c>item:Label</c>, groups
+	///         <c>tree:Level</c>, the search <c>input:...</c>).
+	///     </para>
 	/// </summary>
-	internal sealed class LevelList
+	public sealed class LevelList
 	{
 		#region PublicFields
 
-		/// <summary>One choice: its levels (a namespace's or a folder's parts), its name in the list, its id (unique).</summary>
+		/// <summary>
+		///     One choice: its levels (a namespace's or a folder's parts), its name in the list, its id (unique), its tooltip,
+		///     its text colour (none: the theme's) and what a search reads of it (none: its name; a name carrying a note, as
+		///     "Railgun (Uncommon)", gives "Railgun" so the note's letters do not match).
+		/// </summary>
 		public readonly struct Item
 		{
 			public readonly string[] Levels;
 			public readonly string Label;
 			public readonly string Id;
 			public readonly string Tooltip;
+			public readonly NVector4? Color;
+			public readonly string Search;
 
-			public Item(string[] levels, string label, string id, string tooltip = null)
+			public Item(string[] levels, string label, string id, string tooltip = null, NVector4? color = null, string search = null)
 			{
 				Levels = levels ?? Array.Empty<string>();
 				Label = label;
 				Id = id;
 				Tooltip = tooltip;
+				Color = color;
+				Search = search;
 			}
 		}
 
@@ -40,6 +57,10 @@ namespace LELEngine.Editor
 		#endregion
 
 		#region PrivateFields
+
+		// The last search's matches, best first (the list is drawn every frame, the search changes seldom).
+		private readonly List<int> matches = new List<int>();
+		private string matched;
 
 		private sealed class Group
 		{
@@ -162,24 +183,16 @@ namespace LELEngine.Editor
 		public int Draw(string search = null, Func<int, bool> isSelected = null)
 		{
 			int clicked = -1;
-			if (!string.IsNullOrEmpty(search))
+			if (!string.IsNullOrWhiteSpace(search))
 			{
-				bool any = false;
-				for (int i = 0; i < Items.Count; i++)
+				foreach (int i in Matches(search))
 				{
-					Item item = Items[i];
-					string level = string.Join(separator, item.Levels);
-					if (item.Label.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0 && item.Id.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0)
-					{
-						continue;
-					}
-
-					any = true;
 					if (Leaf(i, isSelected))
 					{
 						clicked = i;
 					}
 
+					string level = string.Join(separator, Items[i].Levels);
 					if (level.Length > 0)
 					{
 						ImGui.SameLine();
@@ -187,7 +200,7 @@ namespace LELEngine.Editor
 					}
 				}
 
-				if (!any)
+				if (matches.Count == 0)
 				{
 					ImGui.TextDisabled("Nothing matches.");
 				}
@@ -198,6 +211,114 @@ namespace LELEngine.Editor
 			bool appearing = ImGui.IsWindowAppearing();
 			DrawGroup(root, isSelected, appearing, ref clicked);
 			return clicked;
+		}
+
+		/// <summary>The choices a search matches, best first (equals in name order): the indices of <see cref="Items" />.</summary>
+		public IReadOnlyList<int> Matches(string search)
+		{
+			if (search == matched)
+			{
+				return matches;
+			}
+
+			matched = search;
+			matches.Clear();
+			var scores = new Dictionary<int, int>();
+			for (int i = 0; i < Items.Count; i++)
+			{
+				int score = Score(search, Items[i].Search ?? Items[i].Label, string.Join(separator, Items[i].Levels));
+				if (score > 0)
+				{
+					matches.Add(i);
+					scores[i] = score;
+				}
+			}
+
+			matches.Sort((a, b) => scores[a] != scores[b] ? scores[b].CompareTo(scores[a]) : string.Compare(Items[a].Label, Items[b].Label, StringComparison.OrdinalIgnoreCase));
+			return matches;
+		}
+
+		/// <summary>
+		///     How well a search matches a choice named <paramref name="label" /> in <paramref name="level" />: 0 when it does
+		///     not. Every word of the search must match the name or the level (the name counts double): its letters in order,
+		///     any case, not necessarily together ("rlgn" finds Railgun); whole and at the start counts most, then letters
+		///     together and at word starts (after a space, a dot, a slash, a dash, an underscore, a capital), less the more is
+		///     skipped between them.
+		/// </summary>
+		public static int Score(string search, string label, string level = null)
+		{
+			if (string.IsNullOrWhiteSpace(search))
+			{
+				return 1;
+			}
+
+			int total = 0;
+			foreach (string word in search.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+			{
+				int best = Math.Max(2 * WordScore(word, label ?? ""), WordScore(word, level ?? ""));
+				if (best <= 0)
+				{
+					return 0;
+				}
+
+				total += best;
+			}
+
+			return total;
+		}
+
+		// One word against one text: 0 when its letters are not all there in order.
+		private static int WordScore(string word, string text)
+		{
+			if (word.Length == 0 || text.Length < word.Length)
+			{
+				return 0;
+			}
+
+			int at = text.IndexOf(word, StringComparison.OrdinalIgnoreCase);
+			if (at >= 0)
+			{
+				// Whole: the most, more at the start or at a word's start, more the more of the text it is.
+				return 1000 + (at == 0 ? 300 : WordStart(text, at) ? 150 : 0) + 100 * word.Length / text.Length;
+			}
+
+			int score = 0;
+			int previous = -2;
+			int from = 0;
+			foreach (char letter in word)
+			{
+				int found = -1;
+				for (int i = from; i < text.Length; i++)
+				{
+					if (char.ToLowerInvariant(text[i]) == char.ToLowerInvariant(letter))
+					{
+						found = i;
+						break;
+					}
+				}
+
+				if (found < 0)
+				{
+					return 0;
+				}
+
+				score += 10 + (found == previous + 1 ? 15 : 0) + (WordStart(text, found) ? 20 : 0) - Math.Min(10, found - from);
+				previous = found;
+				from = found + 1;
+			}
+
+			return Math.Max(1, score);
+		}
+
+		private static bool WordStart(string text, int at)
+		{
+			if (at == 0)
+			{
+				return true;
+			}
+
+			char before = text[at - 1];
+			return before == ' ' || before == '.' || before == '/' || before == '-' || before == '_' || before == '(' || (char.IsUpper(text[at]) && char.IsLower(before));
 		}
 
 		/// <summary>The list as menu items, a sub-menu for every group (inside an open menu or popup). The index of the choice clicked, else -1.</summary>
@@ -278,7 +399,17 @@ namespace LELEngine.Editor
 		private bool Leaf(int index, Func<int, bool> isSelected)
 		{
 			Item item = Items[index];
+			if (item.Color.HasValue)
+			{
+				ImGui.PushStyleColor(ImGuiCol.Text, item.Color.Value);
+			}
+
 			bool pressed = EditorGui.Selectable(item.Label + "##" + item.Id, isSelected != null && isSelected(index));
+			if (item.Color.HasValue)
+			{
+				ImGui.PopStyleColor();
+			}
+
 			if (item.Tooltip != null && ImGui.IsItemHovered())
 			{
 				EditorGui.SetTooltip(item.Tooltip);

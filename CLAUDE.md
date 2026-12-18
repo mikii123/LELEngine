@@ -238,7 +238,11 @@
   sliders, the inspector's icons and colours.
 - `notes/editor/multi-selection.md`: selecting several objects, multi-object editing (inspector, hierarchy, project).
 - `notes/editor/layer-attribute.md`: `[Layer]` on an int field.
-- `notes/editor/level-list.md`: `LevelList`: script and shader lists in levels.
+- `notes/editor/level-list.md`: `LevelList`: script and shader lists in levels; public for editor scripts, a fuzzy search
+  (best first), items' colours and search texts (2026-12-18).
+- `notes/editor/selection-shortcuts.md`: Delete, Ctrl+D, Ctrl+C, Ctrl+V on what the inspector shows wherever the focus is
+  (objects, else project files; copy and paste new), duplicating any asset or folder ("Name 1", new GUIDs; a scene
+  without its folder), the Project panel's Duplicate (2026-12-18).
 - `notes/editor/scene-view-navigation.md`: the Scene view's wheel, pan, look, fly, the navigation depth, camera drags.
 - `notes/editor/game-view.md`: the Game view's toolbar, debug overlay, draw statistics.
 - `notes/editor/views-render-on-demand.md`: views render on demand: Always Refresh, `Application.RequestRepaint`.
