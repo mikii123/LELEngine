@@ -300,6 +300,18 @@ namespace LELEngine.Navigation
 		private Task<List<(NavTile tile, NavMeshTileData data, bool carved)>> job;
 		private int jobWorldVersion;
 		private static readonly List<NavMeshObstacle> registry = new List<NavMeshObstacle>();
+		private static readonly List<AvoidanceShape> avoidanceShapes = new List<AvoidanceShape>();
+
+		// A non-carving obstacle's world shape as a crowd step's avoidance reads it (GetWorldShape).
+		private struct AvoidanceShape
+		{
+			public Vector3 Center;
+			public Vector2 AxisX;
+			public Vector2 AxisZ;
+			public Vector3 HalfExtents;
+			public float Radius;
+			public bool IsCircle;
+		}
 
 		private struct ObstacleShape
 		{
@@ -379,9 +391,13 @@ namespace LELEngine.Navigation
 			}
 		}
 
-		/// <summary>Non-carving (or moving) obstacles near a position as circles / boxes for local avoidance.</summary>
-		public static void AddAvoidanceObstacles(ObstacleAvoidanceQuery query, in Vector3 position, float range)
+		/// <summary>
+		///     Reads the non-carving (or moving) obstacles' world shapes for a crowd step's avoidance: once a step, not once
+		///     an agent (a Colliders obstacle's shape reads its colliders' footprint, which allocates).
+		/// </summary>
+		public static void ReadAvoidanceObstacles()
 		{
+			avoidanceShapes.Clear();
 			foreach (NavMeshObstacle obstacle in registry)
 			{
 				if (obstacle.Carved || obstacle.destroyed)
@@ -389,21 +405,34 @@ namespace LELEngine.Navigation
 					continue;
 				}
 
-				obstacle.GetWorldShape(out Vector3 center, out Vector2 ax, out Vector2 az, out Vector3 half, out float radius);
-				if (Math.Abs(center.Y - position.Y) > half.Y + 2f || NavMath.Dist2D(center, position) > range + radius)
+				AvoidanceShape shape = default;
+				obstacle.GetWorldShape(out shape.Center, out shape.AxisX, out shape.AxisZ, out shape.HalfExtents, out shape.Radius);
+				shape.IsCircle = obstacle.shape == NavMeshObstacleShape.Capsule;
+				avoidanceShapes.Add(shape);
+			}
+		}
+
+		/// <summary>The shapes of <see cref="ReadAvoidanceObstacles" /> near a position as circles / boxes for local avoidance.</summary>
+		public static void AddAvoidanceObstacles(ObstacleAvoidanceQuery query, in Vector3 position, float range)
+		{
+			foreach (AvoidanceShape shape in avoidanceShapes)
+			{
+				Vector3 center = shape.Center;
+				Vector3 half = shape.HalfExtents;
+				if (Math.Abs(center.Y - position.Y) > half.Y + 2f || NavMath.Dist2D(center, position) > range + shape.Radius)
 				{
 					continue;
 				}
 
-				if (obstacle.shape == NavMeshObstacleShape.Capsule)
+				if (shape.IsCircle)
 				{
-					query.AddCircle(center, radius, Vector3.Zero, Vector3.Zero);
+					query.AddCircle(center, shape.Radius, Vector3.Zero, Vector3.Zero);
 				}
 				else
 				{
 					// Box edges as wall segments (counter-clockwise seen from above).
-					Vector3 ex = new Vector3(ax.X, 0f, ax.Y) * half.X;
-					Vector3 ez = new Vector3(az.X, 0f, az.Y) * half.Z;
+					Vector3 ex = new Vector3(shape.AxisX.X, 0f, shape.AxisX.Y) * half.X;
+					Vector3 ez = new Vector3(shape.AxisZ.X, 0f, shape.AxisZ.Y) * half.Z;
 					Vector3 c0 = center - ex - ez;
 					Vector3 c1 = center + ex - ez;
 					Vector3 c2 = center + ex + ez;
