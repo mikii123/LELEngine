@@ -153,6 +153,9 @@
   another editor records now is left. Unreachable: one warning, the queue dropped (the next offer queues it again), not
   sent for 60 s; 401: one warning, nothing sent until the preferences change. Reads: `List`, `Describe`, `Fetch` (into
   `<project>/Library/RemoteSessions/<id>/`, each file's hash checked, unpacked: the layout of a local session).
+- The queue dropped when the server is unreachable takes its folders out of the set of queued ones too (fixed
+  2026-12-18): before, they stayed in it, so every later offer skipped them and they were never sent until the editor
+  restarted (the one being sent left the set; the others waiting behind it did not).
 - CLI (`AutomationCommands`, help text): `sessions [N] [--errors] [--remote [--machine M] [--scene S]]` (a line each:
   start, id, scene, length, frames, average / worst frame, hitches, errors, warnings, machine, how it ended; local ones
   also their folder and "sent"), `session <id|folder|latest> [--remote]` (its line, files, whole session.json; local:
