@@ -728,11 +728,27 @@ namespace LELEngine.Editor
 				ImGui.SetCursorPosX(right);
 			}
 
-			bool maximized = Maximized;
-			if (EditorGui.IconButton(maximized ? "minimize" : "maximize", maximized ? Icon.Minimize : Icon.Maximize, false,
-				maximized ? "Minimize: back to the layout" : "Maximize: the Scene window fills the editor"))
+			// In a window of the system of its own the button maximizes and restores that window (the editor's layout stays).
+			ImGuiViewports viewports = Automation.WindowCapture.Active ? null : editor.Window?.Controller?.Viewports;
+			uint viewportId = ImGui.GetWindowViewport().ID;
+			LELEngine.Windowing.NativeWindow ownWindow = !Maximized && viewports != null && viewports.IsOwnWindow(viewportId) ? viewports.WindowOf(viewportId) : null;
+			if (ownWindow != null)
 			{
-				Maximized = !maximized;
+				bool windowMaximized = ownWindow.WindowState == LELEngine.Windowing.WindowState.Maximized;
+				if (EditorGui.IconButton(windowMaximized ? "minimize" : "maximize", windowMaximized ? Icon.Minimize : Icon.Maximize, false,
+					windowMaximized ? "Minimize: the window back to its size" : "Maximize: the window fills its monitor"))
+				{
+					viewports.RequestState(ownWindow, windowMaximized ? LELEngine.Windowing.WindowState.Normal : LELEngine.Windowing.WindowState.Maximized);
+				}
+			}
+			else
+			{
+				bool maximized = Maximized;
+				if (EditorGui.IconButton(maximized ? "minimize" : "maximize", maximized ? Icon.Minimize : Icon.Maximize, false,
+					maximized ? "Minimize: back to the layout" : "Maximize: the Scene window fills the editor"))
+				{
+					Maximized = !maximized;
+				}
 			}
 
 			ImGui.PopStyleVar();

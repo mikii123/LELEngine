@@ -33,6 +33,22 @@ namespace LELEngine.Editor
 		private int monitorsAge = int.MaxValue;
 		private bool disposed;
 
+		/// <summary>
+		///     The windows of their own that were maximized, by the name of the ImGui window owning them, with their place
+		///     before (restoring goes back there): they open maximized again, after a restart too (a file next to the
+		///     layout, written when the layout is). Dropped when the window goes back into the editor.
+		/// </summary>
+		private readonly System.Collections.Generic.Dictionary<string, int[]> maximized = new System.Collections.Generic.Dictionary<string, int[]>();
+
+		private readonly string maximizedFile;
+		private readonly bool maximizedWritable;
+
+		// States asked of the windows (maximize, restore): applied before the context's next frame, so Dear ImGui takes the
+		// window's new place and size from the system then (a change in the middle of a frame is lost: Dear ImGui clears the
+		// windows' requests when the frame's windows are updated).
+		private readonly System.Collections.Generic.List<(NativeWindow window, WindowState state, int[] normal)> stateRequests =
+			new System.Collections.Generic.List<(NativeWindow, WindowState, int[])>();
+
 		private static readonly ClearValue Background = new ClearValue(0.11f, 0.11f, 0.12f, 1f);
 
 		/// <summary>A viewport's window and what goes with it; the main viewport's is the main window, not owned.</summary>
@@ -45,6 +61,12 @@ namespace LELEngine.Editor
 			public ImGuiViewport* Viewport;
 			public bool Passthrough;
 			public bool TopMost;
+
+			// The ImGui window owning the viewport (its name keys the maximized windows), and the place the window had
+			// last while neither maximized nor minimized.
+			public string Name;
+			public int[] Normal;
+			public Action<MaximizedEventArgs> OnMaximized;
 
 			// Dear ImGui's own moves and resizes come back as the window's events: not taken for the user's.
 			public int IgnoreMoveFrame = -1;
@@ -77,6 +99,17 @@ namespace LELEngine.Editor
 			// (title bar, maximize, the system's resizing).
 			io.ConfigViewportsNoAutoMerge = true;
 			io.ConfigViewportsNoDecoration = false;
+			// A window dragged for docking turns see-through and the dock targets show on the window they dock into only. Drawn
+			// on the moving window too, they stand still on the desktop while the window moves under them, and the system
+			// shows a window's new place and its new picture at different moments: they jittered by each frame's move.
+			io.ConfigDockingTransparentPayload = true;
+			// A window moves by its title bar or tab only (Unity's): a drag inside it (the Game or Scene view's image, which
+			// is no item) moved a window of its own.
+			io.ConfigWindowsMoveFromTitleBarOnly = true;
+
+			maximizedFile = controller.LayoutFile != null ? System.IO.Path.ChangeExtension(controller.LayoutFile, ".maximized.json") : null;
+			maximizedWritable = controller.LayoutWritable;
+			LoadMaximized();
 
 			ImGuiPlatformIOPtr platform = ImGui.GetPlatformIO();
 			platform.PlatformCreateWindow = (void*)(delegate* unmanaged[Cdecl]<ImGuiViewport*, void>)&CreateWindow;
@@ -89,6 +122,7 @@ namespace LELEngine.Editor
 			platform.PlatformGetWindowMinimized = (void*)(delegate* unmanaged[Cdecl]<ImGuiViewport*, byte>)&GetWindowMinimized;
 			platform.PlatformSetWindowTitle = (void*)(delegate* unmanaged[Cdecl]<ImGuiViewport*, byte*, void>)&SetWindowTitle;
 			platform.PlatformUpdateWindow = (void*)(delegate* unmanaged[Cdecl]<ImGuiViewport*, void>)&UpdateWindow;
+			platform.PlatformSetWindowAlpha = (void*)(delegate* unmanaged[Cdecl]<ImGuiViewport*, float, void>)&SetWindowAlpha;
 			// Dear ImGui returns a position and a size by value, which C cannot take from a C# function: cimgui's setters put a
 			// function of its own in between that asks these for them through a pointer (kept in the current context).
 			var getPosition = (delegate* unmanaged[Cdecl]<ImGuiViewport*, NVector2*, void>)&GetWindowPos;
@@ -117,6 +151,69 @@ namespace LELEngine.Editor
 			if (++monitorsAge >= 60)
 			{
 				UpdateMonitors();
+			}
+
+			ApplyStateRequests();
+		}
+
+		/// <summary>
+		///     Maximizes, restores or minimizes a viewport's window of its own before the next frame (Maximize On Play, the Scene
+		///     view's Maximize for a window of its own). Nothing for the main window or a window that is gone by then.
+		/// </summary>
+		public void RequestState(NativeWindow window, WindowState state)
+		{
+			if (window != null && window != mainWindow)
+			{
+				stateRequests.Add((window, state, null));
+			}
+		}
+
+		/// <summary>The window of a viewport is one of its own (not the main window).</summary>
+		public bool IsOwnWindow(uint viewportId)
+		{
+			NativeWindow window = WindowOf(viewportId);
+			return window != null && window != mainWindow;
+		}
+
+		private void ApplyStateRequests()
+		{
+			if (stateRequests.Count == 0)
+			{
+				return;
+			}
+
+			var requests = stateRequests.ToArray();
+			stateRequests.Clear();
+			ref ImVector<ImGuiViewportPtr> viewports = ref ImGui.GetPlatformIO().Viewports;
+			foreach ((NativeWindow window, WindowState state, int[] normal) in requests)
+			{
+				for (int i = 1; i < viewports.Size; i++)
+				{
+					ImGuiViewport* viewport = viewports.Data[i].Handle;
+					ViewportWindow data = Of(viewport);
+					if (data == null || data.Window != window || !window.Exists)
+					{
+						continue;
+					}
+
+					if (normal != null)
+					{
+						// The place restoring goes back to, then maximized over it (the system keeps the place it had).
+						window.ClientLocation = new Vector2i(normal[0], normal[1]);
+						window.ClientSize = new Vector2i(Math.Max(1, normal[2]), Math.Max(1, normal[3]));
+						data.Normal = normal;
+					}
+
+					if (window.WindowState != state)
+					{
+						window.WindowState = state;
+					}
+
+					// Dear ImGui takes the window's place and size from the system in the frame that follows.
+					viewport->PlatformRequestMove = 1;
+					viewport->PlatformRequestResize = 1;
+					break;
+				}
 			}
 		}
 
@@ -356,8 +453,12 @@ namespace LELEngine.Editor
 				controller.Activate();
 			}
 
+			ImGuiWindow* owner = ((ImGuiViewportP*)viewport)->Window;
+			data.Name = owner != null && owner->Name != null ? Marshal.PtrToStringUTF8((IntPtr)owner->Name) : null;
+			data.Normal = new[] { (int)viewport->Pos.X, (int)viewport->Pos.Y, Math.Max(1, (int)viewport->Size.X), Math.Max(1, (int)viewport->Size.Y) };
 			data.OnMove = _ =>
 			{
+				RememberNormal(data);
 				if (data.Viewport != null && ImGui.GetFrameCount() > data.IgnoreMoveFrame + 1)
 				{
 					data.Viewport->PlatformRequestMove = 1;
@@ -365,11 +466,32 @@ namespace LELEngine.Editor
 			};
 			data.OnResize = _ =>
 			{
+				RememberNormal(data);
 				if (data.Viewport != null && ImGui.GetFrameCount() > data.IgnoreSizeFrame + 1)
 				{
 					data.Viewport->PlatformRequestResize = 1;
 				}
 			};
+			// Maximized by the user (the title bar's button, a double click, Maximize On Play): it opens maximized again.
+			data.OnMaximized = e =>
+			{
+				if (data.Name == null)
+				{
+					return;
+				}
+
+				if (e.IsMaximized)
+				{
+					maximized[data.Name] = data.Normal;
+				}
+				else
+				{
+					maximized.Remove(data.Name);
+				}
+
+				SaveMaximized();
+			};
+			window.Maximized += data.OnMaximized;
 			// The system's close button closes the windows in it (Dear ImGui closes them); the window goes with its viewport.
 			data.OnClosing = e =>
 			{
@@ -399,10 +521,12 @@ namespace LELEngine.Editor
 				if (data.Owned)
 				{
 					NativeWindow window = data.Window;
+					ForgetMaximizedIfDocked(data.Name);
 					controller.DetachWindow(window);
 					window.Move -= data.OnMove;
 					window.Resize -= data.OnResize;
 					window.Closing -= data.OnClosing;
+					window.Maximized -= data.OnMaximized;
 					if (window.Exists)
 					{
 						// Its renderer's objects and its context's own go in its context.
@@ -441,6 +565,90 @@ namespace LELEngine.Editor
 			}
 
 			window.IsVisible = true;
+			if (data.Name != null && instance != null && instance.maximized.TryGetValue(data.Name, out int[] normal))
+			{
+				// Maximized when it was last shown: again, restoring to its place before.
+				instance.stateRequests.Add((window, WindowState.Maximized, normal));
+			}
+		}
+
+		/// <summary>The window's place while it is neither maximized nor minimized (what restoring goes back to).</summary>
+		private static void RememberNormal(ViewportWindow data)
+		{
+			NativeWindow window = data.Window;
+			if (!window.Exists || window.Handle.GetAttribute(GlfwWindowAttribute.Maximized) != 0 || window.Handle.GetAttribute(GlfwWindowAttribute.Iconified) != 0)
+			{
+				return;
+			}
+
+			Vector2i location = window.ClientLocation;
+			Vector2i size = window.ClientSize;
+			data.Normal = new[] { location.X, location.Y, size.X, size.Y };
+		}
+
+		/// <summary>
+		///     A viewport's window goes: when its ImGui window went back into the editor (docked, the main window's), it
+		///     no longer opens maximized. Closed, or the editor closing, it does.
+		/// </summary>
+		private void ForgetMaximizedIfDocked(string name)
+		{
+			if (name == null || !maximized.ContainsKey(name) || disposed)
+			{
+				return;
+			}
+
+			ImGuiWindowPtr window = ImGuiP.FindWindowByName(name);
+			if (window.IsNull || !(window.Active || window.WasActive))
+			{
+				return;
+			}
+
+			if (window.DockIsActive || window.ViewportId == ImGui.GetMainViewport().ID)
+			{
+				maximized.Remove(name);
+				SaveMaximized();
+			}
+		}
+
+		private void LoadMaximized()
+		{
+			try
+			{
+				if (maximizedFile == null || !System.IO.File.Exists(maximizedFile))
+				{
+					return;
+				}
+
+				var read = System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, int[]>>(System.IO.File.ReadAllText(maximizedFile));
+				foreach (var entry in read ?? new System.Collections.Generic.Dictionary<string, int[]>())
+				{
+					if (entry.Key != null && entry.Value != null && entry.Value.Length == 4)
+					{
+						maximized[entry.Key] = entry.Value;
+					}
+				}
+			}
+			catch (Exception e) when (e is System.IO.IOException || e is System.Text.Json.JsonException || e is UnauthorizedAccessException)
+			{
+				Debug.LogWarning("[Editor] Cannot read the maximized windows: " + e.Message);
+			}
+		}
+
+		private void SaveMaximized()
+		{
+			if (maximizedFile == null || !maximizedWritable)
+			{
+				return;
+			}
+
+			try
+			{
+				System.IO.File.WriteAllText(maximizedFile, System.Text.Json.JsonSerializer.Serialize(maximized));
+			}
+			catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
+			{
+				Debug.LogWarning("[Editor] Cannot save the maximized windows: " + e.Message);
+			}
 		}
 
 		private static void Guarded(Action action)
@@ -586,6 +794,19 @@ namespace LELEngine.Editor
 					string text = Marshal.PtrToStringUTF8((IntPtr)title) ?? "";
 					int hidden = text.IndexOf("##", StringComparison.Ordinal);
 					data.Window.Title = hidden >= 0 ? text.Substring(0, hidden) : text;
+				}
+			});
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void SetWindowAlpha(ImGuiViewport* viewport, float alpha)
+		{
+			Guarded(() =>
+			{
+				ViewportWindow data = Of(viewport);
+				if (data != null && data.Owned && data.Window.Exists)
+				{
+					Glfw.PInvoke.SetWindowOpacity(data.Window.Handle, Math.Clamp(alpha, 0f, 1f));
 				}
 			});
 		}

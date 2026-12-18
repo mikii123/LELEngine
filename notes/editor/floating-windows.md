@@ -45,6 +45,31 @@
   later windows, so a window made after a borderless one had no frame either. Every creation sets it now.
 - Layouts keep floating windows as Dear ImGui writes them (`ViewportPos`, `ViewportId`): they come back as windows of
   the system at the same place after a restart.
+
+## The user's corrections the same day
+
+- The dock targets jittered on the dragged window only: Dear ImGui drew them on the target's and on the dragged window's
+  viewport, and the system shows a moved window's new place and its new picture at different moments, so what stands
+  still on the desktop but is drawn by a moving window jumps by each frame's move. Now `ConfigDockingTransparentPayload`:
+  the dragged window turns see-through (`Platform_SetWindowAlpha`, GLFW's window opacity) and the targets are drawn on the
+  target's window only (Dear ImGui's documented option for viewports that cannot be synced). Checked: mid-drag the
+  Game window see-through with the targets on the main window under it, opaque again after the release.
+- A drag on the Game view's image moved its window of its own (the image is no item: to ImGui a press on the window's
+  empty space). `ConfigWindowsMoveFromTitleBarOnly`: a window moves by its title bar or tab only, as in Unity. Checked:
+  a drag on the image leaves the window where it is, its title bar moves it.
+- A maximized window of its own opened again unmaximized. `ImGuiViewports` keeps the maximized ones by the name of the
+  ImGui window owning the viewport, with their place before (`layout.maximized.json` next to the layout, written when
+  the layout is; dropped when the window goes back into the editor: docked or the main window's), and maximizes them
+  again when they open (their place before set first, so restoring goes back there). Window states asked by the editor
+  are applied before the next frame (`RequestState`, then `PlatformRequestMove / Resize`): changed in the middle of a
+  frame, Dear ImGui cleared the requests the system's events made when it updated the windows, and kept the old size.
+  Checked: the Game window maximized by its title bar's button, the editor closed and opened again: maximized; restored:
+  back at 404,145 1214x774, the entry gone.
+- Maximize On Play for a Game window of its own took the game back into the main window. Now it maximizes the window the
+  Game window is in, and play's end restores it unless it was maximized before (`GameViewPanel.InOwnWindow`,
+  `UpdateOwnWindowMaximize`); the editor's layout stays drawn. The Scene view's Maximize button does the same in a window
+  of its own. Checked: play maximized the Game window (the editor's windows still drawn), stop restored it to its place.
+  The Scene view's button not clicked in a run.
 - Verified in the GUI editor on New Frontier (scratchpad `gui/` of session 371535107490: `start.ps1` with copies of the
   user's state files and `focus=0`, `tools.ps1` with real mouse input through `SetCursorPos` / `mouse_event` and screen
   captures; one 1920x1080 monitor, Vulkan on the 780M): the Console tab dragged out became a window "Console" owned by

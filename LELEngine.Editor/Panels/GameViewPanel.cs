@@ -37,8 +37,18 @@ namespace LELEngine.Editor
 			set => EditorPreferences.SetToggle(MaximizeOnPlayToggle, value);
 		}
 
-		/// <summary>The Game window fills the editor now (see <see cref="MaximizeOnPlay" />).</summary>
-		public bool Maximized => Open && MaximizeOnPlay && editor.IsPlaying;
+		/// <summary>
+		///     The Game window fills the editor now (see <see cref="MaximizeOnPlay" />). Not when it is in a window of the system
+		///     of its own (taken out of the editor's): Maximize On Play maximizes that window instead, and play's end restores
+		///     it (<see cref="UpdateOwnWindowMaximize" />).
+		/// </summary>
+		public bool Maximized => Open && MaximizeOnPlay && editor.IsPlaying && !InOwnWindow;
+
+		/// <summary>The Game window was last drawn in a window of the system of its own.</summary>
+		public bool InOwnWindow { get; private set; }
+
+		// The window of its own Maximize On Play maximized (restored when play ends).
+		private LELEngine.Windowing.NativeWindow playMaximized;
 
 		/// <summary>
 		///     The debug overlay over the game's image (the toolbar's Debug Overlay, kept in the editor's preferences): the game's
@@ -174,6 +184,12 @@ namespace LELEngine.Editor
 			ImGui.PopStyleVar();
 			HasInputFocus = visible && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
 			ViewportId = ImGui.GetWindowViewport().ID;
+			if (!maximized)
+			{
+				InOwnWindow = editor.Window?.Controller?.Viewports?.IsOwnWindow(ViewportId) == true;
+			}
+
+			UpdateOwnWindowMaximize();
 			if (visible)
 			{
 				try
@@ -192,6 +208,35 @@ namespace LELEngine.Editor
 			if (!HasInputFocus && Input.cursorLocked)
 			{
 				Input.SetCursorLocked(false);
+			}
+		}
+
+		/// <summary>
+		///     Maximize On Play for a Game window in a window of the system of its own (the user's ask, 2026-12-18): that window
+		///     is maximized while the game plays (unless it was already) and restored when play ends; the editor's layout
+		///     stays as it is.
+		/// </summary>
+		private void UpdateOwnWindowMaximize()
+		{
+			ImGuiViewports viewports = editor.Window?.Controller?.Viewports;
+			bool wanted = Open && MaximizeOnPlay && editor.IsPlaying && InOwnWindow && viewports != null;
+			if (wanted && playMaximized == null)
+			{
+				LELEngine.Windowing.NativeWindow window = viewports.WindowOf(ViewportId);
+				if (window != null && viewports.IsOwnWindow(ViewportId) && window.WindowState != LELEngine.Windowing.WindowState.Maximized)
+				{
+					viewports.RequestState(window, LELEngine.Windowing.WindowState.Maximized);
+					playMaximized = window;
+				}
+			}
+			else if (!wanted && playMaximized != null)
+			{
+				if (playMaximized.Exists && viewports != null)
+				{
+					viewports.RequestState(playMaximized, LELEngine.Windowing.WindowState.Normal);
+				}
+
+				playMaximized = null;
 			}
 		}
 

@@ -51,6 +51,7 @@ namespace LELEngine.Editor
 		public ImGuiController(NativeWindow window, string iniFile)
 		{
 			this.window = window;
+			LayoutFile = iniFile;
 			Context = ImGui.CreateContext();
 			ImGui.SetCurrentContext(Context);
 			ImGuizmo.SetImGuiContext(Context);
@@ -140,6 +141,12 @@ namespace LELEngine.Editor
 			ImGui.SaveIniSettingsToDisk(iniFileName);
 			ImGui.SetCurrentContext(previous);
 		}
+
+		/// <summary>The layout file this context reads (layout.ini); written only when <see cref="LayoutWritable" />.</summary>
+		public string LayoutFile { get; }
+
+		/// <summary>The layout is saved (not an automated run reading the user's).</summary>
+		public bool LayoutWritable => iniFileName != null;
 
 		/// <summary>layoutfile=path: the editor's docking layout is read from and written to that file (automated runs too).</summary>
 		public static string LayoutFileOverride;
