@@ -23,9 +23,8 @@ namespace LELEngine.Serialization
 	///                   removedObjects: count:int32, uint64*, removedComponents: count:int32, uint64*,
 	///                   addedComponents: count:int32, per component: gameObject:uint64, then as above
 	///     </code>
-	///     JSON body (the editor's files):
+	///     JSON body (the editor's files; no name: a scene is named by its file, <see cref="Scene.Name" />):
 	///     <code>
-	///     "name": "Main",
 	///     "settings": { "$type": "LELEngine.SceneSettings, LELEngine", ... },
 	///     "gameObjects": [ { "id": 1, "name": "Cube", "active": false, "parent": 0, "hideFlags": 0, "layer": 0, "static": true,
 	///                        "components": [ { "$type": "Transform, LELEngine", "$id": 2, "$enabled": true, "m_LocalPosition": [0, 0, 0], ... } ] },
@@ -77,7 +76,7 @@ namespace LELEngine.Serialization
 			{
 				using (var writer = new JsonDocumentWriter(new SerializationContext { Scene = scene }, BinaryDocument.KindScene))
 				{
-					writer.Json.WriteString("name", scene.Name);
+					// No name: a scene is named by its file (Scene.Name).
 					writer.Context.Location = "settings";
 					writer.WriteObjectProperty("settings", scene.Settings);
 					WriteEntries(writer, scene.GetRootGameObjects(), state);
@@ -522,8 +521,9 @@ namespace LELEngine.Serialization
 			using (var reader = new JsonDocumentReader(data, context))
 			{
 				JsonElement root = reader.Root;
-				string name = GetString(root, "name");
-				var scene = new Scene(name ?? fallbackName ?? "Untitled");
+				// Named by its file (the caller's name for it, its path once set); a file from before 2026-12-18 still holds a
+				// name of its own, used only when nothing else names the scene.
+				var scene = new Scene(fallbackName ?? GetString(root, "name") ?? "Untitled");
 				context.Scene = scene;
 				FrameProfiler.EventSince(started, "scene read", scene.Name, "JSON: text parsed");
 				long objectsFrom = FrameProfiler.Timestamp;

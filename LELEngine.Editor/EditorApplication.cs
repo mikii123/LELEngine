@@ -3186,8 +3186,8 @@ namespace LELEngine.Editor
 				assetPath += SceneSerializer.Extension;
 			}
 
+			// Named by its file from now on (Scene.Name).
 			Scene.Path = assetPath;
-			Scene.Name = Path.GetFileNameWithoutExtension(assetPath);
 			timelineWindow.BeforeSceneWrite();
 			SceneSerializer.Save(Scene, AssetDatabase.ToAbsolute(assetPath));
 			timelineWindow.AfterSceneWrite();

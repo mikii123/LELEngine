@@ -72,7 +72,12 @@ namespace LELEngine.Serialization
 				using (var writer = new JsonDocumentWriter(null, document.Kind))
 				{
 					Utf8JsonWriter json = writer.Json;
-					json.WriteString("name", document.Name);
+					// A prefab's name is its root's; a scene has none (named by its file: Scene.Name).
+					if (document.Kind != BinaryDocument.KindScene)
+					{
+						json.WriteString("name", document.Name);
+					}
+
 					if (document.Settings != null)
 					{
 						writer.WriteObjectProperty("settings", document.Settings);

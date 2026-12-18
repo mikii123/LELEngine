@@ -7,6 +7,14 @@
   `AssetPath` (setters made internal): loaded assets keep their identity and save to the new path. `MovedPath` maps a
   path. `EditorApplication.MoveAsset` also moves the scene path, prefab stages, the selection, the inspector lock,
   Project.json scene lists and the project settings' input configuration path; not in play mode.
+- A scene is named by its file (2026-12-18, the user: a scene renamed in the Project panel went on showing its old name,
+  "dlaczego scena trzyma w środku swoją nazwę? ... niech używa nazwy pliku"): `Scene.Name` is the file's name from
+  `Path` (renamed or moved with it at once, the hierarchy's header too); only a scene with no file has its own
+  ("Untitled", one built in code). Scene files keep no "name" any more (`SceneSerializer`'s JSON writer, `WriteDocument`
+  and the merge of a file changed on disk leave it out); a file from before keeps its until it is saved, read only when
+  nothing else names the scene. A build's binary scene still has the slot (the format), filled with the file's name. A
+  prefab's "name" is its root object's and stays. Verified in the GUI editor: a copy of a scene whose file said
+  "Kestrel" opened as "NameTest", showed "NameTestRenamed" as soon as it was renamed, saved without a name.
 - A scene takes its own folder along (2026-12-18): renaming or moving "Mine.scene" moves "Mine/" next to it (its navmesh,
   what tools made for the scene: `SceneDataFolder`) to the new name's folder, unless that one is there already (a
   warning; the scene moves anyway). One log line names both. Editor scripts move assets the same way through

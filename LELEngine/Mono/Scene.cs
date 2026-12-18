@@ -16,7 +16,16 @@ namespace LELEngine
 	{
 		#region PublicFields
 
-		public string Name { get; set; }
+		/// <summary>
+		///     The scene's name: its file's ("Levels/Mine.scene" is "Mine"), following the file when it is renamed or moved
+		///     (<see cref="Path" />); a scene with no file has its own (set: "Untitled", one built in code). A scene's file
+		///     keeps no name of its own (the user's rule, 2026-12-18: a renamed scene went on showing its old name).
+		/// </summary>
+		public string Name
+		{
+			get => string.IsNullOrEmpty(Path) ? ownName : System.IO.Path.GetFileNameWithoutExtension(Path);
+			set => ownName = value;
+		}
 
 		/// <summary>Asset path of the scene file this scene was loaded from or saved to (null when never saved).</summary>
 		public string Path { get; set; }
@@ -108,6 +117,9 @@ namespace LELEngine
 
 		/// <summary>Fixed steps per frame at most (a stalled frame does not catch up forever).</summary>
 		private const int MaxFixedStepsPerFrame = 8;
+
+		// The name of a scene with no file (Name).
+		private string ownName;
 
 		private readonly List<GameObject> objects = new List<GameObject>();
 		private readonly List<Behaviour> components = new List<Behaviour>();

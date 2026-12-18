@@ -551,7 +551,8 @@ namespace LELEngine.Serialization
 
 				var document = new SceneDocument { Kind = theirs.Kind ?? mine.Kind };
 				var scene = new Where(0, "Scene", null, "scene/");
-				document.Name = Pick(scene, "name", "name", true, mineBase.Name, mine.Name, true, theirsBase.Name, theirs.Name, string.Equals, Quote);
+				// A scene keeps no name (named by its file: an old file's is no conflict); a prefab's is its root's.
+				document.Name = document.Kind == BinaryDocument.KindScene ? null : Pick(scene, "name", "name", true, mineBase.Name, mine.Name, true, theirsBase.Name, theirs.Name, string.Equals, Quote);
 				document.Settings = MergeSettings(new Where(0, "Scene settings", null, "settings/"), mineBase.Settings, mine.Settings, theirsBase.Settings, theirs.Settings);
 				MergeEntries(document);
 				result.Document = document;
