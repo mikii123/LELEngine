@@ -1189,7 +1189,8 @@ namespace LELEngine.Navigation
 				ag.DesiredVelocityInternal = ag.ModifyDesiredVelocity(dvel);
 			}
 
-			// Velocity planning.
+			// Velocity planning. The obstacles' shapes are read once, for the first agent that looks at them.
+			bool obstaclesRead = false;
 			foreach (NavMeshAgent ag in Agents)
 			{
 				if (ag.State != AgentState.Walking)
@@ -1221,6 +1222,12 @@ namespace LELEngine.Navigation
 						}
 
 						avoidance.AddSegment(segment.a, segment.b);
+					}
+
+					if (!obstaclesRead)
+					{
+						NavMeshCarver.ReadAvoidanceObstacles();
+						obstaclesRead = true;
 					}
 
 					NavMeshCarver.AddAvoidanceObstacles(avoidance, ag.Position, ag.CollisionQueryRange);
