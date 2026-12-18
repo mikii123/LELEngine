@@ -630,7 +630,13 @@ namespace LELEngine.Editor
 
 			lock (queue)
 			{
-				// What waits goes: the next offer (a session's end, a project's open) queues it again.
+				// What waits goes: the next offer (a session's end, a project's open) queues it again, so it leaves the set of
+				// queued folders too (else that offer skips it for good).
+				foreach ((string folder, _) in queue)
+				{
+					queued.Remove(folder);
+				}
+
 				queue.Clear();
 			}
 		}
