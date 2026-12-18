@@ -177,7 +177,8 @@
   Bounds Shape Outline (the ground the convex outline round what the scene holds, widened by Padding) and the baked
   outline kept per navmesh (`SceneNavMesh.Reach`); carving obstacles wrapped by bakes uncut and carved before a playing
   scene's first frame (`NavMeshCarver.Settle`), the obstacle's Colliders shape; the carver never writes an obstacle's
-  transform (it drifted the local values at every job, 2026-12-16).
+  transform (it drifted the local values at every job, 2026-12-16); a bake writes only into the scene's own folder (a
+  copied scene bakes its own, not its original's: 2026-12-18).
 - `notes/physics/navigation-areas.md`: navigation areas (names, costs), cylinder modifier volumes.
 - `notes/physics/collision-avoidance-orca.md`: ORCA written for the engine (`Orca.Solve`: discs, capsules, shares and
   horizons per neighbour, one-sided walls, the rule of the road), the neighbour grid (`NeighbourGrid`), a navmesh's
@@ -216,7 +217,8 @@
 - `notes/assets/models-and-meshes.md`: models, meshes as sub-assets, mesh assets.
 - `notes/assets/scene-asset.md`: `SceneAsset`: a field referencing a scene file (by GUID, as any asset).
 - `notes/assets/prefabs.md`: prefabs: variants, nested prefabs, overrides.
-- `notes/assets/project-panel-moves.md`: asset moves and deletes, the Project panel, models imported whole.
+- `notes/assets/project-panel-moves.md`: asset moves and deletes, the Project panel, models imported whole; a scene
+  renamed or moved takes its own folder along.
 - `notes/assets/preimport.md`: assets' full import before the project opens.
 - `notes/assets/shader-import.md`: shaders compiled as an import step into `Library/ShaderCache` (local only), their
   errors as sticky Console errors.
@@ -231,7 +233,7 @@
 - `notes/editor/editor-start.md`: the editor's start: the windows first, the project over frames.
 - `notes/editor/editor-scripts.md`: custom inspectors, editor windows, menu items, script domains, the leak report;
   scene overlays (`SceneOverlay`: the Scene view's drawing of a scene's state, whatever is selected); `ISceneSaved`, the
-  editor scripts' hook after a scene's file is written.
+  editor scripts' hook after a scene's file is written; `EditorGUIUtility.PingObject`, `EditorUtility.MoveAsset`.
 - `notes/editor/inspector-fields.md`: serialized slots, drag and drop, polymorphism, ScriptableObjects, `[ShowIf]`,
   sliders, the inspector's icons and colours.
 - `notes/editor/multi-selection.md`: selecting several objects, multi-object editing (inspector, hierarchy, project).

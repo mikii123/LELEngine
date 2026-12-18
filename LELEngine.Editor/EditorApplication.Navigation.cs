@@ -20,8 +20,10 @@ namespace LELEngine.Editor
 
 		/// <summary>
 		///     Bakes the open scene's navigation (Window > Navigation: its settings, every agent type it names) into its
-		///     navmesh asset: the one the scene names, else "Scene/NavMesh.asset" in the scene's folder, made now (the scene
-		///     then names it: save the scene). The navmeshes are part of the world at once. Throws
+		///     navmesh asset, always in the scene's own folder (<see cref="SceneDataFolder" />): the one the scene names
+		///     there, else "Scene/NavMesh.asset", made now (the scene then names it: save the scene). One it names elsewhere
+		///     is another scene's (a copied scene names its original's) and stays as it is. The navmeshes are part of the
+		///     world at once. Throws
 		///     <see cref="InvalidOperationException" /> when the game plays or the scene has no file yet.
 		/// </summary>
 		public IReadOnlyList<SceneNavMeshBakeResult> BakeSceneNavigation()
@@ -62,10 +64,10 @@ namespace LELEngine.Editor
 
 			SceneNavMeshAsset asset = settings.NavMesh;
 			string path = asset?.AssetPath;
-			if (asset == null || string.IsNullOrEmpty(path))
+			string folder = SceneDataFolder(scene.Path);
+			if (asset == null || string.IsNullOrEmpty(path) || !IsInFolder(path, folder))
 			{
-				string sceneFolder = Path.GetDirectoryName(scene.Path)?.Replace('\\', '/') ?? "";
-				string folder = CombineAsset(sceneFolder, Path.GetFileNameWithoutExtension(scene.Path));
+				// One named elsewhere is another scene's (a copy of a scene names its original's): this scene bakes its own.
 				Directory.CreateDirectory(AssetDatabase.ToAbsolute(folder));
 				path = CombineAsset(folder, "NavMesh" + ScriptableObjectAssets.Extension);
 				SceneNavMeshAsset existing = File.Exists(AssetDatabase.ToAbsolute(path)) && ScriptableObjectAssets.IsOfType(path, typeof(SceneNavMeshAsset))
@@ -105,7 +107,11 @@ namespace LELEngine.Editor
 			ImGui.SetWindowFocus("Navigation");
 		}
 
-		/// <summary>Empties the open scene's navmesh asset (the file stays, holding none): no navmesh of the scene is left in the world.</summary>
+		/// <summary>
+		///     Empties the open scene's navmesh asset (the file stays, holding none): no navmesh of the scene is left in the
+		///     world. One the scene names outside its own folder is another scene's: the scene stops naming it, the file
+		///     stays as it is.
+		/// </summary>
 		public void ClearSceneNavigation()
 		{
 			Scene scene = Scene;
@@ -118,6 +124,19 @@ namespace LELEngine.Editor
 			if (IsPlaying)
 			{
 				throw new InvalidOperationException("Stop the game first: clearing writes the scene's navmesh asset.");
+			}
+
+			if (!string.IsNullOrEmpty(asset.AssetPath) && !string.IsNullOrEmpty(scene.Path) && !IsInFolder(asset.AssetPath, SceneDataFolder(scene.Path)))
+			{
+				Edits.Begin(scene.Settings, null);
+				scene.Settings.Navigation.NavMesh = null;
+				Edits.RequestCommit();
+				MarkDirty();
+				SceneNavigation.Sync(scene);
+				LastNavigationBake = Array.Empty<SceneNavMeshBakeResult>();
+				NotifySceneChanged();
+				Debug.Log($"[Navigation] {scene.Name}: no longer names {asset.AssetPath} (another scene's; left as it is)");
+				return;
 			}
 
 			asset.NavMeshes = new List<SceneNavMesh>();
@@ -135,6 +154,30 @@ namespace LELEngine.Editor
 		#endregion
 
 		#region PrivateMethods
+
+		/// <summary>
+		///     The folder of a scene's own data, named as the scene next to it ("Levels/Mine.scene": "Levels/Mine"): its navmesh,
+		///     what tools make for it. It goes with the scene when the scene is renamed or moved (<see cref="MoveAsset" />).
+		///     Null for a path that is no scene file.
+		/// </summary>
+		internal static string SceneDataFolder(string scenePath)
+		{
+			if (string.IsNullOrEmpty(scenePath) || !scenePath.EndsWith(".scene", StringComparison.OrdinalIgnoreCase))
+			{
+				return null;
+			}
+
+			scenePath = scenePath.Replace('\\', '/');
+			string sceneFolder = Path.GetDirectoryName(scenePath)?.Replace('\\', '/') ?? "";
+			return CombineAsset(sceneFolder, Path.GetFileNameWithoutExtension(scenePath));
+		}
+
+		/// <summary>An asset path lies in the folder (directly or deeper).</summary>
+		private static bool IsInFolder(string assetPath, string folder)
+		{
+			return !string.IsNullOrEmpty(assetPath) && !string.IsNullOrEmpty(folder)
+				&& assetPath.Replace('\\', '/').StartsWith(folder.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+		}
 
 		private static string DescribeBake(Scene scene, string path, IReadOnlyList<SceneNavMeshBakeResult> results)
 		{

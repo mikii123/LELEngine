@@ -7,6 +7,10 @@
   `AssetPath` (setters made internal): loaded assets keep their identity and save to the new path. `MovedPath` maps a
   path. `EditorApplication.MoveAsset` also moves the scene path, prefab stages, the selection, the inspector lock,
   Project.json scene lists and the project settings' input configuration path; not in play mode.
+- A scene takes its own folder along (2026-12-18): renaming or moving "Mine.scene" moves "Mine/" next to it (its navmesh,
+  what tools made for the scene: `SceneDataFolder`) to the new name's folder, unless that one is there already (a
+  warning; the scene moves anyway). One log line names both. Editor scripts move assets the same way through
+  `EditorUtility.MoveAsset` (the editor following, as the panel's rename does).
 - Delete (2026-11-21; before, assets could only be deleted outside the editor): `AssetDatabase.DeleteAsset(path)` sends
   a file with its meta, or a folder, to the Recycle Bin (`RecycleBin`: shell `SHFileOperationW` with FOF_ALLOWUNDO;
   deleted for good off Windows, `DeletesToRecycleBin`) and rebuilds the index; loaded copies stay loaded, as after a

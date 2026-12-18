@@ -167,6 +167,16 @@
 - Test hook: `menuitem=N;Tools/Item|M;Window/Other` runs `[MenuItem]`s at frames N, M (with `touchscript=` for a
   reload, `playframe=`/`stopframe=` for play mode and `buildgame=` for a player build).
 
+## Pinging and moving assets from editor scripts (2026-12-18)
+
+- `EditorGUIUtility.PingObject(target)` (Unity's): shows where an object is without selecting it, as a click on an
+  object field does: a GameObject or component of the open scene flashes in the hierarchy, an asset or an asset's path in
+  the Project panel (its folder opened, the row scrolled into view). Setting `Selection.activeAssetPath` alone selects
+  the file for the inspector but leaves the Project panel where it was; a "Show Asset" button wants both.
+- `EditorUtility.MoveAsset(from, to)`: an asset file or folder renamed or moved as the Project panel does
+  (`EditorApplication.MoveAsset`: GUID kept, the open scene, selection and scene lists following, a scene's own folder
+  along); an error message, or null. `AssetDatabase.MoveAsset` moves the files and the loaded assets only.
+
 ## Scene saved hook (2026-12-16)
 
 - `ISceneSaved` (`LELEngine.Editor/SceneSaved.cs`, Unity's EditorSceneManager.sceneSaved): every class of the editor

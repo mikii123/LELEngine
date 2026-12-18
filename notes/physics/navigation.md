@@ -11,6 +11,12 @@
   "Scenes/Flight/NavMesh.asset" for "Scenes/Flight.scene", Unity's place; the scene names it, so undo snapshots of the
   scene settings carry a reference, not megabytes, and builds ship it as the scene's dependency, binary), one
   `SceneNavMesh` per agent type (its data and the surface space's turn in the world).
+- The scene's own folder, always (2026-12-18, a user's report: a scene copied in the file manager named its original's
+  navmesh, and its bakes overwrote the original's): a bake writes only into the scene's own folder
+  (`EditorApplication.SceneDataFolder`: "Levels/Mine" for "Levels/Mine.scene"). An asset the scene names elsewhere is
+  another scene's: the bake makes (or takes) "Mine/NavMesh.asset" and the scene names that from then on (save it); Clear
+  Scene NavMeshes on such a scene only stops naming it, the other scene's file stays as it is. A renamed or moved scene
+  takes its folder along (`notes/assets/project-panel-moves.md`), so its navmesh stays its own.
 - Registration: `SceneNavigation.Sync(scene)` keeps the scene's navmeshes in the world as its settings name them
   (`NavMesh.World.AddSurface(null, ...)`: a surface without a component); `Scene.StartLifecycle` calls it before the
   components start (agents look in OnEnable), every navigation step and the Scene view's draw call it (a bake, an undo,

@@ -3,7 +3,8 @@ namespace LELEngine.Editor
 	/// <summary>
 	///     Unity's progress bar for editor scripts: a long task shows its progress over the editor's window (the bar moves while
 	///     the script blocks the editor). Clear it when the task ends, also when it fails (a finally). The engine's own tasks
-	///     use <see cref="Progress" />, which editor scripts may use too (nested tasks, a using block).
+	///     use <see cref="Progress" />, which editor scripts may use too (nested tasks, a using block). And asset files moved
+	///     as the editor moves them (<see cref="MoveAsset" />).
 	/// </summary>
 	public static class EditorUtility
 	{
@@ -36,6 +37,17 @@ namespace LELEngine.Editor
 			scope?.Dispose();
 			scope = null;
 			scopeTitle = null;
+		}
+
+		/// <summary>
+		///     Renames or moves an asset file or folder as the Project panel's rename and drags do: its GUID kept, every
+		///     reference intact, the open scene, the selection and the project's scene lists following (a scene takes its
+		///     own folder along). Not in play mode. Returns an error message, or null when it moved.
+		/// </summary>
+		public static string MoveAsset(string fromPath, string toPath)
+		{
+			EditorApplication editor = EditorApplication.Instance;
+			return editor != null ? editor.MoveAsset(fromPath, toPath) : AssetDatabase.MoveAsset(fromPath, toPath);
 		}
 
 		#endregion

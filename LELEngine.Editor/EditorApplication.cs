@@ -2007,7 +2007,8 @@ namespace LELEngine.Editor
 
 		/// <summary>
 		///     Renames or moves an asset file or folder (<see cref="AssetDatabase.MoveAsset" />): loaded assets keep their
-		///     identity, and the open scene, prefab stages, the selection and the project's scene lists follow. Not in play
+		///     identity, and the open scene, prefab stages, the selection and the project's scene lists follow. A scene takes
+		///     its own folder along (<see cref="SceneDataFolder" />: "Mine.scene" its "Mine/", the navmesh in it). Not in play
 		///     mode. Returns an error message, or null when it moved.
 		/// </summary>
 		public string MoveAsset(string fromPath, string toPath)
@@ -2024,7 +2025,40 @@ namespace LELEngine.Editor
 				return error;
 			}
 
-			string Moved(string path) => AssetDatabase.MovedPath(path, fromPath, toPath) ?? path;
+			var moves = new List<(string From, string To)> { (fromPath, toPath) };
+			// A scene's own folder (its navmesh: SceneDataFolder) goes with it, unless the new name's is taken.
+			string dataFrom = SceneDataFolder(fromPath);
+			string dataTo = SceneDataFolder(toPath);
+			if (dataFrom != null && dataTo != null && !string.Equals(dataFrom, dataTo, StringComparison.OrdinalIgnoreCase)
+				&& Directory.Exists(AssetDatabase.ToAbsolute(dataFrom)))
+			{
+				string dataError = Directory.Exists(AssetDatabase.ToAbsolute(dataTo)) || File.Exists(AssetDatabase.ToAbsolute(dataTo))
+					? dataTo + " is there already"
+					: AssetDatabase.MoveAsset(dataFrom, dataTo);
+				if (dataError == null)
+				{
+					moves.Add((dataFrom, dataTo));
+				}
+				else
+				{
+					Debug.LogWarning($"[Editor] The scene's folder {dataFrom} stays where it is: {dataError}");
+				}
+			}
+
+			string Moved(string path)
+			{
+				foreach ((string from, string to) in moves)
+				{
+					string moved = AssetDatabase.MovedPath(path, from, to);
+					if (moved != null)
+					{
+						return moved;
+					}
+				}
+
+				return path;
+			}
+
 			if (Scene != null && Scene.Path != null)
 			{
 				Scene.Path = Moved(Scene.Path);
@@ -2044,9 +2078,12 @@ namespace LELEngine.Editor
 				MoveSelectedAssets(Moved);
 			}
 
-			inspector.AssetMoved(fromPath, toPath);
-			inputManagerWindow.AssetMoved(fromPath, toPath);
-			AssetThumbnails.Invalidate(fromPath);
+			foreach ((string from, string to) in moves)
+			{
+				inspector.AssetMoved(from, to);
+				inputManagerWindow.AssetMoved(from, to);
+				AssetThumbnails.Invalidate(from);
+			}
 
 			// The project's scene lists name scenes by path.
 			string startScene = Moved(Project.StartScene);
@@ -2080,7 +2117,7 @@ namespace LELEngine.Editor
 			}
 
 			NotifyAssetsChanged();
-			Debug.Log($"[Editor] Moved {fromPath} to {toPath}");
+			Debug.Log($"[Editor] Moved {fromPath} to {toPath}" + (moves.Count > 1 ? $" (its folder {dataFrom} to {dataTo})" : ""));
 			return null;
 		}
 
