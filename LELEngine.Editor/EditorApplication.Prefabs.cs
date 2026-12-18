@@ -341,10 +341,9 @@ namespace LELEngine.Editor
 			return path;
 		}
 
-		/// <summary>Breaks an instance's link to its prefab (one undo step).</summary>
 		/// <summary>
 		///     Drops every prefab instance's unused overrides in the open scene (what names a part its prefab lost), one undo
-		///     step; logs the number.
+		///     step; logs the number. With none to drop the scene stays as it is: no undo step, not marked changed.
 		/// </summary>
 		public int RemoveUnusedOverridesInScene()
 		{
@@ -354,6 +353,22 @@ namespace LELEngine.Editor
 				return 0;
 			}
 
+			foreach (GameObject go in Scene.GameObjects)
+			{
+				PrefabInstance instance = go.prefabInstance;
+				if (instance != null && instance.Root == go)
+				{
+					count += instance.UnusedModifications.Count;
+				}
+			}
+
+			if (count == 0)
+			{
+				Debug.Log("[Prefab] 0 unused overrides removed");
+				return 0;
+			}
+
+			count = 0;
 			RecordStructural("Remove Unused Overrides", () =>
 			{
 				foreach (GameObject go in new List<GameObject>(Scene.GameObjects))
@@ -365,6 +380,7 @@ namespace LELEngine.Editor
 			return count;
 		}
 
+		/// <summary>Breaks an instance's link to its prefab (one undo step).</summary>
 		public void UnpackPrefab(GameObject root, PrefabUnpackMode mode)
 		{
 			if (!PrefabUtility.IsPrefabInstanceRoot(root))
