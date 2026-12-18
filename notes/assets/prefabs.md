@@ -70,3 +70,5 @@
   untouched; Edit > Prefab > Remove Unused Overrides In Scene does it for every instance of the open scene, one undo
   step, and logs the number (Unity's Remove Unused Overrides). Before, only Revert All cleared them, with every other
   override. Used on a game's level: ten "obstacle off" overrides of a component its prefab no longer had, removed.
+- With none to remove, the menu item leaves the scene as it is (2026-12-18): it counts first, and pushes no undo step,
+  does not mark the scene changed and keeps the redo list. Before, it always did all three, and serialized the scene twice.
