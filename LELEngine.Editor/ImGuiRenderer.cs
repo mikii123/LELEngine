@@ -78,7 +78,12 @@ void main()
 		/// <summary>Draws the current context's ended frame into the open render pass.</summary>
 		public void Render(int framebufferWidth, int framebufferHeight)
 		{
-			ImDrawData* raw = ImGui.GetDrawData().Handle;
+			Render(ImGui.GetDrawData().Handle, framebufferWidth, framebufferHeight);
+		}
+
+		/// <summary>Draws a viewport's part of the current context's ended frame into the open render pass.</summary>
+		public void Render(ImDrawData* raw, int framebufferWidth, int framebufferHeight)
+		{
 			if (raw == null)
 			{
 				return;

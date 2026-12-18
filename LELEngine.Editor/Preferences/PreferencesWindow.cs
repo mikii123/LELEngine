@@ -13,7 +13,9 @@ namespace LELEngine.Editor
 	///     preset's), Console (toolbar, list, stack traces, hidden wrapper frames, source view, custom filters, hidden
 	///     tags), External Tools (the script editor), Play Sessions (recording play mode, how long sessions are kept, the
 	///     play session server they are sent to; the open project's sessions listed) and Cache Server (the library cache server: address, access key, which way results
-	///     go, a connection test, this session's transfers). Changes apply at once and are saved a moment later.
+	///     go, a connection test, this session's transfers). Below them, after a line, the project's editor scripts' own
+	///     sections (<see cref="SettingsProvider" /> of the user's scope, by their paths). Changes apply at once and are saved
+	///     a moment later.
 	/// </summary>
 	internal sealed class PreferencesWindow : IEditorPanel
 	{
@@ -44,6 +46,9 @@ namespace LELEngine.Editor
 		private static readonly string[] StackTraceNames = { "None", "Script Only", "Full" };
 
 		private Section section = Section.Theme;
+
+		// An editor script's section shown instead (its settings path; null: one of the editor's own).
+		private string customSection;
 		private bool focus;
 		private string colorFilter = "";
 		private float labelWidth;
@@ -63,13 +68,24 @@ namespace LELEngine.Editor
 			if (show != null)
 			{
 				section = show.Value;
+				customSection = null;
 			}
+		}
+
+		/// <summary>Opens the window in front on an editor script's section (its settings path, "Preferences/Name").</summary>
+		public void Show(string settingsPath)
+		{
+			Open = true;
+			focus = true;
+			customSection = settingsPath;
 		}
 
 		public void Draw()
 		{
 			if (!Open)
 			{
+				// A script's section shown is no longer (Unity's OnDeactivate as the window closes).
+				EditorApplication.Instance?.Extensions?.ShowSettingsProvider(null);
 				return;
 			}
 
@@ -101,19 +117,64 @@ namespace LELEngine.Editor
 
 		private void DrawContent()
 		{
+			// The editor scripts' sections ([SettingsProvider]) below the editor's own, after a line.
+			EditorExtensions extensions = EditorApplication.Instance?.Extensions;
+			IReadOnlyList<SettingsProvider> providers = extensions != null ? extensions.UserSettingsProviders : Array.Empty<SettingsProvider>();
+			SettingsProvider shown = customSection != null ? FindProvider(providers, customSection) : null;
+			if (customSection != null && shown == null && providers.Count > 0)
+			{
+				// Its scripts no longer make it: the first of the editor's own.
+				customSection = null;
+			}
+
 			float listWidth = Math.Max(150f, ImGui.CalcTextSize("External Tools").X + 40f);
+			foreach (SettingsProvider provider in providers)
+			{
+				listWidth = Math.Max(listWidth, ImGui.CalcTextSize(provider.label).X + 40f + Indent(provider));
+			}
+
 			if (ImGui.BeginChild("##sections", new NVector2(listWidth, 0), ImGuiChildFlags.Borders))
 			{
 				for (int i = 0; i < SectionNames.Length; i++)
 				{
-					if (EditorGui.Selectable(SectionNames[i], (int)section == i))
+					if (EditorGui.Selectable(SectionNames[i], shown == null && customSection == null && (int)section == i))
 					{
 						section = (Section)i;
+						customSection = null;
 					}
 
 					if (TestAnchors.Enabled)
 					{
 						TestAnchors.RecordItem("preferences:" + SectionNames[i]);
+					}
+				}
+
+				if (providers.Count > 0)
+				{
+					ImGui.Separator();
+					foreach (SettingsProvider provider in providers)
+					{
+						float indent = Indent(provider);
+						if (indent > 0f)
+						{
+							ImGui.Indent(indent);
+						}
+
+						if (EditorGui.Selectable(provider.label + "##" + provider.settingsPath, provider == shown))
+						{
+							customSection = provider.settingsPath;
+							shown = provider;
+						}
+
+						if (TestAnchors.Enabled)
+						{
+							TestAnchors.RecordItem("preferences:" + provider.label);
+						}
+
+						if (indent > 0f)
+						{
+							ImGui.Unindent(indent);
+						}
 					}
 				}
 
@@ -130,9 +191,17 @@ namespace LELEngine.Editor
 
 			ImGui.EndChild();
 			ImGui.SameLine();
+			extensions?.ShowSettingsProvider(shown);
 			if (ImGui.BeginChild("##section", NVector2.Zero))
 			{
 				labelWidth = Math.Clamp(ImGui.GetContentRegionAvail().X * 0.38f, 160f, 260f);
+				if (shown != null)
+				{
+					extensions.DrawSettingsProvider(shown, labelWidth);
+					ImGui.EndChild();
+					return;
+				}
+
 				switch (section)
 				{
 					case Section.Theme:
@@ -154,6 +223,26 @@ namespace LELEngine.Editor
 			}
 
 			ImGui.EndChild();
+		}
+
+		private static SettingsProvider FindProvider(IReadOnlyList<SettingsProvider> providers, string path)
+		{
+			foreach (SettingsProvider provider in providers)
+			{
+				if (string.Equals(provider.settingsPath, path, StringComparison.OrdinalIgnoreCase))
+				{
+					return provider;
+				}
+			}
+
+			return null;
+		}
+
+		/// <summary>A section under another ("Preferences/Game/Placement") is indented by its depth.</summary>
+		private static float Indent(SettingsProvider provider)
+		{
+			int depth = provider.settingsPath.Split('/', StringSplitOptions.RemoveEmptyEntries).Length - 2;
+			return Math.Max(0, depth) * ImGui.GetStyle().IndentSpacing;
 		}
 
 		// ---------------------------------------------------------------- theme

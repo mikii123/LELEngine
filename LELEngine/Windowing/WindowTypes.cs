@@ -278,6 +278,9 @@ namespace LELEngine.Windowing
 		public string Title { get; set; } = "LELEngine";
 		public bool StartFocused { get; set; } = true;
 		public bool StartVisible { get; set; } = true;
+
+		/// <summary>Showing the window later gives it the keyboard focus (GLFW's default).</summary>
+		public bool FocusOnShow { get; set; } = true;
 		public WindowState WindowState { get; set; } = WindowState.Normal;
 		public WindowBorder WindowBorder { get; set; } = WindowBorder.Resizable;
 

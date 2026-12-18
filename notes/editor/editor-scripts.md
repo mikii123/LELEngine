@@ -191,3 +191,23 @@
   carving box / cylinder obstacle's transform to its carved pose and back through world space at every job, edit mode
   included (`notes/physics/navigation.md`, "Carving obstacles").
 - Verified through a game: its hook wrote its asset at a CLI `scene save` (and the log line), its tests 953.
+
+## Preferences sections, EditorPrefs, placement of new objects (2026-12-18)
+
+- The user's ask: editor scripts add entries of their own to the Preferences window, listed below the editor's own after
+  a line (a game's first one: its new objects on its own plane, on and off). Unity's API: a static method without
+  parameters marked `[SettingsProvider]` returns a `SettingsProvider("Preferences/Name", SettingsScope.User)` with a
+  `guiHandler` (or an override of `OnGUI`), `label` (the path's last part by default), `keywords`, `OnActivate` /
+  `OnDeactivate` (another section chosen, the window closed, the scripts reloaded). `EditorExtensions` calls the methods
+  at each script load (`AddSettingsProvider`; a provider of the project's scope only warns: the Project Settings window
+  does not list them yet), sorted by path; `PreferencesWindow` lists them after a separator (a deeper path indented),
+  remembers the chosen one by its path over reloads and draws it through `DrawSettingsProvider` (the window context of
+  `EditorGUILayout`, the section's label width, ImGui's state recovered and the error logged once, as an editor
+  window's `OnGUI`). Anchors `preferences:<label>` as for the editor's sections.
+- `EditorPrefs` (Unity's: Get / Set Bool, Int, Float, String, HasKey, DeleteKey, DeleteAll): the scripts' values in the
+  editor's preferences.json (`EditorPreferences.Prefs`, invariant text, saved a moment after a change, read back when
+  another editor changes the file); automated runs keep them in memory only (no preferences file unless
+  `preferencesfile=`). `DeleteAll` clears only the scripts' values.
+- `ObjectPlacement`: where new objects go, `notes/editor/scene-view-drops.md`.
+- Verified in a batch editor on a game (`open Preferences`, `click item:<label>`, `screenshot Preferences`): the game's
+  section after the line, its toggle drawn and clicked; its placement on and off through the GameObject menu.

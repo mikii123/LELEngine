@@ -266,6 +266,42 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>
+		///     A prefab or model file's instance for a drag over the Scene view (Unity's drag preview): made outside the undo
+		///     history, not selected, the scene not marked changed, in prefab mode under the prefab's root; the drop replaces it
+		///     with the real instance (<see cref="InstantiatePrefab" />, <see cref="InstantiateModel" />), anything else destroys
+		///     it. Null when the file cannot go into the scene (a prefab into itself, a model that does not import).
+		/// </summary>
+		internal GameObject InstantiatePreview(string assetPath)
+		{
+			if (Scene == null || assetPath == null)
+			{
+				return null;
+			}
+
+			Transform parent = StageRoot?.transform;
+			try
+			{
+				if (ModelAssets.IsModelFile(assetPath))
+				{
+					return ModelAssets.Load(assetPath)?.Instantiate(Scene, parent);
+				}
+
+				if (Stage != null && PrefabCache.DependsOn(assetPath, Stage.AssetPath))
+				{
+					// A prefab cannot contain itself: the drop says so.
+					return null;
+				}
+
+				return Prefab.Load(assetPath)?.Instantiate(Scene, parent);
+			}
+			catch (Exception e)
+			{
+				Debug.LogError($"[Editor] Cannot show {assetPath} in the scene: {e.Message}");
+				return null;
+			}
+		}
+
+		/// <summary>
 		///     Saves a scene object (with its descendants) as a prefab in a project folder; the object becomes its instance.
 		///     A prefab instance's root asks whether the new prefab is an original or a variant of its prefab
 		///     (<paramref name="variant" /> null), as in Unity. Returns the prefab's path; null when none was made (yet: the

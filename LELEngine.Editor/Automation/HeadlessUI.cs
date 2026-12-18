@@ -141,8 +141,9 @@ namespace LELEngine.Editor.Automation
 			ImGuiIOPtr io = ImGui.GetIO();
 			var ownerIo = new ImGuiIOPtr(&ownerContext.Handle->IO);
 			io.IniFilename = null;
-			io.ConfigFlags = ownerIo.ConfigFlags;
-			io.BackendFlags = ownerIo.BackendFlags;
+			// Laid out off screen: no window of the system of its own (the owner's viewports).
+			io.ConfigFlags = ownerIo.ConfigFlags & ~ImGuiConfigFlags.ViewportsEnable;
+			io.BackendFlags = ownerIo.BackendFlags & ~(ImGuiBackendFlags.PlatformHasViewports | ImGuiBackendFlags.RendererHasViewports);
 			io.FontDefault = ownerIo.FontDefault;
 			context.Style = ownerContext.Style;
 			EditorFonts.Share((nint)ownerContext.Handle, (nint)context.Handle);

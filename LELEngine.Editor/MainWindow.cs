@@ -143,6 +143,13 @@ namespace LELEngine.Editor
 			string layout = ImGuiController.LayoutFileOverride ?? Path.Combine(RecentProjects.EditorDataFolder, "layout.ini");
 			bool layoutExisted = File.Exists(layout);
 			imgui = new ImGuiController(this, layout);
+			// Windows taken out of the dock space become windows of the system (not for a hidden run: nothing shows there;
+			// viewports=0 keeps every window inside the main one).
+			if (!StartHidden && Array.IndexOf(args, "viewports=0") < 0)
+			{
+				imgui.EnableViewports();
+			}
+
 			EditorStyle.Apply();
 			// The progress bar's own thread and window, before the project's load begins (it shows that too).
 			StartProgressBar();
@@ -279,6 +286,12 @@ namespace LELEngine.Editor
 				commands.BeginRenderPass(Gfx.Device.Backbuffer, null, LoadOperation.Clear, new ClearValue(0.11f, 0.11f, 0.12f, 1f));
 				commands.SetViewport(0, 0, ClientSize.X, ClientSize.Y);
 				imgui.RenderDrawData(ClientSize.X, ClientSize.Y);
+			}
+
+			// The editor's windows taken out of the dock space, each a window of the system: made, moved, closed, drawn.
+			using (FrameProfiler.Begin("Editor UI's own windows (viewports)"))
+			{
+				imgui.RenderViewports();
 			}
 
 			// Other windows of the editor (UI Builder) draw and present themselves now, in their own GL context.

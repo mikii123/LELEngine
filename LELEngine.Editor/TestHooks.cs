@@ -636,8 +636,8 @@ namespace LELEngine.Editor
 			{
 				cameraWriter ??= new System.IO.StreamWriter(cameraLog, false) { AutoFlush = true };
 				(System.Numerics.Vector2 min, System.Numerics.Vector2 size) = editor.SceneView.ViewRect;
-				LELEngine.Mathematics.Vector2i client = editor.Window.ClientLocation;
-				cameraWriter.WriteLine($"{frame} {frameClock.Elapsed.TotalMilliseconds:0.0} screen {client.X + min.X:0} {client.Y + min.Y:0} size {size.X:0} {size.Y:0} focused {editor.Window.IsFocused} {editor.SceneView.DescribeDrag()}");
+				System.Numerics.Vector2 screen = editor.Window.Controller.ToScreen(min);
+				cameraWriter.WriteLine($"{frame} {frameClock.Elapsed.TotalMilliseconds:0.0} screen {screen.X:0} {screen.Y:0} size {size.X:0} {size.Y:0} focused {editor.Window.IsFocused} {editor.SceneView.DescribeDrag()}");
 			}
 
 			// logdocks=N|M: every docked window's state (submitted, dock, front, the dock's selected tab).

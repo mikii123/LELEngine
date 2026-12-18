@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using Brutal.GlfwApi;
 using Hexa.NET.ImGui;
 using Hexa.NET.ImGuizmo;
 using LELEngine.Graphics;
+using LELEngine.Mathematics;
 using LELEngine.Windowing;
 using NVector2 = System.Numerics.Vector2;
 
@@ -33,6 +36,13 @@ namespace LELEngine.Editor
 
 		private readonly ImGuiRenderer renderer;
 		private ImGuiMouseCursor lastCursor = (ImGuiMouseCursor)(-2);
+		private MouseCursor shownCursor = MouseCursor.Default;
+
+		/// <summary>The windows whose input this context takes: its own, then (multi-viewports) every window of a viewport.</summary>
+		private readonly List<InputSource> sources = new List<InputSource>();
+
+		/// <summary>Multi-viewports: the window the mouse is in (null: none of them, as far as their events tell).</summary>
+		private NativeWindow mouseWindow;
 
 		#endregion
 
@@ -92,15 +102,7 @@ namespace LELEngine.Editor
 			EditorFonts.RegisterMono((nint)Context.Handle, mono != null ? io.Fonts.AddFontFromFileTTF(Path.Combine(fonts, mono), 15f) : io.Fonts.AddFontDefault());
 
 			renderer = new ImGuiRenderer();
-
-			window.KeyDown += OnKeyDown;
-			window.KeyUp += OnKeyUp;
-			window.TextInput += OnTextInput;
-			window.MouseDown += OnMouseDown;
-			window.MouseUp += OnMouseUp;
-			window.MouseMove += OnMouseMove;
-			window.MouseWheel += OnMouseWheel;
-			window.FocusedChanged += OnFocusChanged;
+			AttachWindow(window);
 		}
 
 		#endregion
@@ -166,10 +168,141 @@ namespace LELEngine.Editor
 			io.DisplayFramebufferScale = new NVector2(1f, 1f);
 			io.DeltaTime = deltaTime > 0f ? deltaTime : 1f / 60f;
 			UpdateCursor();
+			if (Viewports != null)
+			{
+				Viewports.NewFrame();
+				UpdateMouseOutside();
+			}
 
 			ImGui.NewFrame();
+			if (Viewports != null)
+			{
+				// ImGuizmo's own window (a transparent one over the whole main viewport, its default draw list) stays in the main
+				// window: on its own it would be a window of the system covering the editor.
+				ImGui.SetNextWindowViewport(ImGui.GetMainViewport().ID);
+			}
+
 			ImGuizmo.BeginFrame();
 			HasDrawn = true;
+		}
+
+		/// <summary>
+		///     Multi-viewports (<see cref="ImGuiViewports" />): a window taken out of the dock space becomes a window of the
+		///     system of its own. Positions in this context are the desktop's from then on (the main window's content at its
+		///     place on the desktop), as Dear ImGui's multi-viewports want. Before the context's first frame.
+		/// </summary>
+		public void EnableViewports()
+		{
+			if (Viewports == null)
+			{
+				Activate();
+				Viewports = new ImGuiViewports(this);
+			}
+		}
+
+		/// <summary>The windows of the viewports (null: this context has the one window, positions are its content's).</summary>
+		public ImGuiViewports Viewports { get; private set; }
+
+		/// <summary>
+		///     After the frame's own window is drawn: the windows of the other viewports are made, moved, resized or closed as
+		///     the frame left them, and each draws its part of the frame and presents it. This window's context is current again
+		///     after.
+		/// </summary>
+		public void RenderViewports()
+		{
+			Viewports?.UpdateAndRender();
+		}
+
+		/// <summary>The window of the system a viewport of this context is shown in (this context's own window when it has no other).</summary>
+		public NativeWindow WindowOfViewport(uint viewportId)
+		{
+			return Viewports?.WindowOf(viewportId) ?? window;
+		}
+
+		/// <summary>
+		///     A position of this context's (an item's place) on the desktop: the same with viewports, else from the window's
+		///     content.
+		/// </summary>
+		public NVector2 ToScreen(NVector2 position)
+		{
+			if (Viewports != null)
+			{
+				return position;
+			}
+
+			Vector2i client = window.ClientLocation;
+			return position + new NVector2(client.X, client.Y);
+		}
+
+		/// <summary>A window's input now reaches this context (the windows of its viewports).</summary>
+		public void AttachWindow(NativeWindow source)
+		{
+			if (sources.Exists(s => s.Window == source))
+			{
+				return;
+			}
+
+			var input = new InputSource(this, source);
+			sources.Add(input);
+			if (!ReferenceEquals(shownCursor, MouseCursor.Default))
+			{
+				source.Cursor = shownCursor;
+			}
+
+			WindowAttached?.Invoke(source);
+		}
+
+		/// <summary>A window's input no longer reaches this context (it is going away).</summary>
+		public void DetachWindow(NativeWindow source)
+		{
+			int index = sources.FindIndex(s => s.Window == source);
+			if (index < 0)
+			{
+				return;
+			}
+
+			WindowDetached?.Invoke(source);
+			sources[index].Unsubscribe();
+			sources.RemoveAt(index);
+			if (mouseWindow == source)
+			{
+				mouseWindow = null;
+			}
+		}
+
+		/// <summary>The windows whose input reaches this context: its own first.</summary>
+		public IEnumerable<NativeWindow> Windows
+		{
+			get
+			{
+				foreach (InputSource source in sources)
+				{
+					yield return source.Window;
+				}
+			}
+		}
+
+		/// <summary>A window's input reaches this context from now on (the editor subscribes the game's input to each).</summary>
+		public event Action<NativeWindow> WindowAttached;
+
+		/// <summary>A window's input stops reaching this context (it closes).</summary>
+		public event Action<NativeWindow> WindowDetached;
+
+		/// <summary>One of the windows whose input reaches this context has the keyboard focus.</summary>
+		public bool AnyWindowFocused
+		{
+			get
+			{
+				foreach (InputSource source in sources)
+				{
+					if (source.Window.IsFocused)
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
 		}
 
 		/// <summary>Ends the ImGui frame (call before rendering anything the frame's UI shows).</summary>
@@ -185,7 +318,6 @@ namespace LELEngine.Editor
 			Activate();
 			renderer.Render(framebufferWidth, framebufferHeight);
 		}
-
 		/// <summary>The window whose input and GL context this ImGui context has.</summary>
 		public NativeWindow Window => window;
 
@@ -209,22 +341,24 @@ namespace LELEngine.Editor
 			ImGuiContextPtr previous = ImGui.GetCurrentContext();
 			NewFrame(1f / 60f, 64, 64);
 			ImGui.EndFrame();
+			// With viewports every frame ends with the platform windows updated (ImGui asserts on a frame without).
+			Viewports?.UpdateWithoutRender();
 			ImGui.SetCurrentContext(previous);
 			ImGuizmo.SetImGuiContext(previous);
 		}
 
 		public void Dispose()
 		{
-			window.KeyDown -= OnKeyDown;
-			window.KeyUp -= OnKeyUp;
-			window.TextInput -= OnTextInput;
-			window.MouseDown -= OnMouseDown;
-			window.MouseUp -= OnMouseUp;
-			window.MouseMove -= OnMouseMove;
-			window.MouseWheel -= OnMouseWheel;
-			window.FocusedChanged -= OnFocusChanged;
-
 			Activate();
+			// The viewports' windows go first (their input, their renderers in their own contexts).
+			Viewports?.Dispose();
+			Viewports = null;
+			Activate();
+			while (sources.Count > 0)
+			{
+				DetachWindow(sources[^1].Window);
+			}
+
 			ImGuiRenderer.DestroyOwnTextures();
 			renderer.Dispose();
 			EditorFonts.Forget((nint)Context.Handle);
@@ -252,32 +386,120 @@ namespace LELEngine.Editor
 			switch (cursor)
 			{
 				case ImGuiMouseCursor.TextInput:
-					window.Cursor = MouseCursor.IBeam;
+					shownCursor = MouseCursor.IBeam;
 					break;
 				case ImGuiMouseCursor.ResizeEw:
-					window.Cursor = MouseCursor.ResizeEW;
+					shownCursor = MouseCursor.ResizeEW;
 					break;
 				case ImGuiMouseCursor.ResizeNs:
-					window.Cursor = MouseCursor.ResizeNS;
+					shownCursor = MouseCursor.ResizeNS;
 					break;
 				case ImGuiMouseCursor.ResizeNesw:
-					window.Cursor = MouseCursor.ResizeNESW;
+					shownCursor = MouseCursor.ResizeNESW;
 					break;
 				case ImGuiMouseCursor.ResizeNwse:
-					window.Cursor = MouseCursor.ResizeNWSE;
+					shownCursor = MouseCursor.ResizeNWSE;
 					break;
 				case ImGuiMouseCursor.ResizeAll:
-					window.Cursor = MouseCursor.ResizeAll;
+					shownCursor = MouseCursor.ResizeAll;
 					break;
 				case ImGuiMouseCursor.NotAllowed:
-					window.Cursor = MouseCursor.NotAllowed;
+					shownCursor = MouseCursor.NotAllowed;
 					break;
 				case ImGuiMouseCursor.Hand:
-					window.Cursor = MouseCursor.PointingHand;
+					shownCursor = MouseCursor.PointingHand;
 					break;
 				default:
-					window.Cursor = MouseCursor.Default;
+					shownCursor = MouseCursor.Default;
 					break;
+			}
+
+			// Every window of the context shows it (the mouse is over one of them, or drags across them).
+			foreach (InputSource source in sources)
+			{
+				source.Window.Cursor = shownCursor;
+			}
+		}
+
+		/// <summary>
+		///     Multi-viewports: while the mouse is in none of the windows (a window dragged out past them all, a press held
+		///     outside), its place on the desktop is read from the window that has the keyboard focus, as Dear ImGui's GLFW
+		///     backend does: a drag goes on wherever the mouse is.
+		/// </summary>
+		private void UpdateMouseOutside()
+		{
+			if (mouseWindow != null)
+			{
+				return;
+			}
+
+			foreach (InputSource source in sources)
+			{
+				NativeWindow focused = source.Window;
+				if (!focused.IsFocused || focused.CursorState == CursorState.Grabbed)
+				{
+					continue;
+				}
+
+				Glfw.PInvoke.GetCursorPos(focused.Handle, out double x, out double y);
+				Vector2i client = focused.ClientLocation;
+				ImGui.GetIO().AddMousePosEvent((float)x + client.X, (float)y + client.Y);
+				return;
+			}
+		}
+
+		/// <summary>One window's events for the context: subscribed while the window's input reaches it.</summary>
+		private sealed class InputSource
+		{
+			public readonly NativeWindow Window;
+			private readonly Action<KeyboardKeyEventArgs> keyDown;
+			private readonly Action<KeyboardKeyEventArgs> keyUp;
+			private readonly Action<TextInputEventArgs> textInput;
+			private readonly Action<MouseButtonEventArgs> mouseDown;
+			private readonly Action<MouseButtonEventArgs> mouseUp;
+			private readonly Action<MouseMoveEventArgs> mouseMove;
+			private readonly Action<MouseWheelEventArgs> mouseWheel;
+			private readonly Action<FocusedChangedEventArgs> focusChanged;
+			private readonly Action mouseEnter;
+			private readonly Action mouseLeave;
+
+			public InputSource(ImGuiController controller, NativeWindow window)
+			{
+				Window = window;
+				keyDown = controller.OnKeyDown;
+				keyUp = controller.OnKeyUp;
+				textInput = controller.OnTextInput;
+				mouseDown = controller.OnMouseDown;
+				mouseUp = controller.OnMouseUp;
+				mouseMove = e => controller.OnMouseMove(window, e);
+				mouseWheel = controller.OnMouseWheel;
+				focusChanged = controller.OnFocusChanged;
+				mouseEnter = () => controller.OnMouseEnter(window);
+				mouseLeave = () => controller.OnMouseLeave(window);
+				window.KeyDown += keyDown;
+				window.KeyUp += keyUp;
+				window.TextInput += textInput;
+				window.MouseDown += mouseDown;
+				window.MouseUp += mouseUp;
+				window.MouseMove += mouseMove;
+				window.MouseWheel += mouseWheel;
+				window.FocusedChanged += focusChanged;
+				window.MouseEnter += mouseEnter;
+				window.MouseLeave += mouseLeave;
+			}
+
+			public void Unsubscribe()
+			{
+				Window.KeyDown -= keyDown;
+				Window.KeyUp -= keyUp;
+				Window.TextInput -= textInput;
+				Window.MouseDown -= mouseDown;
+				Window.MouseUp -= mouseUp;
+				Window.MouseMove -= mouseMove;
+				Window.MouseWheel -= mouseWheel;
+				Window.FocusedChanged -= focusChanged;
+				Window.MouseEnter -= mouseEnter;
+				Window.MouseLeave -= mouseLeave;
 			}
 		}
 
@@ -361,19 +583,51 @@ namespace LELEngine.Editor
 			}
 		}
 
-		private void OnMouseMove(MouseMoveEventArgs e)
+		private void OnMouseMove(NativeWindow source, MouseMoveEventArgs e)
 		{
 			// A drag (a button held while the mouse moves): a slider or a handle of a script's own changes values as it goes.
-			if (window.MouseState.IsAnyButtonDown)
+			if (source.MouseState.IsAnyButtonDown)
 			{
 				Application.RequestRepaint(2);
 			}
 
 			ImGui.SetCurrentContext(Context);
 			// A grabbed cursor (game view mouse look) has no meaningful position for the UI.
-			if (window.CursorState != CursorState.Grabbed)
+			if (source.CursorState == CursorState.Grabbed)
+			{
+				return;
+			}
+
+			if (Viewports != null)
+			{
+				// The desktop's coordinates (a window held by the mouse reports moves past its edges too).
+				Vector2i client = source.ClientLocation;
+				ImGui.GetIO().AddMousePosEvent(e.X + client.X, e.Y + client.Y);
+			}
+			else
 			{
 				ImGui.GetIO().AddMousePosEvent(e.X, e.Y);
+			}
+		}
+
+		private void OnMouseEnter(NativeWindow source)
+		{
+			mouseWindow = source;
+		}
+
+		private void OnMouseLeave(NativeWindow source)
+		{
+			if (Viewports == null || mouseWindow != source)
+			{
+				return;
+			}
+
+			mouseWindow = null;
+			// Out of every window: nothing of the UI is under the mouse (a press held goes on: UpdateMouseOutside reads it).
+			if (!source.MouseState.IsAnyButtonDown)
+			{
+				ImGui.SetCurrentContext(Context);
+				ImGui.GetIO().AddMousePosEvent(-float.MaxValue, -float.MaxValue);
 			}
 		}
 

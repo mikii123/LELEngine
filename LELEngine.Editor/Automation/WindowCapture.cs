@@ -288,6 +288,16 @@ namespace LELEngine.Editor.Automation
 			try
 			{
 				ImDrawData* data = ImGui.GetDrawData().Handle;
+				if (!panel.IsWholeContext)
+				{
+					// A window taken out into a window of the system of its own (multi-viewports) is in that viewport's frame.
+					ImGuiWindowPtr shown = ImGuiP.FindWindowByName(panel.ImGuiName);
+					if (!shown.IsNull && !shown.Viewport.IsNull)
+					{
+						data = ((ImGuiViewport*)shown.Viewport.Handle)->DrawData;
+					}
+				}
+
 				if (data == null || data->Valid == 0 || data->CmdListsCount == 0)
 				{
 					return null;
@@ -422,8 +432,9 @@ namespace LELEngine.Editor.Automation
 				ImGuiIOPtr io = ImGui.GetIO();
 				var ownerIo = new ImGuiIOPtr(&ownerContext.Handle->IO);
 				io.IniFilename = null;
-				io.ConfigFlags = ownerIo.ConfigFlags;
-				io.BackendFlags = ownerIo.BackendFlags;
+				// A capture lays everything out in one image: no window of the system of its own (the owner's viewports).
+				io.ConfigFlags = ownerIo.ConfigFlags & ~ImGuiConfigFlags.ViewportsEnable;
+				io.BackendFlags = ownerIo.BackendFlags & ~(ImGuiBackendFlags.PlatformHasViewports | ImGuiBackendFlags.RendererHasViewports);
 				io.FontDefault = ownerIo.FontDefault;
 				context.Style = ownerContext.Style;
 				EditorFonts.Share((nint)ownerContext.Handle, (nint)context.Handle);

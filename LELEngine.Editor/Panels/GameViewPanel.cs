@@ -23,6 +23,9 @@ namespace LELEngine.Editor
 		/// <summary>The mouse is over the game image.</summary>
 		public bool IsMouseOverImage { get; private set; }
 
+		/// <summary>The ImGui viewport the window was last drawn in (its window of the system: the game's input comes from it).</summary>
+		public uint ViewportId { get; private set; }
+
 		/// <summary>
 		///     Unity's Maximize On Play (the toolbar's toggle, kept in the editor's preferences): while the game plays (or is
 		///     paused) the Game window fills the editor below the menu bar and the other windows are not drawn; stopping gives
@@ -170,6 +173,7 @@ namespace LELEngine.Editor
 
 			ImGui.PopStyleVar();
 			HasInputFocus = visible && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
+			ViewportId = ImGui.GetWindowViewport().ID;
 			if (visible)
 			{
 				try

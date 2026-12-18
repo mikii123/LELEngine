@@ -98,19 +98,25 @@ namespace LELEngine.Windowing
 			WindowSystem.EnsureInitialized();
 			title = settings.Title;
 
-			// Hints stay set for the windows created later: every creation sets the same ones.
+			// Hints stay set for the windows created later: every creation sets the same ones (a window without a frame left
+			// every window made after it without one).
 			switch (settings.WindowBorder)
 			{
 				case WindowBorder.Hidden:
 					Glfw.WindowHint(GlfwWindowHint.Decorated, 0);
 					break;
 				case WindowBorder.Resizable:
+					Glfw.WindowHint(GlfwWindowHint.Decorated, 1);
 					Glfw.WindowHint(GlfwWindowHint.Resizable, 1);
 					break;
 				case WindowBorder.Fixed:
+					Glfw.WindowHint(GlfwWindowHint.Decorated, 1);
 					Glfw.WindowHint(GlfwWindowHint.Resizable, 0);
 					break;
 			}
+
+			// Shown without taking the keyboard (windows that appear under a drag: the editor's viewports).
+			Glfw.WindowHint(GlfwWindowHint.FocusOnShow, settings.FocusOnShow ? 1 : 0);
 
 			API = settings.API;
 			// A window that draws gets the context of the process's graphics device: an OpenGL context of its own,

@@ -427,7 +427,7 @@ namespace LELEngine.Editor
 			testRunnerWindow = new TestRunnerWindow(this);
 			meshBakerWindow = new MeshBakerWindow(this);
 
-			gameInput = new GameInputHost(window, () => PlayState == PlayState.Playing && GameView.HasInputFocus, () => new Vector2(GameView.ImageOrigin.X, GameView.ImageOrigin.Y));
+			gameInput = new GameInputHost(GameWindowOfSystem, () => PlayState == PlayState.Playing && GameView.HasInputFocus, GameImageOrigin);
 			Input.Host = gameInput;
 			if (window.Controller != null)
 			{
@@ -443,13 +443,15 @@ namespace LELEngine.Editor
 			SceneManager.Lifecycle = SceneLifecycle.Edit;
 			SceneManager.ReleaseUnusedAssets = false;
 			SceneManager.ActiveSceneChanged += OnActiveSceneChanged;
-			window.KeyDown += OnWindowKeyDown;
-			window.KeyUp += OnWindowKeyUp;
-			window.MouseMove += OnWindowMouseMove;
-			window.MouseDown += OnWindowMouseDown;
-			window.MouseUp += OnWindowMouseUp;
-			window.MouseWheel += OnWindowMouseWheel;
-			window.TextInput += OnWindowTextInput;
+			// The game's input from every window of the editor's UI: the main one and those of windows taken out of it (the
+			// Game window may be one of them).
+			SubscribeGameInput(window);
+			if (window.Controller != null)
+			{
+				window.Controller.WindowAttached += SubscribeGameInput;
+				window.Controller.WindowDetached += UnsubscribeGameInput;
+			}
+
 			UIElements.UIRuntime.GetClipboard = () => window.ClipboardString;
 			UIElements.UIRuntime.SetClipboard = text => window.ClipboardString = text;
 
@@ -1074,6 +1076,8 @@ namespace LELEngine.Editor
 				return;
 			}
 
+			// The windows taken out of the editor's go with it (they come back with their windows' next draw).
+			Window.Controller?.Viewports?.CloseWindows();
 			Window.IsVisible = false;
 			while (Project == null)
 			{
@@ -2404,8 +2408,11 @@ namespace LELEngine.Editor
 			ReplaceScene(reloaded, IsPlaying);
 		}
 
-		/// <summary>Builds a model file's hierarchy in the scene as one undo step and selects its root.</summary>
-		public GameObject InstantiateModel(string assetPath, Transform parent = null, Transform before = null)
+		/// <summary>
+		///     Builds a model file's hierarchy in the scene as one undo step and selects its root (a root at
+		///     <paramref name="position" />, else at the scene view's spawn point).
+		/// </summary>
+		public GameObject InstantiateModel(string assetPath, Transform parent = null, Transform before = null, Vector3? position = null)
 		{
 			Model model;
 			try
@@ -2426,7 +2433,11 @@ namespace LELEngine.Editor
 				root = model.Instantiate(Scene, parent);
 				if (root != null && parent == null)
 				{
-					root.transform.position = SceneView.DefaultSpawnPoint();
+					root.transform.position = position ?? SceneView.DefaultSpawnPoint();
+				}
+				else if (root != null && position.HasValue)
+				{
+					root.transform.position = position.Value;
 				}
 
 				if (root != null && place != null)
@@ -3064,13 +3075,74 @@ namespace LELEngine.Editor
 
 		private void UnsubscribeWindow()
 		{
-			Window.KeyDown -= OnWindowKeyDown;
-			Window.KeyUp -= OnWindowKeyUp;
-			Window.MouseMove -= OnWindowMouseMove;
-			Window.MouseDown -= OnWindowMouseDown;
-			Window.MouseUp -= OnWindowMouseUp;
-			Window.MouseWheel -= OnWindowMouseWheel;
-			Window.TextInput -= OnWindowTextInput;
+			if (Window.Controller != null)
+			{
+				Window.Controller.WindowAttached -= SubscribeGameInput;
+				Window.Controller.WindowDetached -= UnsubscribeGameInput;
+			}
+
+			foreach (NativeWindow source in new List<NativeWindow>(gameInputWindows.Keys))
+			{
+				UnsubscribeGameInput(source);
+			}
+		}
+
+		// The windows whose events reach the game, each with what takes them off again.
+		private readonly Dictionary<NativeWindow, Action> gameInputWindows = new Dictionary<NativeWindow, Action>();
+
+		private void SubscribeGameInput(NativeWindow source)
+		{
+			if (gameInputWindows.ContainsKey(source))
+			{
+				return;
+			}
+
+			Action<MouseMoveEventArgs> move = e => OnWindowMouseMove(source, e);
+			source.KeyDown += OnWindowKeyDown;
+			source.KeyUp += OnWindowKeyUp;
+			source.MouseMove += move;
+			source.MouseDown += OnWindowMouseDown;
+			source.MouseUp += OnWindowMouseUp;
+			source.MouseWheel += OnWindowMouseWheel;
+			source.TextInput += OnWindowTextInput;
+			gameInputWindows[source] = () =>
+			{
+				source.KeyDown -= OnWindowKeyDown;
+				source.KeyUp -= OnWindowKeyUp;
+				source.MouseMove -= move;
+				source.MouseDown -= OnWindowMouseDown;
+				source.MouseUp -= OnWindowMouseUp;
+				source.MouseWheel -= OnWindowMouseWheel;
+				source.TextInput -= OnWindowTextInput;
+			};
+		}
+
+		private void UnsubscribeGameInput(NativeWindow source)
+		{
+			if (gameInputWindows.Remove(source, out Action unsubscribe))
+			{
+				unsubscribe();
+			}
+		}
+
+		/// <summary>The window of the system the Game window is shown in (the main window, or one of its own once taken out).</summary>
+		private NativeWindow GameWindowOfSystem()
+		{
+			return Window.Controller?.WindowOfViewport(GameView.ViewportId) ?? Window;
+		}
+
+		/// <summary>Where the game's image starts in the content of the window of the system it is shown in.</summary>
+		private Vector2 GameImageOrigin()
+		{
+			Vector2 origin = new Vector2(GameView.ImageOrigin.X, GameView.ImageOrigin.Y);
+			if (Window.Controller?.Viewports != null)
+			{
+				// The UI's positions are the desktop's with viewports.
+				Vector2i client = GameWindowOfSystem().ClientLocation;
+				origin -= new Vector2(client.X, client.Y);
+			}
+
+			return origin;
 		}
 
 		private void NewSceneNow()
@@ -4463,10 +4535,20 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>Game mouse coordinates are relative to the game view image, as in a standalone window.</summary>
-		private void OnWindowMouseMove(MouseMoveEventArgs e)
+		private void OnWindowMouseMove(NativeWindow source, MouseMoveEventArgs e)
 		{
 			System.Numerics.Vector2 origin = GameView.ImageOrigin;
-			Input.Input_MouseMove(new MouseMoveEventArgs(e.X - origin.X, e.Y - origin.Y, e.DeltaX, e.DeltaY));
+			float x = e.X;
+			float y = e.Y;
+			if (Window.Controller?.Viewports != null)
+			{
+				// The image's place is the desktop's with viewports; the event's is its window's content's.
+				Vector2i client = source.ClientLocation;
+				x += client.X;
+				y += client.Y;
+			}
+
+			Input.Input_MouseMove(new MouseMoveEventArgs(x - origin.X, y - origin.Y, e.DeltaX, e.DeltaY));
 		}
 
 		private bool GameReceivesInput => PlayState == PlayState.Playing && GameView.HasInputFocus;

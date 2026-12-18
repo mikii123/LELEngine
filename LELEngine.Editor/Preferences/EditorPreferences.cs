@@ -28,6 +28,9 @@ namespace LELEngine.Editor
 		/// <summary>The toggles of the editor's windows (panels shown, snapping, ...) by name; one not set has the window's default.</summary>
 		public Dictionary<string, bool> Toggles = new Dictionary<string, bool>();
 
+		/// <summary>The editor scripts' own values (<see cref="EditorPrefs" />) by key, as invariant text.</summary>
+		public Dictionary<string, string> Prefs = new Dictionary<string, string>();
+
 		public static EditorPreferences Current { get; private set; } = new EditorPreferences();
 
 		/// <summary>Bumped on every change (the console re-filters its entries).</summary>
@@ -215,6 +218,7 @@ namespace LELEngine.Editor
 		{
 			Theme ??= new ThemePreferences();
 			Toggles ??= new Dictionary<string, bool>();
+			Prefs ??= new Dictionary<string, string>();
 			Console ??= new ConsolePreferences();
 			ExternalTools ??= new ExternalToolsPreferences();
 			Theme.Colors ??= new Dictionary<string, string>();

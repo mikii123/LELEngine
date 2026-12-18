@@ -136,6 +136,13 @@ namespace LELEngine.Editor
 
 		private bool pressCanPick;
 
+		// A prefab or model dragged over the view: its instance under the mouse (no part of the undo history), its file,
+		// where it stands and the mouse's place it was put for (UpdateDragPreview).
+		private GameObject dragPreview;
+		private string dragPreviewAsset;
+		private Vector3 dragPreviewPoint;
+		private NVector2 dragPreviewMouse;
+
 		// The view's render as depths on the CPU: the depth pans and zooms work at where the cursor is over no mesh.
 		private readonly SceneDepthProbe depthProbe = new SceneDepthProbe();
 
@@ -243,6 +250,7 @@ namespace LELEngine.Editor
 		public void Hide()
 		{
 			ReleaseCameraDragIfAbandoned();
+			EndDragPreview();
 			visible = false;
 			IsFocused = false;
 		}
@@ -259,6 +267,7 @@ namespace LELEngine.Editor
 			if (!Open)
 			{
 				// Closed: nothing to render either (see Render). Closed from the Window menu while maximized: it opens docked.
+				EndDragPreview();
 				visible = false;
 				IsFocused = false;
 				Maximized = false;
@@ -300,8 +309,13 @@ namespace LELEngine.Editor
 				}
 				catch (Exception e)
 				{
+					EndDragPreview();
 					Debug.LogException(e);
 				}
+			}
+			else
+			{
+				EndDragPreview();
 			}
 
 			ImGui.End();
@@ -462,9 +476,16 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>Where new objects appear: in front of the scene camera.</summary>
+		/// <summary>
+		///     Where a new object goes when nothing points at a place for it (the GameObject menu, a file dropped into the
+		///     Hierarchy): in front of the camera, unless an editor script places it along the view's middle
+		///     (<see cref="ObjectPlacement" />).
+		/// </summary>
 		public Vector3 DefaultSpawnPoint()
 		{
-			return position + Forward() * 6f;
+			Vector3 forward = Forward();
+			Vector3 point = position + forward * 6f;
+			return editor.Extensions != null ? editor.Extensions.PlaceNewObject(position, forward, point) : point;
 		}
 
 		public void LoadState(ProjectInfo project)
@@ -561,6 +582,7 @@ namespace LELEngine.Editor
 			// cursor alone.
 			if (ViewRenderer == null || editor.IsLoadingProject)
 			{
+				EndDragPreview();
 				ImGui.Dummy(viewSize);
 				return;
 			}
@@ -569,15 +591,40 @@ namespace LELEngine.Editor
 			ImGui.Image(EditorGui.Texture(ViewRenderer.Texture), viewSize, new NVector2(0, 1), new NVector2(1, 0));
 			bool hovered = ImGui.IsItemHovered();
 
-			// Drop meshes / materials from the project panel.
+			// Drop prefabs, models, materials and scenes from the project panel. A prefab or model shows under the mouse as
+			// soon as the drag comes over the view, as in Unity (DragPreview).
+			bool dragOver = false;
 			if (ImGui.BeginDragDropTarget())
 			{
-				if (!ImGui.AcceptDragDropPayload(ProjectPanel.DragType).IsNull && ProjectPanel.DraggedAsset != null)
+				string dragged = ProjectPanel.DraggedAsset;
+				// What shows itself in the view needs neither the drag's tooltip nor the target's frame.
+				ImGuiDragDropFlags flags = ImGuiDragDropFlags.AcceptBeforeDelivery;
+				if (IsPreviewable(dragged))
 				{
-					DropAsset(ProjectPanel.DraggedAsset);
+					flags |= ImGuiDragDropFlags.AcceptNoPreviewTooltip | ImGuiDragDropFlags.AcceptNoDrawDefaultRect;
+				}
+
+				ImGuiPayloadPtr payload = ImGui.AcceptDragDropPayload(ProjectPanel.DragType, flags);
+				if (!payload.IsNull && dragged != null)
+				{
+					dragOver = true;
+					if (payload.IsDelivery())
+					{
+						DropAsset(dragged);
+					}
+					else
+					{
+						UpdateDragPreview(dragged);
+					}
 				}
 
 				ImGui.EndDragDropTarget();
+			}
+
+			if (!dragOver)
+			{
+				// The drag left the view, was dropped elsewhere or cancelled: its preview goes.
+				EndDragPreview();
 			}
 
 			UpdateCameraControls(hovered);
@@ -1354,7 +1401,8 @@ namespace LELEngine.Editor
 			return Pick(mouse, out subMesh, out _);
 		}
 
-		private GameObject Pick(NVector2 mouse, out int subMesh, out Vector3? point)
+		/// <param name="ignore">An object left out with everything under it (a drag's preview: what it stands on is wanted).</param>
+		private GameObject Pick(NVector2 mouse, out int subMesh, out Vector3? point, GameObject ignore = null)
 		{
 			subMesh = -1;
 			point = null;
@@ -1364,13 +1412,8 @@ namespace LELEngine.Editor
 				return null;
 			}
 
-			float ndcX = (mouse.X - viewMin.X) / viewSize.X * 2f - 1f;
-			float ndcY = 1f - (mouse.Y - viewMin.Y) / viewSize.Y * 2f;
-			Matrix4 inverse = camera.ViewProjectionMatrix.Inverted();
-			Vector3 near = Unproject(new Vector4(ndcX, ndcY, -1f, 1f), inverse);
-			Vector3 far = Unproject(new Vector4(ndcX, ndcY, 1f, 1f), inverse);
-			Vector3 origin = near;
-			Vector3 direction = far - near;
+			MouseRay(mouse, out Vector3 origin, out Vector3 direction);
+			Transform ignored = ignore != null && !ignore.dead ? ignore.transform : null;
 
 			GameObject best = null;
 			float bestT = float.MaxValue;
@@ -1378,6 +1421,11 @@ namespace LELEngine.Editor
 			{
 				Mesh mesh = renderer.Mesh;
 				if (mesh == null || renderer.forceRenderingOff || renderer.gameObject.hideFlags != HideFlags.None || editor.Visibility.IsHidden(renderer.gameObject))
+				{
+					continue;
+				}
+
+				if (ignored != null && renderer.transform.IsChildOf(ignored))
 				{
 					continue;
 				}
@@ -1510,15 +1558,20 @@ namespace LELEngine.Editor
 
 		private void DropAsset(string assetPath)
 		{
-			if (ModelAssets.IsModelFile(assetPath))
+			if (IsPreviewable(assetPath))
 			{
-				editor.InstantiateModel(assetPath);
-			}
-			else if (assetPath.EndsWith(Prefab.Extension, StringComparison.OrdinalIgnoreCase))
-			{
-				// The instance goes where the mouse points (on the surface under it, else on the ground plane).
-				Pick(ImGui.GetMousePos(), out _, out Vector3? point);
-				editor.InstantiatePrefab(assetPath, null, point);
+				// The instance goes where its preview stood (where the mouse points: DropPoint), as one undo step; the preview
+				// goes first, so the step's scene before it has none.
+				Vector3 point = dragPreview != null && !dragPreview.dead && dragPreviewAsset == assetPath ? dragPreviewPoint : DropPoint(ImGui.GetMousePos(), null);
+				EndDragPreview();
+				if (ModelAssets.IsModelFile(assetPath))
+				{
+					editor.InstantiateModel(assetPath, null, null, point);
+				}
+				else
+				{
+					editor.InstantiatePrefab(assetPath, null, point);
+				}
 			}
 			else if (assetPath.EndsWith(".material", StringComparison.OrdinalIgnoreCase))
 			{
@@ -1538,6 +1591,98 @@ namespace LELEngine.Editor
 			{
 				editor.OpenScene(assetPath);
 			}
+		}
+
+		/// <summary>A file the view shows under the mouse while it is dragged over it (prefabs and models: what makes objects).</summary>
+		private static bool IsPreviewable(string assetPath)
+		{
+			return assetPath != null && (ModelAssets.IsModelFile(assetPath) || assetPath.EndsWith(Prefab.Extension, StringComparison.OrdinalIgnoreCase));
+		}
+
+		/// <summary>
+		///     A prefab or model dragged over the view (the user's ask, 2026-12-18: Unity's): its instance is made as soon as the
+		///     drag comes over the view and stands under the mouse as it moves (on the surface under it, itself left out, else
+		///     where an editor script's placement puts it: <see cref="DropPoint" />). It is no part of the undo history; the drop
+		///     replaces it with the real instance, one undo step (<see cref="DropAsset" />); leaving the view or cancelling the
+		///     drag removes it (<see cref="EndDragPreview" />).
+		/// </summary>
+		private void UpdateDragPreview(string assetPath)
+		{
+			if (!IsPreviewable(assetPath))
+			{
+				EndDragPreview();
+				return;
+			}
+
+			bool made = false;
+			if (dragPreviewAsset != assetPath)
+			{
+				EndDragPreview();
+				dragPreviewAsset = assetPath;
+				// Made once per drag over the view (a file that cannot go into the scene is not tried again every frame).
+				dragPreview = editor.InstantiatePreview(assetPath);
+				made = true;
+			}
+
+			if (dragPreview == null || dragPreview.dead)
+			{
+				return;
+			}
+
+			NVector2 mouse = ImGui.GetMousePos();
+			if (!made && mouse == dragPreviewMouse)
+			{
+				return;
+			}
+
+			dragPreviewMouse = mouse;
+			dragPreviewPoint = DropPoint(mouse, dragPreview);
+			dragPreview.transform.position = dragPreviewPoint;
+			// The views render on demand: the scene changed under the mouse.
+			Application.RequestRepaint();
+		}
+
+		/// <summary>The drag's preview goes (left the view, dropped elsewhere, cancelled, replaced by the dropped instance).</summary>
+		private void EndDragPreview()
+		{
+			if (dragPreviewAsset == null)
+			{
+				return;
+			}
+
+			if (dragPreview != null && !dragPreview.dead)
+			{
+				GameObject.DestroyImmediate(dragPreview);
+				Application.RequestRepaint();
+			}
+
+			dragPreview = null;
+			dragPreviewAsset = null;
+		}
+
+		/// <summary>
+		///     Where an object dropped at <paramref name="mouse" /> goes: on the surface under it (<paramref name="ignore" /> and
+		///     what is under it left out: the drag's own preview), else where the mouse's ray meets the ground plane, else along
+		///     the ray at the view's focus depth; an editor script's placement may move it (<see cref="ObjectPlacement" />).
+		/// </summary>
+		private Vector3 DropPoint(NVector2 mouse, GameObject ignore)
+		{
+			MouseRay(mouse, out Vector3 origin, out Vector3 direction);
+			Pick(mouse, out _, out Vector3? point, ignore);
+			Vector3 dropped = point ?? origin + direction.Normalized() * focusDistance;
+			return editor.Extensions != null ? editor.Extensions.PlaceNewObject(origin, direction, dropped) : dropped;
+		}
+
+		/// <summary>The ray through a point of the view: from the camera's near plane to its far plane.</summary>
+		private void MouseRay(NVector2 mouse, out Vector3 origin, out Vector3 direction)
+		{
+			float ndcX = (mouse.X - viewMin.X) / viewSize.X * 2f - 1f;
+			float ndcY = 1f - (mouse.Y - viewMin.Y) / viewSize.Y * 2f;
+			Matrix4 inverse = camera.ViewProjectionMatrix.Inverted();
+			Vector3 near = Unproject(new Vector4(ndcX, ndcY, -1f, 1f), inverse);
+			Vector3 far = Unproject(new Vector4(ndcX, ndcY, 1f, 1f), inverse);
+			origin = near;
+			direction = far - near;
 		}
 
 		private string StateText()

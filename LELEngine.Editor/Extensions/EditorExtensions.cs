@@ -42,6 +42,11 @@ namespace LELEngine.Editor
 		// Overlays of the scene's state (SceneOverlay), one instance of each class.
 		private readonly List<SceneOverlay> overlays = new List<SceneOverlay>();
 
+		// Sections of the Preferences window ([SettingsProvider] of the user's scope), in the order of their paths; the
+		// placements of new objects (ObjectPlacement), one instance of each class.
+		private readonly List<SettingsProvider> settingsProviders = new List<SettingsProvider>();
+		private readonly List<ObjectPlacement> placements = new List<ObjectPlacement>();
+
 		// Main menu items (top-level name -> tree) and the items clicked this frame (run after the menu bar).
 		private readonly List<MenuNode> menus = new List<MenuNode>();
 		private readonly List<MethodInfo> pendingMenuItems = new List<MethodInfo>();
@@ -122,8 +127,25 @@ namespace LELEngine.Editor
 					}
 				}
 
+				if (typeof(ObjectPlacement).IsAssignableFrom(type) && !type.IsAbstract && type.GetConstructor(Type.EmptyTypes) != null)
+				{
+					try
+					{
+						placements.Add((ObjectPlacement)Activator.CreateInstance(type));
+					}
+					catch (Exception e)
+					{
+						Debug.LogError($"[Editor] Object placement {type.Name} could not be made: {(e.InnerException ?? e).Message}");
+					}
+				}
+
 				foreach (MethodInfo method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
 				{
+					if (method.GetCustomAttribute<SettingsProviderAttribute>(false) != null)
+					{
+						AddSettingsProvider(type, method);
+					}
+
 					foreach (MenuItemAttribute item in method.GetCustomAttributes<MenuItemAttribute>(false))
 					{
 						if (method.GetParameters().Length != 0 || method.ContainsGenericParameters || string.IsNullOrWhiteSpace(item.menuItem))
@@ -138,6 +160,128 @@ namespace LELEngine.Editor
 			}
 
 			BuildMenus(menuItems);
+			settingsProviders.Sort((a, b) => string.Compare(a.settingsPath, b.settingsPath, StringComparison.OrdinalIgnoreCase));
+		}
+
+		/// <summary>A [SettingsProvider] method's section (one of the user's scope is listed in the Preferences window).</summary>
+		private void AddSettingsProvider(Type type, MethodInfo method)
+		{
+			if (method.GetParameters().Length != 0 || method.ContainsGenericParameters || !typeof(SettingsProvider).IsAssignableFrom(method.ReturnType))
+			{
+				Debug.LogWarning($"[Editor] [SettingsProvider] on {type.Name}.{method.Name}: it must be a static method without parameters that returns a SettingsProvider.");
+				return;
+			}
+
+			try
+			{
+				if (method.Invoke(null, null) is not SettingsProvider provider)
+				{
+					return;
+				}
+
+				if ((provider.scope & SettingsScope.User) == 0)
+				{
+					Debug.LogWarning($"[Editor] Settings '{provider.settingsPath}' ({type.Name}.{method.Name}): only the user's scope (SettingsScope.User, the Preferences window) is listed by this editor.");
+					return;
+				}
+
+				settingsProviders.Add(provider);
+			}
+			catch (Exception e)
+			{
+				Debug.LogError($"[Editor] {type.Name}.{method.Name} ([SettingsProvider]) failed: {(e.InnerException ?? e).Message}");
+			}
+		}
+
+		// ---------------------------------------------------------------- settings, placement
+
+		/// <summary>The editor scripts' sections of the Preferences window, in the order of their paths.</summary>
+		public IReadOnlyList<SettingsProvider> UserSettingsProviders => settingsProviders;
+
+		/// <summary>Draws an editor script's section of the Preferences window (its errors logged once, the rest of the window drawn).</summary>
+		public void DrawSettingsProvider(SettingsProvider provider, float labelWidth)
+		{
+			if (!settingsProviders.Contains(provider))
+			{
+				return;
+			}
+
+			windowContext.Scene = editor.Scene;
+			windowContext.UndoTarget = null;
+			windowContext.LabelWidth = labelWidth;
+			EditorGUILayout.Begin(windowContext, null);
+			var state = default(ImGuiErrorRecoveryState);
+			ImGuiP.ErrorRecoveryStoreState(ref state);
+			try
+			{
+				provider.OnGUI("");
+				CheckBalanced(ref state, provider.GetType().Name + " '" + provider.settingsPath + "'.OnGUI");
+				lastErrors.Remove((provider, "OnGUI"));
+			}
+			catch (Exception e)
+			{
+				Recover(ref state);
+				lastErrors.TryGetValue((provider, "OnGUI"), out string previous);
+				lastErrors[(provider, "OnGUI")] = Report(e, previous);
+			}
+			finally
+			{
+				EditorGUILayout.End();
+				windowContext.Release();
+			}
+		}
+
+		/// <summary>The editor script's section the Preferences window shows (null: one of its own, or the window is closed).</summary>
+		public SettingsProvider ShownSettingsProvider { get; private set; }
+
+		/// <summary>The Preferences window shows an editor script's section (null: none of them): the one before is deactivated.</summary>
+		public void ShowSettingsProvider(SettingsProvider provider)
+		{
+			if (provider != null && !settingsProviders.Contains(provider))
+			{
+				provider = null;
+			}
+
+			if (provider == ShownSettingsProvider)
+			{
+				return;
+			}
+
+			if (ShownSettingsProvider != null)
+			{
+				Guard(ShownSettingsProvider, p => p.OnDeactivate(), "OnDeactivate");
+			}
+
+			ShownSettingsProvider = provider;
+			if (provider != null)
+			{
+				Guard(provider, p => p.OnActivate(""), "OnActivate");
+			}
+		}
+
+		/// <summary>
+		///     Where a new object goes (<see cref="ObjectPlacement" />): <paramref name="position" />, the editor's own choice,
+		///     unless an editor script's placement puts it elsewhere.
+		/// </summary>
+		public LELEngine.Mathematics.Vector3 PlaceNewObject(LELEngine.Mathematics.Vector3 origin, LELEngine.Mathematics.Vector3 direction, LELEngine.Mathematics.Vector3 position)
+		{
+			if (direction.LengthSquared > 0f)
+			{
+				direction = direction.Normalized();
+			}
+
+			foreach (ObjectPlacement placement in placements)
+			{
+				LELEngine.Mathematics.Vector3 placed = position;
+				bool decided = false;
+				Guard(placement, p => decided = p.Place(origin, direction, ref placed), "Place");
+				if (decided && !float.IsNaN(placed.X) && !float.IsNaN(placed.Y) && !float.IsNaN(placed.Z))
+				{
+					return placed;
+				}
+			}
+
+			return position;
 		}
 
 		/// <summary>
@@ -165,6 +309,18 @@ namespace LELEngine.Editor
 			editorTypes.Clear();
 			resolvedEditors.Clear();
 			overlays.Clear();
+			foreach (SettingsProvider provider in settingsProviders)
+			{
+				// The section shown goes away with its scripts.
+				if (provider == ShownSettingsProvider)
+				{
+					Guard(provider, p => p.OnDeactivate(), "OnDeactivate");
+				}
+			}
+
+			ShownSettingsProvider = null;
+			settingsProviders.Clear();
+			placements.Clear();
 			menus.Clear();
 			pendingMenuItems.Clear();
 			changedComponents.Clear();

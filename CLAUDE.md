@@ -233,7 +233,13 @@
 - `notes/editor/editor-start.md`: the editor's start: the windows first, the project over frames.
 - `notes/editor/editor-scripts.md`: custom inspectors, editor windows, menu items, script domains, the leak report;
   scene overlays (`SceneOverlay`: the Scene view's drawing of a scene's state, whatever is selected); `ISceneSaved`, the
-  editor scripts' hook after a scene's file is written; `EditorGUIUtility.PingObject`, `EditorUtility.MoveAsset`.
+  editor scripts' hook after a scene's file is written; `EditorGUIUtility.PingObject`, `EditorUtility.MoveAsset`; the
+  scripts' sections of the Preferences window (`[SettingsProvider]`), `EditorPrefs` (2026-12-18).
+- `notes/editor/floating-windows.md`: a window taken out of the dock space is a window of the system (Dear ImGui's
+  multi-viewports on the engine's windows, `ImGuiViewports`: other monitors, maximize, docking back; owned by the main
+  window; input in the desktop's coordinates; the game's input from a floating Game window), 2026-12-18.
+- `notes/editor/scene-view-drops.md`: a prefab or model dragged over the Scene view shows under the mouse at once
+  (Unity's drag preview); where new objects go (`ObjectPlacement`, editor scripts), 2026-12-18.
 - `notes/editor/inspector-fields.md`: serialized slots, drag and drop, polymorphism, ScriptableObjects, `[ShowIf]`,
   sliders, the inspector's icons and colours.
 - `notes/editor/multi-selection.md`: selecting several objects, multi-object editing (inspector, hierarchy, project).

@@ -70,7 +70,9 @@
   opened from the project panel and inspectors go through it too.
 - `EditorPreferences` (`%APPDATA%\LELEngine\Editor\preferences.json`, outside projects): Theme, Console, External
   Tools, Toggles (the windows' toggles by name: `EditorMenu.Toggle`, `GetToggle` / `SetToggle`); saved 0.4 s after `MarkChanged`, re-read when another editor changes the file. Automated runs use defaults and
-  save nothing unless `preferencesfile=path`. Edit > Preferences... is `PreferencesWindow`.
+  save nothing unless `preferencesfile=path`. Edit > Preferences... is `PreferencesWindow`; since 2026-12-18 the editor
+  scripts' own sections follow its list after a line (`[SettingsProvider]`, `EditorPrefs`: "Preferences sections" in
+  `notes/editor/editor-scripts.md`).
 - `EditorStyle`: presets Dark / Midnight / Light / Classic, editor colors `EditorColor` (Warning, Error, Link, Code*
   ...) plus every ImGuiCol overridable by name, text size via `style.FontSizeBase`. `ImGuiController.ApplyStyle`
   re-applies it per window when `EditorPreferences.ThemeVersion` changes (Audio Studio adds its own style on top).
