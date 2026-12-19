@@ -189,6 +189,7 @@
   walls for it (`NavMeshWalls`); what ORCA alone does not do; its benchmark.
 - `notes/physics/overlap-collider.md`: `Collider2D.OverlapCollider`.
 - `notes/physics/pre-solve.md`: `Collider2D.preSolve`: a contact decided before the solver.
+- `notes/physics/task-system.md`: Box2D's task system (`PhysicsTaskSystem`): worker indices, one system per worker count.
 - `notes/physics/gizmos-2d.md`: the 2D physics gizmos in the scene view, editing while expanded.
 
 ### runtime: scripting API, loading, input
