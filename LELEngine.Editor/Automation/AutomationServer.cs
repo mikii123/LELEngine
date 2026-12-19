@@ -147,8 +147,19 @@ namespace LELEngine.Editor.Automation
 					}
 
 					var answer = new TaskCompletionSource<CommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-					queue.Writer.TryWrite((command, answer));
-					CommandResult result = await answer.Task.WaitAsync(cancel.Token);
+					// On its way from here until its answer is made: a batch editor does not rest between its ticks meanwhile.
+					EditorAutomation.CommandArrived();
+					CommandResult result;
+					try
+					{
+						queue.Writer.TryWrite((command, answer));
+						result = await answer.Task.WaitAsync(cancel.Token);
+					}
+					finally
+					{
+						EditorAutomation.CommandAnswered();
+					}
+
 					await writer.WriteLineAsync(JsonSerializer.Serialize(new Answer
 					{
 						ok = result.Ok,

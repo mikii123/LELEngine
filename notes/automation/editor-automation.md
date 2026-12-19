@@ -51,7 +51,8 @@
   answered; actions, their refusals and `--save` / `--discard`; the File menu and the hierarchy's Create Child still drawn
   and clickable; batch `-listen` the same.
 - Batch mode draws no UI at all (the user's call): `BatchEditor` makes `EditorApplication(hasUI: false)` in a hidden
-  `MainWindow`, ticks it at 60 Hz without UI frames, waits for `IsBusy` (scripts, assets, settings, window restore,
+  `MainWindow`, ticks it at 60 Hz without UI frames (since 2026-12-19 a command on its way does not wait for that
+  clock: "Commands at once" below), waits for `IsBusy` (scripts, assets, settings, window restore,
   scene loads) to settle. Screenshots work in batch through layout captures; elements, clicks and inputs through the
   windows' code run on demand (below, "UI commands in batch mode"); keys and text to the editor's windows need the GUI
   editor (a clear error in batch; keys to the game work).
@@ -290,3 +291,37 @@
   `click hierarchy:Sphere` + `status`, `click "checkbox:Cast Shadows"` + `get`, `undo`, screenshots of covered
   windows; batch `-executeMethod AutoTest.Run` and `-listen` + `quit`. Start / stop test editors from the PowerShell
   tool (a Bash-run `Start-Process` hangs on inherited handles).
+
+### Commands at once, not at the clock's ticks (2026-12-19)
+
+The user's report: "pc praktycznie nic nie robi, wiatrak spokojny, a edytor kilka obiektów wkłada ponad 5 minut?" A
+batch editor placed 674 prefabs (an `instantiate` and two or three `set` each) in 217 seconds: 90 ms a command, a
+`status` 31 ms, the machine idle.
+
+- The cause: a command runs between two ticks of the batch editor and most of them wait two frames for the editor to
+  take the change in (`NextFrame(2)`), so a command took three ticks, and the batch editor rested after every tick
+  until the clock's next one (`BatchEditor`'s `Thread.Sleep` to 60 ticks a second). On Windows that rest was not 16.7
+  ms either: the system's timer steps 15.6 ms, so a tick took 31 ms (32 ticks a second; `wait 60` took 1.7 s).
+- Now a command on its way through an editor with nothing else to do does not wait for the clock
+  (`EditorAutomation.CommandHurries`, read by the batch editor's tick): the server counts a command from its arrival
+  to its answer (`CommandArrived` / `CommandAnswered`), and while one is on its way the next tick follows at once.
+  A resting editor is woken by the command's arrival (`WaitForCommand`, an event the tick's rest waits on), so the
+  first tick does not wait either. The frames a command waits for are still editor ticks, as many as before: only the
+  rest between them is gone.
+- What keeps the clock: play mode (the game's frames at 60 a second, commands there still take their ticks: a `set` 50
+  ms), an editor that is busy (a script build, an import, a load: ticking faster would only spin), and frames a
+  command asks for as time (`EditorAutomation.PacedFrames`: `wait <frames>`, and the moment `wait idle` gives the file
+  watchers). Those ticks are exact now: Windows' timer at 1 ms while the editor is in play mode or a paced wait runs
+  (`SetPreciseTimer`, `RestExactly`), the system's own otherwise. A command long on its way (over 0.25 s: it waits for
+  something of its own) rests a millisecond a tick, so nothing spins a core.
+- The GUI editor is as it was: its frames are real UI frames at the display's rate, and commands wait for them.
+- Measured on a scratch project (Debug build, scripts of 200 commands through `-script`, before / after): `status` 31
+  / 0.7 ms, `create` 90 / 1.5 ms, `set` 90 / 0.8 ms, `wait 60` 1.73 / 1.03 s, `wait idle` 5 ms; idle 33 ticks a
+  second and 3 % of a core, play mode 60 ticks a second; in play mode `wait 60` 1.04 s, `set` 51 ms. On a game
+  project (Release) 3,703 prefabs placed, turned and scaled and seven Mesh Baker bakes in 35 s (the same work before:
+  about 20 minutes), a prefab of 1,213 commands assembled in 2.3 s.
+- Verified after the change on the scratch project: 300 prefab instances placed and turned, read back, saved as a
+  prefab; the inspector's elements, an `input` and its undo; a script written outside the editor built by `wait idle`
+  and its component used at once; a Scene screenshot; play and stop; no errors in the console. A game project's 987
+  unit tests pass in a batch run (`-runTests`). Not checked: the GUI editor (its loop is not touched), Linux and
+  macOS (no timer call there, the rest of the change is the same code).

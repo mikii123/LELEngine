@@ -25,8 +25,13 @@ namespace LELEngine.Editor
 	{
 		#region PrivateFields
 
-		/// <summary>Ticks per second while nothing is waiting (play mode and waits run at this rate too).</summary>
+		/// <summary>
+		///     Ticks per second by the clock: play mode, a command's "wait &lt;frames&gt;", work in flight, an idle editor.
+		///     A command on its way through an editor with nothing else to do ticks without resting (see Run's Tick).
+		/// </summary>
 		private const double TickRate = 60.0;
+
+		private static bool preciseTimer;
 
 		#endregion
 
@@ -64,10 +69,36 @@ namespace LELEngine.Editor
 					double delta = Math.Max(1.0 / 1000, now - last);
 					last = now;
 					window.TickWithoutUI(delta);
+					// A command on its way through an editor with nothing else to do waits for ticks, not for time: the next
+					// tick comes at once (a "set" waits two frames, a thousand of them stood 90 ms each at 60 ticks a second
+					// while the machine idled). One long on its way waits for something of its own (a download, a
+					// process): a short rest a tick then, not a spinning core.
+					if (EditorAutomation.CommandHurries)
+					{
+						if (EditorAutomation.CommandSeconds > 0.25)
+						{
+							Thread.Sleep(1);
+						}
+
+						return;
+					}
+
+					// Ticks read as time (the game in play mode, a command's "wait <frames>") keep the clock's rate exactly; an
+					// idle editor rests as the system's timer lets it (about 32 to 64 ticks a second on Windows).
+					bool onTheClock = editor.IsPlaying || EditorAutomation.PacedWaiting;
+					SetPreciseTimer(onTheClock);
 					double spare = 1.0 / TickRate - (clock.Elapsed.TotalSeconds - now);
 					if (spare > 0.001)
 					{
-						Thread.Sleep(TimeSpan.FromSeconds(spare));
+						if (onTheClock)
+						{
+							RestExactly(spare);
+						}
+						else
+						{
+							// Resting until the clock's next tick, or until a command comes (it starts at once).
+							EditorAutomation.WaitForCommand(TimeSpan.FromSeconds(spare));
+						}
 					}
 				}
 
@@ -226,6 +257,50 @@ namespace LELEngine.Editor
 			Console.WriteLine("[Tests] " + TestReport.Summary(run));
 			return run.Failed > 0 || fixtureFailures > 0 || run.Completed < run.Tests.Count ? 1 : 0;
 		}
+
+		/// <summary>
+		///     Windows' timer at 1 ms while ticks are on the clock, the system's own otherwise: with its default 15.6 ms a
+		///     tick's rest of 16.7 ms took 31, so play mode and "wait 60" ran at 32 ticks a second, not 60.
+		/// </summary>
+		private static void SetPreciseTimer(bool on)
+		{
+			if (on == preciseTimer || !OperatingSystem.IsWindows())
+			{
+				return;
+			}
+
+			preciseTimer = on;
+			if (on)
+			{
+				timeBeginPeriod(1);
+			}
+			else
+			{
+				timeEndPeriod(1);
+			}
+		}
+
+		/// <summary>Sleeps what the timer measures surely, and yields the last millisecond away.</summary>
+		private static void RestExactly(double seconds)
+		{
+			long target = Stopwatch.GetTimestamp() + (long)(seconds * Stopwatch.Frequency);
+			int sleep = (int)(seconds * 1000) - 1;
+			if (sleep > 0)
+			{
+				Thread.Sleep(sleep);
+			}
+
+			while (Stopwatch.GetTimestamp() < target)
+			{
+				Thread.Yield();
+			}
+		}
+
+		[System.Runtime.InteropServices.DllImport("winmm")]
+		private static extern uint timeBeginPeriod(uint uPeriod);
+
+		[System.Runtime.InteropServices.DllImport("winmm")]
+		private static extern uint timeEndPeriod(uint uPeriod);
 
 		private static bool TickUntil(Action tick, Func<bool> done, double timeoutSeconds)
 		{

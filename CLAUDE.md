@@ -272,7 +272,8 @@
   (adding, `Count`), `click tree:` folding nodes; prefab mode's Auto Save writing every `set`; asset files made (the
   Project panel's kinds, any ScriptableObject class: `create-asset`, `AssetCreation`), copied, moved, found, traced to
   what uses them (`references`); list elements inserted, removed, moved; objects deleted, copied, (de)activated,
-  instantiated from and saved as prefabs.
+  instantiated from and saved as prefabs; a batch editor's commands at once, not at its clock's ticks (2026-12-19: a
+  command 1 ms instead of 90, what still keeps the clock).
 - `notes/automation/unit-tests.md`: games' unit tests: Tests folders, the Test Runner.
 - `notes/profiling/hitch-profiler.md`: the hitch profiler (`FrameProfiler`, `LEL_HITCH`).
 - `notes/profiling/play-sessions.md`: play session recording, the play session server, other devices' sessions

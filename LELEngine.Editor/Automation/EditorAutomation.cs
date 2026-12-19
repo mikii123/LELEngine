@@ -48,6 +48,13 @@ namespace LELEngine.Editor
 		private const int SettleFrames = 8;
 		private static string[] pendingMethodArgs;
 
+		// Commands on their way: received by the server and not answered yet; when the count last left zero; how many of
+		// them asked for frames at the clock's pace; and the signal that one came (see CommandHurries, WaitForCommand).
+		private static int commandsInFlight;
+		private static long inFlightSince;
+		private static int pacedWaits;
+		private static readonly System.Threading.AutoResetEvent commandArrived = new System.Threading.AutoResetEvent(false);
+
 		#endregion
 
 		#region PublicFields
@@ -88,6 +95,29 @@ namespace LELEngine.Editor
 		public static string ServerName => server?.PipeName;
 
 		internal static EditorApplication Editor => editor ?? throw new InvalidOperationException("The editor is not running.");
+
+		/// <summary>
+		///     A command is on its way through an editor that has nothing else to do: the frames it waits for need not wait
+		///     for the clock (the batch editor's ticks: <c>BatchEditor</c>). Not in play mode (the game runs at the clock's
+		///     pace), not while the editor is busy (a build, an import: ticking faster would only spin), and not for a command
+		///     that asked for frames as time (<see cref="PacedFrames" />).
+		/// </summary>
+		internal static bool CommandHurries
+		{
+			get
+			{
+				EditorApplication running = editor;
+				return System.Threading.Volatile.Read(ref commandsInFlight) > 0 && System.Threading.Volatile.Read(ref pacedWaits) == 0 && running != null && !running.IsPlaying && !running.IsBusy;
+			}
+		}
+
+		/// <summary>A command waits for frames meant as time (<see cref="PacedFrames" />).</summary>
+		internal static bool PacedWaiting => System.Threading.Volatile.Read(ref pacedWaits) > 0;
+
+		/// <summary>Seconds the commands on their way have been so (0 with none).</summary>
+		internal static double CommandSeconds => System.Threading.Volatile.Read(ref commandsInFlight) > 0
+			? System.Diagnostics.Stopwatch.GetElapsedTime(System.Threading.Volatile.Read(ref inFlightSince)).TotalSeconds
+			: 0;
 
 		#endregion
 
@@ -143,6 +173,46 @@ namespace LELEngine.Editor
 			return tcs.Task;
 		}
 
+		/// <summary>
+		///     As <see cref="NextFrame" />, the frames meant as time: a batch editor ticks them at its clock's pace (60 a
+		///     second) even while a command waits for them (the <c>wait &lt;frames&gt;</c> command: "wait 60" is a second).
+		/// </summary>
+		public static async Task PacedFrames(int frames)
+		{
+			System.Threading.Interlocked.Increment(ref pacedWaits);
+			try
+			{
+				await NextFrame(frames);
+			}
+			finally
+			{
+				System.Threading.Interlocked.Decrement(ref pacedWaits);
+			}
+		}
+
+		/// <summary>The server received a command (any thread): it is on its way until <see cref="CommandAnswered" />.</summary>
+		internal static void CommandArrived()
+		{
+			if (System.Threading.Interlocked.Increment(ref commandsInFlight) == 1)
+			{
+				System.Threading.Volatile.Write(ref inFlightSince, System.Diagnostics.Stopwatch.GetTimestamp());
+			}
+
+			commandArrived.Set();
+		}
+
+		/// <summary>The command's answer is made (or its client went away).</summary>
+		internal static void CommandAnswered()
+		{
+			System.Threading.Interlocked.Decrement(ref commandsInFlight);
+		}
+
+		/// <summary>Waits until a command comes, at most <paramref name="atMost" />: an idle batch editor's rest between two ticks.</summary>
+		internal static void WaitForCommand(TimeSpan atMost)
+		{
+			commandArrived.WaitOne(atMost);
+		}
+
 		/// <summary>Waits frame by frame until <paramref name="condition" /> holds; false after the timeout.</summary>
 		public static async Task<bool> WaitUntil(Func<bool> condition, double timeoutSeconds = 60)
 		{
@@ -163,8 +233,9 @@ namespace LELEngine.Editor
 		/// <summary>Waits until scripts are built, assets refreshed and loads done (and a few frames for the UI to show it); false after the timeout.</summary>
 		public static async Task<bool> WaitForIdle(double timeoutSeconds = 120)
 		{
-			// The file watchers report a change with a delay: give them a moment before trusting "idle".
-			await NextFrame(3);
+			// The file watchers report a change with a delay: give them a moment before trusting "idle" (a moment of time:
+			// three ticks by the clock, not three a hurried command runs through in a millisecond).
+			await PacedFrames(3);
 			bool idle = await WaitUntil(() => !Editor.IsBusy, timeoutSeconds);
 			await NextFrame(2);
 			return idle && !Editor.IsBusy;

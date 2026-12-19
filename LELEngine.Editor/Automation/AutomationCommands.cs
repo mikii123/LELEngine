@@ -826,7 +826,8 @@ namespace LELEngine.Editor.Automation
 					}
 					else
 					{
-						await EditorAutomation.NextFrame(int.Parse(args[0], CultureInfo.InvariantCulture));
+						// Frames asked for as time: at the clock's pace in a batch editor too.
+						await EditorAutomation.PacedFrames(int.Parse(args[0], CultureInfo.InvariantCulture));
 					}
 
 					break;
