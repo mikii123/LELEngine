@@ -124,5 +124,16 @@
   80 frames late by 3..50 %, the game's steps 16.649..16.689 ms. `busy=17.3,17.6` (every frame longer than the
   refresh): 33.2 ms a frame before, 18.2 now. A visible window (6 s): 3 of 235 over 1.5 refreshes, no fallback. The
   game's 982 tests in a hidden batch editor: 34 s.
-- Not checked: the desktop itself (95 Hz, NVIDIA), two monitors (WORKSTATION: the frames in time present as
-  before), the Vulkan swapchain's way, a monitor that sleeps or is unplugged while the thread waits.
+- On the desktop itself (session a93a4e70, editor 4f09a8c, the same scene, 50 s, super sampling raised to 2.25 by
+  the user meanwhile): 8 of 4437 frames over 1.5 refreshes (0.2 %, six of them in the first 9 s; it was 16.8 %), the
+  game's steps 10.53 ms in 97 % of the frames, game time over real time 1.000 in every 2 s. The user: "są chyba
+  minimalne, ale zauważalne". What is left in the data: 608 presents (13.7 %) outside the blank (`scan_vblank` 0),
+  299 of them under 1 ms into the refresh, 160 over 3 ms, eleven runs of ten or more in a row; the CPU side 9.19 ms
+  and the GPU 9.0 ms (p95 10.33, p99 10.52) of the 10.53 ms refresh. Not recorded: what the screen showed of a late
+  frame. The reading: with the GPU that close to the refresh a frame presented milliseconds late is not done before
+  the compositor's next pass, so one frame is shown twice and one never, while the game's clock is even. To know,
+  the sessions record the swapchain's frame statistics since the same night (`IDXGISwapChain::GetFrameStatistics`:
+  the refresh each present was shown at; "What the display showed of the presents" in
+  `notes/profiling/play-sessions.md`); no session from the desktop with them yet.
+- Not checked: two monitors (WORKSTATION: the frames in time present as before), the Vulkan swapchain's way, a
+  monitor that sleeps or is unplugged while the thread waits.

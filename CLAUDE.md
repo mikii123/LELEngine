@@ -276,4 +276,5 @@
 - `notes/profiling/hitch-profiler.md`: the hitch profiler (`FrameProfiler`, `LEL_HITCH`).
 - `notes/profiling/play-sessions.md`: play session recording, the play session server, other devices' sessions
   through the CLI; the display's side per frame (scan line, DWM), fixed steps, teleports, CPU and GPU memory, the
-  game's own values (`FrameProbes`).
+  game's own values (`FrameProbes`); what the display showed of the presents (2026-12-19: the DXGI swapchain's
+  statistics, `GraphicsContext.TryGetPresentStatistics`: frames shown twice, frames never shown).

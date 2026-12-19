@@ -53,7 +53,7 @@ namespace TestGame
 		///            [graphics=opengl|vulkan the graphics API] [hidden=1 the window never shows] [fixeddt=seconds every frame advances by]
 		///            [framesinflight=1|2 frames the CPU records ahead of the GPU on Vulkan (default: 2 on a GPU of its own, 1 integrated)]
 		///            Frame pacing (PacingProbe): [busy=low,high every update spins until that many ms since the last present, a fixed sequence between the two]
-		///            [pacinglog=file every frame's present interval, swap wait and step as CSV] (environment LEL_VULKAN_VBLANK=next: every present waits for the next blank)
+		///            [pacinglog=file every frame's present interval, swap wait, step and what the display showed of the presents as CSV] (environment LEL_VULKAN_VBLANK=next: every present waits for the next blank)
 		///            [hwrt=0|1 the GI's rays (Lumen's, voxel cone tracing's SDF modes) through the triangles with ray queries where the device has them (1, the default) or the distance fields]
 		///            [staticrebuild=1 the GI's static caches (voxel geometry, global distance field) built again every frame]
 		///            Ray tracing besides (Project Settings > Lighting > Ray Tracing; devices with ray queries): [rtshadows=0|1 local lights' shadows traced (1)]

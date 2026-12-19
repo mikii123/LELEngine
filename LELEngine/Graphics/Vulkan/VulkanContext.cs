@@ -165,6 +165,18 @@ namespace LELEngine.Graphics.Vulkan
 
 		public override bool IsCurrent => VulkanDevice.ContextOfThread == this;
 
+		/// <summary>The DXGI swapchain's count of what the display showed (none through a Vulkan swapchain).</summary>
+		public override bool TryGetPresentStatistics(out PresentStatistics statistics)
+		{
+			if (presenter != null)
+			{
+				return presenter.TryGetStatistics(out statistics);
+			}
+
+			statistics = default;
+			return false;
+		}
+
 		public override int SwapInterval
 		{
 			get => swapInterval;

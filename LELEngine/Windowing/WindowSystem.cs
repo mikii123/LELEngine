@@ -70,6 +70,32 @@ namespace LELEngine.Windowing
 	}
 
 	/// <summary>
+	///     What the display has shown of a window's presents (<see cref="GraphicsContext.TryGetPresentStatistics" />). A
+	///     swap's return says when the frame was handed over, not when the screen showed it: a frame handed over late can
+	///     be shown a refresh later, or never when the next one overtakes it, while the swaps come back evenly.
+	///     From one read to the next: <see cref="Shown" /> going up by one with <see cref="ShownAtRefresh" /> up by two is
+	///     a frame the screen showed twice; <see cref="Shown" /> up by two with <see cref="ShownAtRefresh" /> up by one is
+	///     a frame it never showed. The counts wrap and start again with a new swapchain.
+	/// </summary>
+	public struct PresentStatistics
+	{
+		/// <summary>The number of the last present made.</summary>
+		public uint Presented;
+
+		/// <summary>The number of the newest present the display has shown.</summary>
+		public uint Shown;
+
+		/// <summary>The display's count of refreshes at the one that present was first shown at.</summary>
+		public uint ShownAtRefresh;
+
+		/// <summary>The display's count of refreshes at the blank the system last took the time of.</summary>
+		public uint SyncRefresh;
+
+		/// <summary>When that blank was (<see cref="System.Diagnostics.Stopwatch.GetTimestamp" /> ticks on Windows).</summary>
+		public long SyncTimestamp;
+	}
+
+	/// <summary>
 	///     A window's graphics context: what the engine's graphics commands (<see cref="GL" />) draw into when the
 	///     window is the target. With the OpenGL backend it is the window's OpenGL context; with the Vulkan backend
 	///     the window's swap chain and the command state of the thread that made it current.
@@ -105,6 +131,17 @@ namespace LELEngine.Windowing
 		///     window has another).
 		/// </summary>
 		public abstract GpuTexture Backbuffer { get; }
+
+		/// <summary>
+		///     What the display has shown of the window's presents so far, where the system tells (a window presented
+		///     through a DXGI swapchain); false where it does not. A call into the system: for what records, not for every
+		///     frame of a game. The thread the context is current on.
+		/// </summary>
+		public virtual bool TryGetPresentStatistics(out PresentStatistics statistics)
+		{
+			statistics = default;
+			return false;
+		}
 
 		/// <summary>Frees what the context holds of the graphics API (the window itself is the caller's).</summary>
 		public virtual void Dispose()

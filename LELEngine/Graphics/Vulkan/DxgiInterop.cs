@@ -81,6 +81,17 @@ namespace LELEngine.Graphics.Vulkan
 			public uint Flags;
 		}
 
+		/// <summary>32 bytes: three counts, four of padding, two 64 bit times.</summary>
+		[StructLayout(LayoutKind.Sequential)]
+		public struct DXGI_FRAME_STATISTICS
+		{
+			public uint PresentCount;
+			public uint PresentRefreshCount;
+			public uint SyncRefreshCount;
+			public long SyncQPCTime;
+			public long SyncGPUTime;
+		}
+
 		[StructLayout(LayoutKind.Sequential)]
 		public struct D3D11_TEXTURE2D_DESC
 		{
@@ -178,6 +189,11 @@ namespace LELEngine.Graphics.Vulkan
 		public static int GetBuffer(void* swapChain, uint index, Guid iid, void** surface) => ((delegate* unmanaged[Stdcall]<void*, uint, Guid*, void**, int>)Table(swapChain)[9])(swapChain, index, &iid, surface);
 
 		public static int ResizeBuffers(void* swapChain, uint count, uint width, uint height, uint format, uint flags) => ((delegate* unmanaged[Stdcall]<void*, uint, uint, uint, uint, uint, int>)Table(swapChain)[13])(swapChain, count, width, height, format, flags);
+
+		// IDXGISwapChain: 16 GetFrameStatistics, 17 GetLastPresentCount.
+		public static int GetFrameStatistics(void* swapChain, DXGI_FRAME_STATISTICS* statistics) => ((delegate* unmanaged[Stdcall]<void*, DXGI_FRAME_STATISTICS*, int>)Table(swapChain)[16])(swapChain, statistics);
+
+		public static int GetLastPresentCount(void* swapChain, uint* count) => ((delegate* unmanaged[Stdcall]<void*, uint*, int>)Table(swapChain)[17])(swapChain, count);
 
 		public static int SetMaximumFrameLatency(void* swapChain2, uint latency) => ((delegate* unmanaged[Stdcall]<void*, uint, int>)Table(swapChain2)[31])(swapChain2, latency);
 

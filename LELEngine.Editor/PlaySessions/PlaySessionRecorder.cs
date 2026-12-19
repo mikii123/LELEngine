@@ -880,6 +880,8 @@ namespace LELEngine.Editor
 			frame.ScanLine = -1;
 			frame.ScanVBlank = -1;
 			frame.CompositorFrames = -1;
+			frame.PresentId = frame.ShownId = frame.ShownRefresh = frame.SyncRefresh = -1;
+			frame.SyncMs = float.NaN;
 			MainWindow window = editor.Window;
 			long presented = window?.LastPresentTimestamp ?? 0;
 			bool newPresent = presented != 0 && presented != presentSeen;
@@ -899,6 +901,23 @@ namespace LELEngine.Editor
 				{
 					frame.ScanLine = display.ScanLine;
 					frame.ScanVBlank = (sbyte)(display.InVerticalBlank ? 1 : 0);
+				}
+
+				// What the display has shown of the presents so far: a swap's return says when a frame was handed over,
+				// not whether the screen showed it (a late one can be shown a refresh later, or never). Read here, the
+				// frame's render after the swap, not at the swap: read right after the blank, the count of presents shown
+				// went up by 0 and by 2 in turn on a calm run (the system counts at the blank too). A call of a few
+				// microseconds (3 measured, 10 at the 95th percentile).
+				if (newPresent && window.Context != null && window.Context.TryGetPresentStatistics(out LELEngine.Windowing.PresentStatistics shown))
+				{
+					frame.PresentId = shown.Presented;
+					frame.ShownId = shown.Shown;
+					frame.ShownRefresh = shown.ShownAtRefresh;
+					frame.SyncRefresh = shown.SyncRefresh;
+					if (shown.SyncTimestamp != 0)
+					{
+						frame.SyncMs = (float)((presented - shown.SyncTimestamp) * 1000.0 / Stopwatch.Frequency);
+					}
 				}
 			}
 

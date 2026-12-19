@@ -118,6 +118,9 @@
   16 frames after the last lost one (the committed pacing: 3.6 refreshes, 0.82..1.2, 74 frames); a frame 1.5 ms late
   and the short one after it: every step the refresh within 0.1 %; frames of 18.2 ms at 60 Hz: 18.2 ms steps, even,
   not locked; half the rate: no step more than a third of a refresh past two. The game's 982 tests pass.
-- Not checked: the desktop itself (the fix was not played there when this was written); OpenGL's swaps and Vulkan
+- Played on the desktop the same night (session a93a4e70; "On the desktop itself" in
+  `notes/device/dxgi-presentation.md`): the waves are gone from the data (steps 10.53 ms in 97 % of the frames, the
+  debt -6..15 ms), small hitches still seen, read as the screen's side of late presents, not measured.
+- Not checked: OpenGL's swaps and Vulkan
   swapchains without the blank's pacing, whose lost refreshes are whole ones (the display's clock path, covered by
   the replay of the sessions recorded before the presentation's fix, not run).

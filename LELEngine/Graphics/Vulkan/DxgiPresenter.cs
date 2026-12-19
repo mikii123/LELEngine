@@ -257,6 +257,34 @@ namespace LELEngine.Graphics.Vulkan
 			}
 		}
 
+		/// <summary>
+		///     What the display has shown of the presents so far (<c>IDXGISwapChain::GetFrameStatistics</c> and
+		///     <c>GetLastPresentCount</c>); false when the swapchain has none to give (before the first frame is shown,
+		///     after the display's mode changed, a window nobody sees).
+		/// </summary>
+		public bool TryGetStatistics(out PresentStatistics statistics)
+		{
+			statistics = default;
+			if (disposed || swapChain == null)
+			{
+				return false;
+			}
+
+			DXGI_FRAME_STATISTICS shown;
+			uint last;
+			if (GetFrameStatistics(swapChain, &shown) < 0 || GetLastPresentCount(swapChain, &last) < 0)
+			{
+				return false;
+			}
+
+			statistics.Presented = last;
+			statistics.Shown = shown.PresentCount;
+			statistics.ShownAtRefresh = shown.PresentRefreshCount;
+			statistics.SyncRefresh = shown.SyncRefreshCount;
+			statistics.SyncTimestamp = shown.SyncQPCTime;
+			return true;
+		}
+
 		public void Dispose()
 		{
 			if (disposed)

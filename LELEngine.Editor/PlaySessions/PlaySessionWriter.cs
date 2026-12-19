@@ -76,7 +76,8 @@ namespace LELEngine.Editor
 			+ "alloc_kb,process_alloc_kb,gc,gc_pause_ms,jit_methods,jit_ms,draw_calls,indirect_draws,triangles,opaque,transparent,culled,gpu_instances,lights,"
 			+ "objects,behaviours,bodies,particles,heap_mb,process_mb,pool_threads,pool_queue,camera_x,camera_y,camera_z,mouse_x,mouse_y,"
 			+ "game_time,fixed_steps,fixed_alpha,teleports,present_ms,refresh_hz,pacing_debt_ms,scan_line,scan_vblank,compositor_hz,compositor_frames,compositor_phase,"
-			+ "start_ms,fixed_ms,physics_ms,update_cb_ms,late_update_cb_ms,editor_ui_ms,stall_ms,cpu_process_pct,cpu_system_pct,vram_mb,vram_budget_mb,probes";
+			+ "start_ms,fixed_ms,physics_ms,update_cb_ms,late_update_cb_ms,editor_ui_ms,stall_ms,cpu_process_pct,cpu_system_pct,vram_mb,vram_budget_mb,"
+			+ "present_id,shown_id,shown_refresh,sync_refresh,sync_ms,probes";
 
 		public const string HeaderFile = "session.json";
 		public const string FramesFile = "frames.csv";
@@ -152,6 +153,17 @@ namespace LELEngine.Editor
 		private float worstStallMs;
 		private float peakVramMB;
 		private int displayChanges;
+
+		// What the display showed of the presents (SummarizeShown).
+		private bool shownRead;
+		private long shownId;
+		private long shownRefresh;
+		private long presentsShown;
+		private long refreshesRepeated;
+		private long presentsNeverShown;
+		private bool refreshesCounted;
+		private int shownBreaks;
+		private readonly long[] shownStep = new long[4];
 		private readonly int[] messages = new int[5];
 		private SessionLogEvent firstError;
 		private SessionLogEvent firstException;
@@ -494,6 +506,16 @@ namespace LELEngine.Editor
 			w.Write(',');
 			Float(f.VramBudgetMB, "0");
 			w.Write(',');
+			Count(f.PresentId);
+			w.Write(',');
+			Count(f.ShownId);
+			w.Write(',');
+			Count(f.ShownRefresh);
+			w.Write(',');
+			Count(f.SyncRefresh);
+			w.Write(',');
+			Float(f.SyncMs, "0.###");
+			w.Write(',');
 			WriteProbes(f.ProbeCount);
 			w.WriteLine();
 		}
@@ -618,6 +640,8 @@ namespace LELEngine.Editor
 				peakVramMB = Math.Max(peakVramMB, f.VramMB);
 			}
 
+			SummarizeShown(f);
+
 			// The ten longest frames, longest first (the first frame, the scene's start, is one of them on purpose).
 			int at = worst.Count;
 			while (at > 0 && worst[at - 1].FrameMs < f.FrameMs)
@@ -633,6 +657,43 @@ namespace LELEngine.Editor
 					worst.RemoveAt(10);
 				}
 			}
+		}
+
+		// What the display made of the presents between this row and the one before with statistics: the presents newly
+		// shown, and against the refreshes that took (where the display counts them: a virtual one reports none) the
+		// refreshes that showed a frame again and the presents that never were shown.
+		private void SummarizeShown(in SessionFrame f)
+		{
+			if (f.ShownId < 0)
+			{
+				return;
+			}
+
+			if (shownRead)
+			{
+				long presents = f.ShownId - shownId;
+				long refreshes = f.ShownRefresh - shownRefresh;
+				if (presents < 0 || refreshes < 0 || presents > 100000 || refreshes > 100000)
+				{
+					// Another swapchain (the window's size changed), the display's mode: the counts started again.
+					shownBreaks++;
+				}
+				else
+				{
+					presentsShown += presents;
+					shownStep[Math.Min(presents, shownStep.Length - 1)]++;
+					if (f.ShownRefresh > 0 && shownRefresh > 0)
+					{
+						refreshesCounted = true;
+						refreshesRepeated += Math.Max(0, refreshes - presents);
+						presentsNeverShown += Math.Max(0, presents - refreshes);
+					}
+				}
+			}
+
+			shownRead = true;
+			shownId = f.ShownId;
+			shownRefresh = f.ShownRefresh;
 		}
 
 		// ---------------------------------------------------------------- numbers without allocations
@@ -755,7 +816,11 @@ namespace LELEngine.Editor
 					+ "scan_line / scan_vblank: where that monitor was scanning when the frame's swap returned (Windows); compositor_*: DWM's clock (its refresh rate, "
 					+ "frames it composed since the row before, where in its refresh the swap returned, 0..1); *_ms of the parts and stall_ms: the hitch profiler's "
 					+ "(stall_ms: how late a thread sleeping 1 ms woke, the whole machine held up); teleports: bodies put somewhere without the simulation (no "
-					+ "interpolation for them that frame); probes: the game's own values (FrameProbes), \"name=x y;name=x\"");
+					+ "interpolation for them that frame); present_id / shown_id / shown_refresh: the number of the frame's present, of the newest present the display "
+					+ "had shown when the frame was rendered, and the display's count of refreshes at the one that was first shown at (a DXGI swapchain's statistics: "
+					+ "shown_id up by 1 with shown_refresh up by 2 from a row to the next is a frame shown twice, shown_id up by 2 with shown_refresh up by 1 a frame never shown; "
+					+ "shown_refresh 0: the display counts none); sync_refresh / sync_ms: the refresh count at the blank the system last timed and how long before the swap's "
+					+ "return that blank was (how late in its refresh the frame was handed over); probes: the game's own values (FrameProbes), \"name=x y;name=x\"");
 				w.WriteString("events", EventsFile + ": an object per line (t: seconds since the start; row: the frames.csv row of the frame it happened in, row 0 the frame that entered play mode; "
 					+ "frame: Time.frameCount; kind: log, input, scene, state, view, display, gpu, hitch, hitchReport, controller, crash)");
 				w.WriteEndObject();
@@ -801,6 +866,29 @@ namespace LELEngine.Editor
 			w.WriteNumber("peakVramMB", MathF.Round(peakVramMB));
 			// The first display event is how the session found them.
 			w.WriteNumber("displayChanges", Math.Max(0, displayChanges - 1));
+			if (shownRead)
+			{
+				// What the screen showed, by the swapchain's statistics. shownPerFrame: frames in which the count of
+				// presents shown went up by 0, 1, 2, 3 or more (even: all by 1).
+				w.WriteStartObject("shown");
+				w.WriteNumber("presents", presentsShown);
+				w.WriteBoolean("refreshesCounted", refreshesCounted);
+				if (refreshesCounted)
+				{
+					w.WriteNumber("refreshesRepeated", refreshesRepeated);
+					w.WriteNumber("presentsNeverShown", presentsNeverShown);
+				}
+
+				w.WriteStartObject("shownPerFrame");
+				w.WriteNumber("0", shownStep[0]);
+				w.WriteNumber("1", shownStep[1]);
+				w.WriteNumber("2", shownStep[2]);
+				w.WriteNumber("3+", shownStep[3]);
+				w.WriteEndObject();
+				w.WriteNumber("breaks", shownBreaks);
+				w.WriteEndObject();
+			}
+
 			w.WriteNumber("hitches", hitches);
 			w.WriteNumber("hitchReports", hitchReports);
 			w.WriteStartArray("worstFrames");

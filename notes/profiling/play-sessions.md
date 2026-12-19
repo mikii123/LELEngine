@@ -131,6 +131,39 @@
 - Found with it on WORKSTATION: DWM composes at 240 Hz (the second monitor) while the editor's is 74.97 Hz, which GLFW
   reports as 75 (the pacing snaps to 13.333 ms against 13.339 real: its debt pays the 0.006 ms back).
 
+### What the display showed of the presents (2026-12-19)
+
+- The user's ask, after a session whose swaps and steps were even while small hitches were still seen: the
+  swapchain's statistics in the sessions, "z minimalnym narzutem na performance". A swap's return says when a frame
+  was handed over, not whether the screen showed it: a frame handed over late can be shown a refresh later, or never
+  when the next one overtakes it (`notes/device/dxgi-presentation.md`, "A late frame does not wait for another blank").
+- Engine: `GraphicsContext.TryGetPresentStatistics(out PresentStatistics)` (`Windowing/WindowSystem.cs`; false by
+  default), on Vulkan from the window's DXGI swapchain (`DxgiPresenter.TryGetStatistics`:
+  `IDXGISwapChain::GetFrameStatistics` and `GetLastPresentCount`, places 16 and 17 of the interface's table): the
+  number of the last present made, of the newest present the display has shown, the display's refresh count at the
+  one that was first shown at, the refresh count and time of the blank the system last timed. Nothing calls it but
+  what records: a built game never does.
+- frames.csv, five columns before `probes` (68 in all): `present_id`, `shown_id`, `shown_refresh`, `sync_refresh`,
+  `sync_ms` (how long before the swap's return that blank was: how late in its refresh the frame was handed over).
+  Read in `FillClockAndDisplay`, the frame's render after the swap, once a frame with a new present: read right after
+  the swap (at the blank, where the system counts too) the count of shown presents went up by 0 and by 2 in turn on
+  a calm run. From a row to the next: `shown_id` up by 1 with `shown_refresh` up by 2 is a frame shown twice,
+  `shown_id` up by 2 with `shown_refresh` up by 1 a frame never shown.
+- session.json's summary, `shown` (only when statistics were read): `presents`, `refreshesCounted` (the display
+  counts refreshes at all), then `refreshesRepeated` and `presentsNeverShown`, `shownPerFrame` (frames in which the
+  shown count went up by 0, 1, 2, 3+), `breaks` (the counts started again: another swapchain). Summed up on the
+  writer's thread.
+- The cost, measured (780M, TestGame's `pacinglog=`, which writes the same numbers and the read's time): 3.3 µs
+  median, 10 µs at the 95th percentile, 44 µs at most, once a frame while a session records.
+- Verified on the 780M: TestGame visible, calm and with `busy=13,17`: the ids two or three presents apart (the
+  display is that far behind the last present); a GUI editor started with `focus=0` and `preferencesfile=`, 5 s of
+  play through the CLI: 68 fields a row, the ids in every row, the summary's `shown`. The game's tests not run again
+  (no game code changed).
+- Not known yet: this machine's display is a virtual one and reports no refresh counts (`shown_refresh`,
+  `sync_refresh` 0, the sync time 0: `refreshesCounted` false), so the repeated and never shown counts were never
+  seen with real numbers; whether a real monitor's are right is for the first session from one (the desktop, 95 Hz).
+  If they are 0 there too, only `shown_id` against `present_id` is left, which the place of the read blurs.
+
 ### Play session server, remote sessions for agents (2026-11-28)
 
 - The user's ask: the play sessions sent to the portal's debug tracing, set up in the editor, so an AI agent driving an

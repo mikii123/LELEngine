@@ -67,6 +67,13 @@ namespace LELEngine.Editor
 		public int CompositorFrames;
 		public float CompositorPhase;
 
+		// What the display has shown of the presents (the swapchain's statistics; -1, NaN: not known).
+		public long PresentId;
+		public long ShownId;
+		public long ShownRefresh;
+		public long SyncRefresh;
+		public float SyncMs;
+
 		// The hitch profiler's parts of the frame (NaN while it is off).
 		public float StartMs;
 		public float FixedMs;
