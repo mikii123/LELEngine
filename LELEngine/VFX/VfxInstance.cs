@@ -57,6 +57,9 @@ namespace LELEngine.VFX
 		public int UboBytes;
 		public int StaticVersion = -1;
 
+		// The PropertyVersion the manual bounds were evaluated at (UpdateManualBounds; StaticVersion is already current then).
+		public int BoundsVersion = -1;
+
 		public readonly List<VfxSpawnerState> Spawners = new List<VfxSpawnerState>();
 		public uint SpawnedTotal;
 		public uint SystemSeed;
@@ -1552,11 +1555,14 @@ namespace LELEngine.VFX
 				return;
 			}
 
-			if (state.BoundsValid && state.StaticVersion == PropertyVersion && description.BoundsCenter.IsFrameInvariant && description.BoundsSize.IsFrameInvariant)
+			// Its own version: WriteParameters, just before, has already brought StaticVersion up to PropertyVersion, so bounds
+			// from an exposed property were evaluated once and kept whatever the property was set to later.
+			if (state.BoundsValid && state.BoundsVersion == PropertyVersion && description.BoundsCenter.IsFrameInvariant && description.BoundsSize.IsFrameInvariant)
 			{
 				return;
 			}
 
+			state.BoundsVersion = PropertyVersion;
 			try
 			{
 				Vector3 center = description.BoundsCenter.Evaluate(context).Vector3;
