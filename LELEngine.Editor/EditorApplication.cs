@@ -3917,6 +3917,10 @@ namespace LELEngine.Editor
 			}
 		}
 
+		// The store of the meshes' fields for an import that makes them: none without UI, nor for a GI that never reads them
+		// (a field something asks for after all is built then and kept, DistanceFieldAtlas.Store).
+		private DistanceFieldBaker.Store ImportedFields => HasUI && ProjectSettings.Current.GI.UsesDistanceFields ? distanceFields : null;
+
 		/// <summary>
 		///     The assets' full import (<see cref="AssetPreimport" />) of those of <paramref name="assetPaths" /> (null: every
 		///     asset of the project) whose caches are missing or outdated (<paramref name="force" />: all of them). Batch
@@ -3925,7 +3929,7 @@ namespace LELEngine.Editor
 		/// </summary>
 		private AssetPreimport CreatePreimport(IEnumerable<string> assetPaths, bool force, bool verifyMaterials)
 		{
-			return new AssetPreimport(HasUI ? textureBakes : null, HasUI ? distanceFields : null, assetPaths, force, verifyMaterials,
+			return new AssetPreimport(HasUI ? textureBakes : null, ImportedFields, assetPaths, force, verifyMaterials,
 				HasUI && ShaderImport.Enabled ? new ShaderImport(Project, assetPaths, force) : null);
 		}
 
@@ -3962,7 +3966,7 @@ namespace LELEngine.Editor
 			{
 				AssetPreimport preimport = changes.Everything
 					? CreatePreimport(null, false, false)
-					: new AssetPreimport(HasUI ? textureBakes : null, HasUI ? distanceFields : null, changes.ImportScope(), false, false,
+					: new AssetPreimport(HasUI ? textureBakes : null, ImportedFields, changes.ImportScope(), false, false,
 						changes.Shaders && HasUI && ShaderImport.Enabled ? new ShaderImport(Project, null, false) : null);
 				preimport.FindWork();
 				preimport.RunNow("Importing assets");

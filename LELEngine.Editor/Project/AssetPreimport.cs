@@ -21,7 +21,8 @@ namespace LELEngine.Editor
 	///         </item>
 	///         <item>
 	///             every mesh of a model gets its distance field at the uniform shape (Library/DistanceFieldCache,
-	///             <see cref="DistanceFieldBaker.Store" />): the one every renderer without a stretched scale uses.
+	///             <see cref="DistanceFieldBaker.Store" />): the one every renderer without a stretched scale uses. Only for a
+	///             GI that can read them (<see cref="GlobalIlluminationSettings.UsesDistanceFields" />).
 	///         </item>
 	///         <item>
 	///             the shaders, the materials' variants and the effect graphs are compiled into the program binaries of the
@@ -660,7 +661,7 @@ namespace LELEngine.Editor
 				textures = new EditorTextureBakes(project);
 				// The project's shader binaries are its Library's from now on (the shaders' import is a part of this one).
 				ShaderImport.UseProjectCache(project);
-				preimport = new AssetPreimport(textures, new DistanceFieldBaker.Store(project), null, false, true, ShaderImport.Enabled ? new ShaderImport(project, null, false) : null);
+				preimport = new AssetPreimport(textures, DistanceFieldBaker.NeededBy(project) ? new DistanceFieldBaker.Store(project) : null, null, false, true, ShaderImport.Enabled ? new ShaderImport(project, null, false) : null);
 				look = Task.Run(() =>
 				{
 					AssetDatabase.Initialize(project.AssetsPath, true);

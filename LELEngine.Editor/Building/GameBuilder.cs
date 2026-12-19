@@ -356,14 +356,21 @@ namespace LELEngine.Editor
 
 			// 4b. The GI's mesh distance fields at the scales the scenes draw the meshes ("model.ext.sdf" next to each
 			//     model): baked here when this thread has the GL context (batch mode), by the editor before the build
-			//     otherwise; cached in Library.
-			DistanceFieldBaker.Result fields = DistanceFieldBaker.Collect(project, buildScenes, log, dependencies.Included);
-			foreach (KeyValuePair<string, List<KeyValuePair<string, BakedDistanceField>>> model in fields.Models)
+			//     otherwise; cached in Library. None for a GI that never reads them.
+			if (DistanceFieldBaker.NeededBy(project))
 			{
-				DistanceFieldFile.Write(Path.Combine(data, model.Key) + DistanceFieldFile.Extension, null, model.Value);
-			}
+				DistanceFieldBaker.Result fields = DistanceFieldBaker.Collect(project, buildScenes, log, dependencies.Included);
+				foreach (KeyValuePair<string, List<KeyValuePair<string, BakedDistanceField>>> model in fields.Models)
+				{
+					DistanceFieldFile.Write(Path.Combine(data, model.Key) + DistanceFieldFile.Extension, null, model.Value);
+				}
 
-			log(fields.ToString());
+				log(fields.ToString());
+			}
+			else
+			{
+				log("Distance fields: none (the project's GI, voxel cone tracing by voxel cones, reads none).");
+			}
 
 			// 4b'. The volumetric objects' clouds (Data/Volumes/<key>.lelvol): from the editor's cache, made here when missing
 			//      and this thread has the GL context; the player reads them on worker threads instead of making them.

@@ -66,6 +66,29 @@ namespace LELEngine.Editor
 		#region PublicMethods
 
 		/// <summary>
+		///     The project's GI can read distance fields (<see cref="GlobalIlluminationSettings.UsesDistanceFields" />), by its
+		///     settings file as it is on disk (what a build ships; before the project opened too). Without one, or with one that
+		///     cannot be read, by the defaults.
+		/// </summary>
+		public static bool NeededBy(ProjectInfo project)
+		{
+			ProjectSettings settings = null;
+			try
+			{
+				// Read without using the settings (ProjectSettings.Load would make them the current ones).
+				settings = File.Exists(project.ProjectSettingsFile)
+					? Documents.ReadObject(File.ReadAllBytes(project.ProjectSettingsFile), typeof(ProjectSettings), new ProjectSettings()) as ProjectSettings
+					: null;
+			}
+			catch (Exception e)
+			{
+				Debug.LogWarning("[SDF] Cannot read the project settings (" + e.Message + "): distance fields are made as by the defaults");
+			}
+
+			return (settings?.GI ?? new GlobalIlluminationSettings()).UsesDistanceFields;
+		}
+
+		/// <summary>
 		///     The fields of the meshes the scenes (asset paths) draw, their prefab instances included, and of the prefabs
 		///     the game may instantiate, at the scales inside them: those the scenes reference, straight or through
 		///     ScriptableObject assets at any depth (a ship's model and wreck named by its data asset), those in Resources

@@ -1744,17 +1744,20 @@ namespace LELEngine.Editor
 			}
 
 			// The GI distance fields need the GL context, which is this thread's: baked now into the cache the build
-			// thread reads (usually fast: the fields of unchanged meshes are cached).
+			// thread reads (usually fast: the fields of unchanged meshes are cached). None for a GI that never reads them.
 			try
 			{
-				var scenes = new List<string>(settings.Scenes);
-				if (!scenes.Contains(settings.StartScene))
+				if (DistanceFieldBaker.NeededBy(project))
 				{
-					scenes.Insert(0, settings.StartScene);
-				}
+					var scenes = new List<string>(settings.Scenes);
+					if (!scenes.Contains(settings.StartScene))
+					{
+						scenes.Insert(0, settings.StartScene);
+					}
 
-				using Progress.Scope progress = Progress.Begin("Baking distance fields for the build");
-				DistanceFieldBaker.Collect(project, scenes, Append);
+					using Progress.Scope progress = Progress.Begin("Baking distance fields for the build");
+					DistanceFieldBaker.Collect(project, scenes, Append);
+				}
 			}
 			catch (Exception e)
 			{

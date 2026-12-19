@@ -1469,16 +1469,26 @@ namespace LELEngine
 		public bool LumenActive => Enabled && Lighting.GIMethod == GIMode.Lumen;
 
 		/// <summary>
-		///     The global distance field is built (and with it the meshes' fields): by a method that traces it, Lumen or voxel
-		///     cone tracing in an SDF trace mode (<see cref="TraceMode" />; <see cref="GITraceMode.VoxelCones" /> never reads
-		///     it), unless that method's rays trace the scene's triangles (<see cref="Lighting.HardwareRayTracing" />:
+		///     These settings can read distance fields, on some machine: Lumen, or voxel cone tracing in an SDF trace mode
+		///     (<see cref="TraceMode" />; <see cref="GITraceMode.VoxelCones" /> never does). Builds bake the meshes' fields and
+		///     the editor's import makes them only then. <see cref="HardwareRayTracing" /> does not count: a game's players
+		///     without ray queries trace the fields. Settings changed later (a game's script, the project's) cost no
+		///     correctness: a field that was not baked is built on first use.
+		/// </summary>
+		public bool UsesDistanceFields => TracesDistanceFields(Mode);
+
+		private bool TracesDistanceFields(GIMode method) => method == GIMode.Lumen || TraceMode != GITraceMode.VoxelCones;
+
+		/// <summary>
+		///     The global distance field is built (and with it the meshes' fields): by a method that traces it
+		///     (<see cref="UsesDistanceFields" />), unless that method's rays trace the scene's triangles (<see cref="Lighting.HardwareRayTracing" />:
 		///     <see cref="Lighting.HardwareRayTracingActive" />, <see cref="Lighting.VoxelRayTracingActive" />); then only
 		///     while something else asks for it (<see cref="Lighting.DistanceFieldRequested" />: effects that collide with
 		///     it, its debug view). The one place that decides it: the distance field passes, the GI's scene (whether objects
 		///     keep fields) and the renderer's releases read this.
 		/// </summary>
 		public bool DistanceFieldActive => Enabled
-			&& (Lighting.GIMethod == GIMode.Lumen || TraceMode != GITraceMode.VoxelCones)
+			&& TracesDistanceFields(Lighting.GIMethod)
 			&& (!Lighting.HardwareRayTracing || Lighting.DistanceFieldRequested);
 
 		// ---- Lumen's rays (Engine/SceneRayQuery.glsl, SceneRayTracing) ----

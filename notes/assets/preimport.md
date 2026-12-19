@@ -50,3 +50,6 @@
   in 0.4 s; the inspector's Apply of Max Size 128: baked in 0.1 s, then reimported from it; a model's Apply (Scale Factor
   2, hidden editor): imported and its field built in 0.2 s. Not checked: a large project (the look's time with a complete
   Library, five 4K bakes at once in memory), a project chosen after File > Close Project, another DPI or monitor.
+- Distance fields only for a GI that can read them (2026-12-19): with voxel cone tracing by voxel cones the import makes
+  none (`EditorApplication.ImportedFields`, `DistanceFieldBaker.NeededBy` before the project opens); the rule and the
+  builds' side: `notes/platform/player-build.md`.

@@ -43,7 +43,12 @@
     baked by `DistanceFieldBaker` with the renderer's GPU build
     (needs the GL context: batch mode bakes on its own thread, the Project Settings window before its build task),
     cached in `Library/DistanceFieldCache`. Without them a big mesh's field takes seconds when its scene appears; the
-    editor still builds them on first use (then keeps them on the `Mesh`).
+    editor still builds them on first use (then keeps them on the `Mesh`). Only for a GI that can read them (2026-12-19,
+    the user's ask): `GlobalIlluminationSettings.UsesDistanceFields`, Lumen or voxel cone tracing with Cone Occlusion
+    Hybrid / Exact (`SdfDetail` / `SdfCones`); with Voxel the log says `Distance fields: none (...)`. The same rule for
+    the editor's build window and the assets' full import (`AssetPreimport`), read from the settings file without using
+    it (`DistanceFieldBaker.NeededBy`). Hardware Ray Tracing does not count: players without ray queries trace the
+    fields. A mode switched later builds its fields on first use.
 - Batch builds: `LELEngine.Editor.exe -batchmode -projectPath <folder> -build <output> -logFile <file>` (the WinExe
   opens no console window, `LELEngine.Editor.Console.exe` does). The log has `Baked N textures to KTX ...` and
   `Distance fields: ...` lines.
