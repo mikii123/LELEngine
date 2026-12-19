@@ -134,3 +134,7 @@
   a number set again changes no version, a new one no curve version) and the rest of its tests, and screenshots of a
   batch editor on Vulkan (780M): a graph with refracting outputs over code-drawn lightning, shots in flight. Not
   checked: an emitter flying into the view from off screen, a beam with its middle off screen, OpenGL, the cost.
+- Manual bounds from exposed properties follow them (2026-12-19, nightly review): `UpdateManualBounds` compared the
+  properties' version with `StaticVersion`, which `WriteParameters` had just brought up to date, so bounds whose center or
+  size came from a property were worked out once and kept after the property changed (culled while on screen, frozen
+  with Simulate When Visible). They keep their own version (`VfxSystemState.BoundsVersion`).

@@ -31,3 +31,8 @@
   Frontier: a virtual gamepad flew the ship through the actions (stick 1.0, aim, 17 shots from the trigger, a skill),
   a held key went down / held / up, `LastActiveController` and the HUD's binding labels followed the device; listening
   bound G and undo restored Space (the asset file byte-identical).
+- 2026-12-19 (nightly review): the lookups by name and id (`InputConfiguration.FindAction`, `FindBehavior`,
+  `InputManager.GetPlayer`, the gamepad of a slot polled every frame) are plain loops: their lambdas captured the name
+  or id and allocated a closure and a delegate at every `GetButton("...")` / `GetAxis("...")`, for every action of
+  every player each frame (`InputPlayer.Update`), and for each of the 16 joystick slots each frame. Same results, same
+  order of matching (exact name first, then ignoring case).

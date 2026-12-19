@@ -132,13 +132,30 @@ namespace LELEngine.InputSystem
 		public static InputPlayer GetPlayer(int id)
 		{
 			EnsureInitialized();
-			return players.Find(p => p.Id == id);
+			// Games ask for their player every frame: a loop, as a lambda capturing the id allocated at every call.
+			foreach (InputPlayer player in players)
+			{
+				if (player.Id == id)
+				{
+					return player;
+				}
+			}
+
+			return null;
 		}
 
 		public static InputPlayer GetPlayer(string name)
 		{
 			EnsureInitialized();
-			return players.Find(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+			foreach (InputPlayer player in players)
+			{
+				if (string.Equals(player.Name, name, StringComparison.OrdinalIgnoreCase))
+				{
+					return player;
+				}
+			}
+
+			return null;
 		}
 
 		/// <summary>A gamepad driven by code (<see cref="GamepadController.SetButton" />), assigned like a device that connected.</summary>
@@ -342,7 +359,7 @@ namespace LELEngine.InputSystem
 					return;
 				}
 
-				GamepadController known = gamepads.Find(g => g.JoystickSlot == slot);
+				GamepadController known = GamepadInSlot(slot);
 				if (present && known == null)
 				{
 					string name = Joysticks.GetGamepadName(slot) ?? Joysticks.GetName(slot) ?? "Gamepad";
@@ -357,6 +374,20 @@ namespace LELEngine.InputSystem
 					OnDisconnected(known);
 				}
 			}
+		}
+
+		// The gamepad of a GLFW slot (null: none). PollDevices asks for every slot every frame: no lambda to allocate.
+		private static GamepadController GamepadInSlot(int slot)
+		{
+			foreach (GamepadController gamepad in gamepads)
+			{
+				if (gamepad.JoystickSlot == slot)
+				{
+					return gamepad;
+				}
+			}
+
+			return null;
 		}
 
 		private static void OnConnected(GamepadController gamepad)

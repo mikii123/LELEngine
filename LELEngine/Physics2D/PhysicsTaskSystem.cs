@@ -29,13 +29,12 @@ namespace LELEngine
 		#region PrivateFields
 
 		private static readonly object sync = new object();
-		private static PhysicsTaskSystem shared;
+		private static readonly System.Collections.Generic.Dictionary<int, PhysicsTaskSystem> systems = new System.Collections.Generic.Dictionary<int, PhysicsTaskSystem>();
 
 		private readonly ConcurrentQueue<Range> queue = new ConcurrentQueue<Range>();
 		private readonly SemaphoreSlim signal = new SemaphoreSlim(0);
 		private readonly ConcurrentBag<Batch> batchPool = new ConcurrentBag<Batch>();
 		private readonly Thread[] threads;
-		private volatile bool stopping;
 
 		#endregion
 
@@ -60,18 +59,24 @@ namespace LELEngine
 
 		#region PublicMethods
 
-		/// <summary>The shared system with at least <paramref name="workerCount" /> workers (grown on demand, never shrunk).</summary>
+		/// <summary>
+		///     The system with exactly <paramref name="workerCount" /> workers, shared by every world made with that count. Not
+		///     one with more: Box2D sizes its per-worker data by the world's worker count and indexes it by the worker's index
+		///     (b2CollideTask's taskContexts), so a world made with fewer workers than the threads taking its ranges failed in
+		///     every step on the threads past its count (Worker Count lowered in the editor, then play mode entered again).
+		///     A system is never stopped: a world made earlier with another count keeps all of its workers.
+		/// </summary>
 		public static PhysicsTaskSystem Get(int workerCount)
 		{
 			lock (sync)
 			{
-				if (shared == null || shared.WorkerCount < workerCount)
+				if (!systems.TryGetValue(workerCount, out PhysicsTaskSystem system))
 				{
-					shared?.Stop();
-					shared = new PhysicsTaskSystem(workerCount);
+					system = new PhysicsTaskSystem(workerCount);
+					systems[workerCount] = system;
 				}
 
-				return shared;
+				return system;
 			}
 		}
 
@@ -142,22 +147,11 @@ namespace LELEngine
 			while (true)
 			{
 				signal.Wait();
-				if (stopping)
-				{
-					return;
-				}
-
 				while (queue.TryDequeue(out Range range))
 				{
 					range.Run(index);
 				}
 			}
-		}
-
-		private void Stop()
-		{
-			stopping = true;
-			signal.Release(threads.Length);
 		}
 
 		#endregion
