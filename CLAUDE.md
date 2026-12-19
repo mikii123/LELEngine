@@ -223,7 +223,7 @@
 - `notes/assets/scene-asset.md`: `SceneAsset`: a field referencing a scene file (by GUID, as any asset).
 - `notes/assets/prefabs.md`: prefabs: variants, nested prefabs, overrides.
 - `notes/assets/project-panel-moves.md`: asset moves and deletes, the Project panel, models imported whole; a scene
-  renamed or moved takes its own folder along.
+  renamed or moved takes its own folder along; files dropped from Explorer imported (2026-12-19).
 - `notes/assets/preimport.md`: assets' full import before the project opens.
 - `notes/assets/shader-import.md`: shaders compiled as an import step into `Library/ShaderCache` (local only), their
   errors as sticky Console errors.

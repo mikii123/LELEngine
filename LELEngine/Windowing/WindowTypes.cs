@@ -243,11 +243,16 @@ namespace LELEngine.Windowing
 
 	public readonly struct FileDropEventArgs
 	{
+		/// <summary>Full paths of the dropped files and folders.</summary>
 		public string[] FileNames { get; }
 
-		public FileDropEventArgs(string[] paths)
+		/// <summary>Where they were dropped, in the window's content.</summary>
+		public Vector2 Position { get; }
+
+		public FileDropEventArgs(string[] paths, Vector2 position)
 		{
 			FileNames = paths;
+			Position = position;
 		}
 	}
 

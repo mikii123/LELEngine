@@ -236,6 +236,12 @@ namespace LELEngine.Editor
 				ImGui.EndTable();
 			}
 
+			// Files from Explorer dropped on no folder of the panel (a file's row, the tree's empty space): the folder shown.
+			if (editor.Window.Controller?.DroppedFiles != null && ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem))
+			{
+				TakeFiles(folder);
+			}
+
 			DrawCreatePopup();
 			DrawDeletePopup();
 		}
@@ -329,7 +335,7 @@ namespace LELEngine.Editor
 				Duplicate(new List<string> { relative });
 			}
 
-			AcceptSceneObject(relative);
+			AcceptDrop(relative);
 			// The path keeps the popups apart: a closed tree node pushes no ID, so its siblings and parent share the stack.
 			if (EditorGui.BeginPopupContextItem("##tree_context" + relative))
 			{
@@ -403,7 +409,7 @@ namespace LELEngine.Editor
 					ShowFolder(target);
 				}
 
-				AcceptSceneObject(target);
+				AcceptDrop(target);
 			}
 
 			ImGui.PopStyleVar();
@@ -460,7 +466,7 @@ namespace LELEngine.Editor
 					FlashPinged();
 				}
 
-				AcceptSceneObject(folderPath);
+				AcceptDrop(folderPath);
 				if (EditorGui.BeginPopupContextItem("##dir_context" + folderPath))
 				{
 					SelectFolderRow(folderPath);
@@ -529,8 +535,8 @@ namespace LELEngine.Editor
 				}
 			}
 
-			// A scene object dropped here becomes a prefab in this folder.
-			AcceptSceneObject(folder);
+			// A scene object dropped here becomes a prefab in this folder, files from Explorer are imported into it.
+			AcceptDrop(folder);
 
 			if (EditorGui.BeginPopupContextItem("##files_context"))
 			{
@@ -1762,9 +1768,35 @@ namespace LELEngine.Editor
 			}
 		}
 
-		/// <summary>Drop target on the last item for hierarchy objects: the dropped object is saved as a prefab in <paramref name="targetFolder" />.</summary>
-		private void AcceptSceneObject(string targetFolder)
+		/// <summary>Files dropped from Explorer while this context's mouse is over the panel: imported into <paramref name="targetFolder" />.</summary>
+		private void TakeFiles(string targetFolder)
 		{
+			ImGuiController controller = editor.Window.Controller;
+			// Not in a window capture's context: the drop is the main one's.
+			if (controller == null || ImGui.GetCurrentContext() != controller.Context)
+			{
+				return;
+			}
+
+			string[] files = controller.TakeDroppedFiles();
+			if (files != null)
+			{
+				// After the windows are drawn: the panel's listing is being walked now.
+				editor.Defer(() => editor.ImportFiles(files, targetFolder));
+			}
+		}
+
+		/// <summary>
+		///     Drop target on the last item: a hierarchy object is saved as a prefab in <paramref name="targetFolder" />, files
+		///     from Explorer are imported into it.
+		/// </summary>
+		private void AcceptDrop(string targetFolder)
+		{
+			if (editor.Window.Controller?.DroppedFiles != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem))
+			{
+				TakeFiles(targetFolder);
+			}
+
 			if (!ImGui.BeginDragDropTarget())
 			{
 				return;

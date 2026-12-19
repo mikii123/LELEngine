@@ -630,6 +630,11 @@ namespace LELEngine.Editor
 		public void DrawUI()
 		{
 			DrawUI(false);
+			if (Window.Controller?.TakeDroppedFiles() != null && Project != null)
+			{
+				// No window of the UI took them.
+				Debug.LogWarning("[Editor] Files are imported by dropping them on the Project window (on a folder there, or on its file list for the folder shown).");
+			}
 		}
 
 		/// <summary>

@@ -56,3 +56,24 @@
   material assets or the default material.
 - The inspector draws the materials of the selected object's renderers below its components (full material editors, as
   Unity); engine and runtime materials are shown disabled.
+
+## Files dropped from Explorer are imported (2026-12-19)
+
+- The user's report: drag and drop import of assets does not work. It was never there: GLFW registers every window for
+  dropped files (so Explorer showed its copy cursor) and `NativeWindow.FileDrop` was raised, but nothing listened.
+- `ImGuiController` takes the drops of every window of its context (`DroppedFiles`, for the one frame whose mouse is put
+  where they were dropped; `TakeDroppedFiles`), so a Project window taken out of the dock works too.
+  `FileDropEventArgs.Position` is new. `ProjectPanel.AcceptDrop`: on a folder (tree, breadcrumb, list row) into that
+  folder, anywhere else in the panel into the folder shown. Dropped on any other window: nothing but a console warning
+  saying where to drop. Nothing lights up under the mouse while the drag is still over the editor: GLFW tells only the drop.
+- `EditorApplication.ImportFiles(files, folder)` copies files and folders, then imports them at once (`ImportAssetsNow`:
+  Explorer is still in front then, and the watcher's import waits for the editor to come back to the front; scripts
+  still build only then), selects them and pings the last. Nothing is overwritten: a taken name gives "Name 1". Metas:
+  the engine's own come along (from a folder, or dropped with their file) and keep their GUID unless the project has it;
+  another program's (Unity's YAML, unreadable here: the asset would have stayed without a GUID) are left out. Hidden
+  files and names starting with "." inside a folder are left out. A folder into itself is refused; a file already in
+  that very folder is only selected. Works in play mode.
+- Verified on a scratch project with `WM_DROPFILES` posted to the editor's window (the message Explorer's drop sends): a
+  hidden editor (a list row, a tree folder, the empty space, the Scene view; an OBJ with its library, images, a name
+  with Polish letters, a folder with foreign and own metas, dropped twice) and a visible one, the Project window docked
+  and in a window of its own. Not checked: a drag by hand from Explorer, play mode, another DPI than 100 %, Linux / macOS.

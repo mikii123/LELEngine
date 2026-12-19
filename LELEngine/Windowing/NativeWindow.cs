@@ -840,7 +840,8 @@ namespace LELEngine.Windowing
 			});
 			Handle.OnScroll += OnGlfwScroll;
 			Handle.OnKey += OnGlfwKey;
-			Handle.OnDrop += (_, _, paths) => Guarded(() => OnFileDrop(new FileDropEventArgs(paths)));
+			// GLFW reports the drop's place as a mouse move right before the drop.
+			Handle.OnDrop += (_, _, paths) => Guarded(() => OnFileDrop(new FileDropEventArgs(paths, lastReportedMousePosition)));
 			RegisterCharCallback();
 		}
 

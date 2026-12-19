@@ -44,6 +44,10 @@ namespace LELEngine.Editor
 		/// <summary>Multi-viewports: the window the mouse is in (null: none of them, as far as their events tell).</summary>
 		private NativeWindow mouseWindow;
 
+		/// <summary>Files dropped on one of the windows since the last frame began, and the drop's place in this context.</summary>
+		private string[] pendingFiles;
+		private NVector2 pendingFilesAt;
+
 		#endregion
 
 		#region Constructors
@@ -181,6 +185,14 @@ namespace LELEngine.Editor
 				UpdateMouseOutside();
 			}
 
+			DroppedFiles = pendingFiles;
+			if (pendingFiles != null)
+			{
+				// The frame that takes them has the mouse where they were dropped, also when it has moved on since.
+				pendingFiles = null;
+				io.AddMousePosEvent(pendingFilesAt.X, pendingFilesAt.Y);
+			}
+
 			ImGui.NewFrame();
 			if (Viewports != null)
 			{
@@ -277,6 +289,21 @@ namespace LELEngine.Editor
 			}
 		}
 
+		/// <summary>
+		///     Files and folders dropped from outside (Explorer) on to one of the windows, full paths: there for the one frame
+		///     that has the mouse where they were dropped (null in any other), until a window's UI takes them
+		///     (<see cref="TakeDroppedFiles" />).
+		/// </summary>
+		public string[] DroppedFiles { get; private set; }
+
+		/// <summary>The dropped files for the caller alone: what is drawn after it no longer sees them.</summary>
+		public string[] TakeDroppedFiles()
+		{
+			string[] files = DroppedFiles;
+			DroppedFiles = null;
+			return files;
+		}
+
 		/// <summary>The windows whose input reaches this context: its own first.</summary>
 		public IEnumerable<NativeWindow> Windows
 		{
@@ -315,6 +342,7 @@ namespace LELEngine.Editor
 		/// <summary>Ends the ImGui frame (call before rendering anything the frame's UI shows).</summary>
 		public void EndFrame()
 		{
+			DroppedFiles = null;
 			Activate();
 			ImGui.Render();
 		}
@@ -469,6 +497,7 @@ namespace LELEngine.Editor
 			private readonly Action<FocusedChangedEventArgs> focusChanged;
 			private readonly Action mouseEnter;
 			private readonly Action mouseLeave;
+			private readonly Action<FileDropEventArgs> fileDrop;
 
 			public InputSource(ImGuiController controller, NativeWindow window)
 			{
@@ -483,6 +512,7 @@ namespace LELEngine.Editor
 				focusChanged = controller.OnFocusChanged;
 				mouseEnter = () => controller.OnMouseEnter(window);
 				mouseLeave = () => controller.OnMouseLeave(window);
+				fileDrop = e => controller.OnFileDrop(window, e);
 				window.KeyDown += keyDown;
 				window.KeyUp += keyUp;
 				window.TextInput += textInput;
@@ -493,6 +523,7 @@ namespace LELEngine.Editor
 				window.FocusedChanged += focusChanged;
 				window.MouseEnter += mouseEnter;
 				window.MouseLeave += mouseLeave;
+				window.FileDrop += fileDrop;
 			}
 
 			public void Unsubscribe()
@@ -507,6 +538,7 @@ namespace LELEngine.Editor
 				Window.FocusedChanged -= focusChanged;
 				Window.MouseEnter -= mouseEnter;
 				Window.MouseLeave -= mouseLeave;
+				Window.FileDrop -= fileDrop;
 			}
 		}
 
@@ -635,6 +667,18 @@ namespace LELEngine.Editor
 			{
 				ImGui.SetCurrentContext(Context);
 				ImGui.GetIO().AddMousePosEvent(-float.MaxValue, -float.MaxValue);
+			}
+		}
+
+		private void OnFileDrop(NativeWindow source, FileDropEventArgs e)
+		{
+			Application.RequestRepaint(ActedFrames);
+			pendingFiles = e.FileNames;
+			pendingFilesAt = new NVector2(e.Position.X, e.Position.Y);
+			if (Viewports != null)
+			{
+				Vector2i client = source.ClientLocation;
+				pendingFilesAt += new NVector2(client.X, client.Y);
 			}
 		}
 
