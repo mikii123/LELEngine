@@ -66,6 +66,10 @@ namespace LELEngine.Editor
 
 		public static bool Build(ProjectInfo project, BuildSettings settings, Action<string> log)
 		{
+			// The materials loaded here (their shader variants, static batching) are wanted for their shaders and keywords:
+			// their images are read from the headers only, the texels wait for whoever asks. Each image is baked from its own
+			// file, one at a time. Without this every image of the game was decoded and stayed in memory until the end.
+			using IDisposable images = TextureImportBatch.BeginOnDemand();
 			string output = Path.GetFullPath(settings.OutputFolder);
 			if (IsInside(output, project.AssetsPath))
 			{

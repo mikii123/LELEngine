@@ -47,6 +47,21 @@
 - Batch builds: `LELEngine.Editor.exe -batchmode -projectPath <folder> -build <output> -logFile <file>` (the WinExe
   opens no console window, `LELEngine.Editor.Console.exe` does). The log has `Baked N textures to KTX ...` and
   `Distance fields: ...` lines.
+- A build's memory (2026-12-19; a batch run with the tests and a build reached 11 GB with an empty Library on a build
+  machine of 13.5 GB): a batch run draws nothing, so an image loaded there is never uploaded and its decoded pixels stay
+  until the process ends. `GameBuilder.Build` (its shader variants' step loads every material of the build) and
+  `BuildPreprocess.Run` load under `TextureImportBatch.BeginOnDemand` (images' headers only), and so does a whole
+  `-runTests` run without `-executeMethod` / `-listen` (`BatchEditor.Run`: the start scene, the tests' prefabs), which
+  also leaves the background bakes off (`EditorTextureBakes.InBackground`: the build bakes what it ships itself, one image
+  at a time). Cubemaps, volumes and HDR images are still read whole. Measured on a project of 265 baked textures, Library
+  empty, `DOTNET_GCHeapHardLimit` 4.5 GB: out of memory before, done in 315 s after; the tests' part about 4 GB before,
+  0.9-1.3 GB after, and about a thousand tests in 23 s instead of 110 (no bakes made for them).
+- JSON without types (2026-12-19): documents written by hand or by tools may leave out the `$types` table and the `$type`
+  of nested objects; the editor reads them by the classes' fields. `Documents.Convert` read them as generic data, where a
+  vector is a number array: the binary document held an Array and the player kept the field's default (`[Serialization]
+  ...: cannot read Array as Vector4` in Player.log; effect graphs drew nothing). `JsonDocumentReader.EncodingsOf` takes the
+  encodings from the class where the table has none, and `SchemaField.Class` carries the class a field or list declares to
+  the objects in it. A recorded encoding that differs from the class's still wins.
 - Reference (heavy test scene, Intel iGPU, warm): scene read 925 -> 47 ms (PNG decode was 898 ms of it), worst frame
   after activation 2.9 s -> ~100 ms with baked distance fields; the rest is the GI (surface cache, global SDF)
   catching up.

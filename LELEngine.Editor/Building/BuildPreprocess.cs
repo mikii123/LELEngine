@@ -117,6 +117,8 @@ namespace LELEngine.Editor
 				scenes.Insert(0, settings.StartScene);
 			}
 
+			// The assets the steps look at come without their images' texels, as in the build itself (GameBuilder.Build).
+			using IDisposable images = TextureImportBatch.BeginOnDemand();
 			var build = new BuildPreprocess(scenes, settings.Release, log);
 			foreach (IPreprocessBuild step in steps)
 			{

@@ -1090,6 +1090,9 @@ namespace LELEngine.Serialization
 		private readonly JsonDocument document;
 		private readonly Dictionary<string, SchemaType> schemas = new Dictionary<string, SchemaType>(StringComparer.Ordinal);
 
+		// What generic reading knows of each type's fields (EncodingsOf).
+		private readonly Dictionary<string, Dictionary<string, SchemaField>> encodings = new Dictionary<string, Dictionary<string, SchemaField>>(StringComparer.Ordinal);
+
 		#endregion
 
 		#region Constructors
@@ -1427,11 +1430,15 @@ namespace LELEngine.Serialization
 			return current;
 		}
 
-		/// <summary>An unknown-typed object as generic data; the encodings come from the "$types" table or the JSON values.</summary>
-		public SerializedNode ReadGenericObject(JsonElement element)
+		/// <summary>
+		///     An object as generic data; the encodings come from the "$types" table, else (a document written by hand or by a
+		///     tool, without the table) from the class when it is loaded, else from the JSON values alone.
+		///     <paramref name="declared" />: the class of the field or list the object is in, its type when it has no "$type".
+		/// </summary>
+		public SerializedNode ReadGenericObject(JsonElement element, Type declared = null)
 		{
-			var node = new SerializedNode { TypeName = TypeNameOf(element) ?? "Object" };
-			SchemaType schema = Schema(node.TypeName);
+			var node = new SerializedNode { TypeName = TypeNameOf(element) ?? (declared != null ? TypeRegistry.GetName(declared) : UntypedName) };
+			Dictionary<string, SchemaField> fields = EncodingsOf(node.TypeName);
 			foreach (JsonProperty property in element.EnumerateObject())
 			{
 				if (property.Name.StartsWith("$", StringComparison.Ordinal))
@@ -1440,7 +1447,7 @@ namespace LELEngine.Serialization
 				}
 
 				var entry = new SerializedProperty { Name = property.Name };
-				entry.Value = ReadGenericValue(property.Value, FindField(schema, property.Name), out entry.Tag, out entry.ElementTag);
+				entry.Value = ReadGenericValue(property.Value, fields.GetValueOrDefault(property.Name), out entry.Tag, out entry.ElementTag);
 				node.Properties.Add(entry);
 			}
 
@@ -1606,14 +1613,14 @@ namespace LELEngine.Serialization
 						return new SerializedArray { ElementTag = elementTag, Bytes = inner.GetBytesFromBase64() };
 					}
 
-					if (TypeNameOf(e) == null && (hint?.Tag == ValueTag.Asset || IsAssetElement(e)))
+					if (TypeNameOf(e) == null && hint?.Class == null && (hint?.Tag == ValueTag.Asset || IsAssetElement(e)))
 					{
 						tag = objectSlot ? ValueTag.Object : ValueTag.Asset;
 						return ReadAssetReference(e);
 					}
 
 					tag = ValueTag.Object;
-					return ReadGenericObject(e);
+					return ReadGenericObject(e, hint?.Class);
 				}
 				default:
 					tag = hint != null ? hint.Tag : ValueTag.Null;
@@ -1857,22 +1864,47 @@ namespace LELEngine.Serialization
 			}
 		}
 
-		private static SchemaField FindField(SchemaType schema, string name)
+		// The type name of generic data that says none and whose place says none.
+		private const string UntypedName = "Object";
+
+		/// <summary>
+		///     The encodings of a type's fields by name: as the "$types" table records them, and by the class where it is loaded
+		///     and the table leaves the field out (a document written by hand or by a tool has no table) or says the same (the
+		///     class knows the types of the objects in it too). A vector is a number array like any other in JSON: converted
+		///     without its encoding it became an array, which the reader of the binary document refused for the field's default.
+		/// </summary>
+		private Dictionary<string, SchemaField> EncodingsOf(string typeName)
 		{
-			if (schema == null)
+			if (encodings.TryGetValue(typeName, out Dictionary<string, SchemaField> fields))
 			{
-				return null;
+				return fields;
 			}
 
-			foreach (SchemaField field in schema.Fields)
+			fields = new Dictionary<string, SchemaField>(StringComparer.Ordinal);
+			SchemaType recorded = Schema(typeName);
+			if (recorded != null)
 			{
-				if (field.Name == name)
+				foreach (SchemaField field in recorded.Fields)
 				{
-					return field;
+					fields.TryAdd(field.Name, field);
 				}
 			}
 
-			return null;
+			Type type = typeName != UntypedName ? TypeRegistry.Resolve(typeName) : null;
+			if (type != null)
+			{
+				foreach (SerializedField field in SerializationUtility.GetFields(type))
+				{
+					SchemaField own = SerializationUtility.SchemaOf(field.Name, field.FieldType);
+					if (!fields.TryGetValue(field.Name, out SchemaField known) || SerializationUtility.TagSpec(known) == SerializationUtility.TagSpec(own))
+					{
+						fields[field.Name] = own;
+					}
+				}
+			}
+
+			encodings[typeName] = fields;
+			return fields;
 		}
 
 		private static long ReadInteger(JsonElement e)

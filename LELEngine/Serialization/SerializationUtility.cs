@@ -437,6 +437,9 @@ namespace LELEngine.Serialization
 				case ValueTag.Enum:
 					field.EnumMembers = DocumentValues.EnumMembers(type);
 					break;
+				case ValueTag.Object:
+					field.Class = type.IsAbstract || type.IsInterface || type == typeof(object) || typeof(EngineObject).IsAssignableFrom(type) ? null : type;
+					break;
 				case ValueTag.Array:
 					SetElementSpec(field, SchemaOf(null, GetElementType(type), depth + 1));
 					break;
@@ -453,7 +456,7 @@ namespace LELEngine.Serialization
 
 		/// <summary>
 		///     Sets a collection's element spec: the element tag always, the nested spec when it says more than the tag
-		///     (a collection, enum members); an enum element's members also on the field (the format before nesting).
+		///     (a collection, enum members, an object's class); an enum element's members also on the field (the format before nesting).
 		/// </summary>
 		public static void SetElementSpec(SchemaField field, SchemaField element)
 		{
@@ -463,7 +466,7 @@ namespace LELEngine.Serialization
 				field.EnumMembers = element.EnumMembers;
 			}
 
-			if (element.Tag == ValueTag.Array || element.Tag == ValueTag.Dictionary || element.EnumMembers != null)
+			if (element.Tag == ValueTag.Array || element.Tag == ValueTag.Dictionary || element.EnumMembers != null || element.Class != null)
 			{
 				field.Element = element;
 			}

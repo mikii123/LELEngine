@@ -54,6 +54,13 @@ namespace LELEngine.Volumetrics
 			}
 		}
 
+		/// <summary>
+		///     The frames drawn while this is set show their clouds complete: a cloud still being read, made or lit is finished
+		///     before the frame goes on, however long it takes, not over the next frames (<see cref="WorkPerFrame" />). For a
+		///     frame something else hides the wait of: the player's first one, the splash screen still on the window.
+		/// </summary>
+		public static bool CompleteClouds { get; set; }
+
 		/// <summary>Objects drawn last frame (stats).</summary>
 		public static int DrawnCount { get; private set; }
 
@@ -250,6 +257,11 @@ namespace LELEngine.Volumetrics
 			DrawnCount = drawnThisFrame;
 			drawnThisFrame = 0;
 			VolumeCache.Update();
+			if (CompleteClouds)
+			{
+				Complete();
+			}
+
 			long budget = WorkPerFrame;
 			foreach (VolumetricObjectBase volume in objects)
 			{
@@ -280,6 +292,31 @@ namespace LELEngine.Volumetrics
 
 			Gfx.Commands.SetProgram(null);
 		}
+
+		/// <summary>Every enabled cloud made and lit now (its file waited for); a cloud that takes longer than the limit goes on over the frames.</summary>
+		private static void Complete()
+		{
+			long started = System.Diagnostics.Stopwatch.GetTimestamp();
+			foreach (VolumetricObjectBase volume in objects)
+			{
+				if (!volume.isActiveAndEnabled || volume.gameObject?.scene == null)
+				{
+					continue;
+				}
+
+				while ((!volume.Ready || volume.Data.Pending) && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds < CompleteSeconds)
+				{
+					if (volume.Data.Update(WorkPerFrame, false) == 0 && !volume.Data.Pending)
+					{
+						// Its file is still being read on a worker thread.
+						System.Threading.Thread.Sleep(1);
+					}
+				}
+			}
+		}
+
+		// The longest a frame waits for its clouds (CompleteClouds).
+		private const double CompleteSeconds = 5.0;
 
 		/// <summary>
 		///     For each light with volumetric shadows: how much of it gets through the clouds towards +x, -x, +y, -y, +z, -z

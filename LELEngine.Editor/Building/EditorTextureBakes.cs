@@ -25,6 +25,13 @@ namespace LELEngine.Editor
 	/// </summary>
 	internal sealed class EditorTextureBakes : ITextureBakeSource
 	{
+		/// <summary>
+		///     Images met without a bake are baked in the background and loaded again from it. Off in a run that draws nothing
+		///     (batch mode's tests and build): nobody looks at them, and the build bakes what it ships itself, one image at a
+		///     time; a background bake beside it holds a second image (a sky's six faces) decoded.
+		/// </summary>
+		public static bool InBackground { get; set; } = true;
+
 		private readonly ProjectInfo project;
 		private readonly object sync = new object();
 		private readonly Queue<string> queue = new Queue<string>();
@@ -75,7 +82,11 @@ namespace LELEngine.Editor
 				return null;
 			}
 
-			Enqueue(assetPath);
+			if (InBackground)
+			{
+				Enqueue(assetPath);
+			}
+
 			return null;
 		}
 

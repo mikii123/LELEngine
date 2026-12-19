@@ -82,6 +82,13 @@ namespace LELEngine.Serialization
 
 		/// <summary>JSON type tables: the spec of a dictionary's keys.</summary>
 		public SchemaField Key;
+
+		/// <summary>
+		///     Object fields whose spec came from the class (<see cref="SerializationUtility.SchemaOf" />): the class the field
+		///     declares, the type of an object written without its "$type"; null when not known or when it names no object's
+		///     type (an interface, an abstract class). Never stored.
+		/// </summary>
+		public Type Class;
 	}
 
 	/// <summary>A type as stored in a document: its name (see <see cref="TypeRegistry.GetName" />) and fields.</summary>

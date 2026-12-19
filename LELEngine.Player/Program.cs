@@ -251,11 +251,16 @@ namespace LELEngine.Player
 			string framesInFlight = GetValue(args, "framesinflight");
 			LELEngine.Graphics.GraphicsDevice.FramesInFlight = int.TryParse(framesInFlight, out int frames) ? frames : ProjectSettings.Current.Graphics?.FramesInFlight ?? 0;
 			Log("Frames in flight " + (LELEngine.Graphics.GraphicsDevice.FramesInFlight > 0 ? LELEngine.Graphics.GraphicsDevice.FramesInFlight.ToString() : "auto") + (framesInFlight != null ? " (command line)" : ""));
+			// The clouds start with the scene's lifecycle, after the loader's frames: the first frame waits for them behind the
+			// splash screen, so the scene does not show without its fog and fill it in a few frames later.
+			LELEngine.Volumetrics.VolumetricRuntime.CompleteClouds = true;
 			bool first = true;
 			host.RenderFrame += _ =>
 			{
+				// After the frame was drawn.
 				if (first)
 				{
+					LELEngine.Volumetrics.VolumetricRuntime.CompleteClouds = false;
 					first = false;
 					Log($"Start scene's first frame {SinceStart(clock.Elapsed.TotalMilliseconds)} ms after the start");
 				}

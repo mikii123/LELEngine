@@ -169,3 +169,8 @@
   (New Frontier's storm, Lumen) costs 0.90 ms calm and 1.04 ms with its 8 flash lights lit: the temporal filter 0.08 ms,
   GI + shadows 0.18 ms, the rest the wider transport and the distance target; the GI grid 0.11-0.15 ms in the
   `Volumetrics` pass. TestGame lumen, vct, gi=0, refraction, materials against the commit before: identical (max 2 / 255).
+- A start scene's clouds before its first frame (2026-12-19): the objects enable with the scene's lifecycle, after the
+  loader's warm-up frames, so the first frame showed without its fog and the cloud came in four frames later (235 ms on
+  the 780M with cold programs, 25 ms warm). `VolumetricRuntime.CompleteClouds`, set by the player for its first frame,
+  finishes every cloud (its file waited for, at most 5 s) before that frame draws, behind the splash screen. Scenes loaded
+  later still fill in over frames (a longer activation would be a hitch). Seen: frame 1 of a built game's menu has its fog.

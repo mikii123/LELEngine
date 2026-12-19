@@ -51,6 +51,14 @@ namespace LELEngine.Editor
 			HierarchyExpansion.Initialize(all);
 			Window.StartFocused = false;
 
+			// A run of the tests (and the build after them) draws nothing: what its loads bring (the start scene, the tests'
+			// prefabs) has its images read from the headers only. Their texels would wait for an upload that never comes, every
+			// image the tests met staying in memory, decoded, until the build was done. Methods and commands may take
+			// screenshots: their editor loads as ever.
+			bool drawsNothing = options.Has("runtests") && !options.Has("executemethod") && !options.Has("listen");
+			using IDisposable images = drawsNothing ? TextureImportBatch.BeginOnDemand() : null;
+			EditorTextureBakes.InBackground = !drawsNothing;
+
 			using MainWindow window = MainWindow.CreateWithoutUI(all);
 			EditorApplication editor = window.Editor;
 			try
