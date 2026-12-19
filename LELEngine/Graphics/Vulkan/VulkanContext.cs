@@ -112,8 +112,9 @@ namespace LELEngine.Graphics.Vulkan
 			device.Capabilities.Presentation = way + pacing;
 		}
 
-		// Under vsync, right after the blank of the window's monitor (VBlankWaiter); a monitor whose blank cannot be
-		// waited for leaves the presents to the swapchain from then on.
+		// Under vsync, one frame a blank of the window's monitor (VBlankWaiter): right after the next blank, or at once
+		// when a blank has passed since the present before (a late frame does not wait for another). A monitor whose
+		// blank cannot be waited for leaves the presents to the swapchain from then on.
 		private bool WaitForBlank()
 		{
 			if (swapInterval <= 0 || vblank == null)

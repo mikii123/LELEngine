@@ -10,10 +10,11 @@ namespace LELEngine
 	///     measured (<see cref="MeasuredRefreshPeriod" />: a "75 Hz" monitor refreshes at 74.97 Hz); otherwise they follow
 	///     the rate. A small change of the step goes over smoothly (<see cref="StepSettle" />: a lock taken or lost), the
 	///     rate changing is followed at once (<see cref="JumpShare" />, <see cref="RateChange" />), another display starts
-	///     the history again. What the steps take away (a
-	///     lost refresh, a change of rate) is owed: past half a step of it, smoothed over a few frames, it is paid back a
-	///     little every frame, so the game's clock stays with the real one without a jump. A stall longer than a quarter
-	///     of a second is passed on as it is (nothing to make even).
+	///     the history again. Where the presents come on the display's own clock (every one of the newest intervals a whole
+	///     number of its refreshes), the steps stay the refreshes most of them took, whatever the mean says: the others
+	///     are refreshes lost. What the steps take away (a lost refresh, a change of rate) is owed, and a third of what is
+	///     owed past half a step is paid back every frame: the game's clock is back with the display's within a few
+	///     frames. A stall longer than a quarter of a second is passed on as it is (nothing to make even).
 	///     <para>
 	///         Why: the game moved by the measured time of the frame before, with the CPU's noise in it, while the display
 	///         shows frames at an even rate: under vsync at 60 Hz a camera flying at 78 m/s moved 0.9 m in one frame and
@@ -33,6 +34,17 @@ namespace LELEngine
 	///         not wait (a remote desktop's display), 36 ms frames snapped to 33.3 and the debt paid back made the steps
 	///         uneven again. A rate that is not near a whole number of refreshes is taken as it is.
 	///     </para>
+	///     <para>
+	///         Why the debt is paid back quickly (it was a tenth of it a frame, at most a tenth of a step, smoothed over
+	///         eight frames, until 2026-12-19): a game whose frames sit at the edge of the refresh loses refreshes in runs
+	///         (a 95 Hz display, one frame in six taking two refreshes, in bursts of up to two in three). The mean of 16
+	///         lost the lock, the step crept after it over a quarter of a second while the frames took twice as long (the
+	///         game at half its speed), 40 ms were owed, then paid back with steps up to 80 % long after the burst had
+	///         ended: the game slowed down and sped up in waves, 0.83..1.22 of its speed over a quarter of a second. Paid
+	///         within a few frames, with the step held on the display's refreshes, what a lost refresh takes never adds up:
+	///         a run of them is made up for as it comes, and one alone costs a step a third of a refresh longer at most,
+	///         then 22 %, 15 %, 10 %, the rest gone within ten frames.
+	///     </para>
 	/// </summary>
 	public sealed class FramePacing
 	{
@@ -44,11 +56,16 @@ namespace LELEngine
 		/// <summary>Presents wait for the display's refresh.</summary>
 		public bool VSync;
 
-		/// <summary>A rate within this share of a period from a whole number of periods locks onto that number.</summary>
-		public const double SnapTolerance = 0.06;
+		/// <summary>
+		///     A rate within this share of a period from a whole number of periods locks onto that number. A compositor's
+		///     ticks move the mean of 16 by 1.5 % at most, a frame presented late and the short one after it cancel; frames
+		///     that always take a few percent longer than a refresh (they are presented as they come, not every other
+		///     refresh) are a rate of their own and follow it evenly, not a refresh paid back every frame.
+		/// </summary>
+		public const double SnapTolerance = 0.03;
 
 		/// <summary>A lock holds while the rate stays within this share of a period of its number (it is not lost and taken again at the edge).</summary>
-		public const double LockTolerance = 0.1;
+		public const double LockTolerance = 0.05;
 
 		/// <summary>The measured refresh period stays within this share of the system's (a display's real rate is off its named one by a few hundredths of a hertz).</summary>
 		public const double MaxRefreshError = 0.01;
@@ -87,16 +104,16 @@ namespace LELEngine
 		public const double MaxSmoothed = 0.25;
 
 		/// <summary>The share of the debt past the dead band paid back each frame.</summary>
-		public const double Payback = 0.1;
-
-		/// <summary>A frame pays back at most this share of its step.</summary>
-		public const double MaxPayback = 0.1;
+		public const double Payback = 1.0 / 3.0;
 
 		/// <summary>Debt up to this share of a step is left alone (the intervals' own noise, a compositor's ticks).</summary>
 		public const double DebtDeadband = 0.5;
 
-		/// <summary>The share of the way the smoothed debt goes to the debt each frame: an interval's noise averages out before anything is paid.</summary>
-		public const double DebtSmoothing = 0.125;
+		/// <summary>
+		///     An interval within this share of a refresh from a whole number of them took that many refreshes: when every
+		///     one of the newest <see cref="Recent" /> did, the presents come on the display's own clock.
+		/// </summary>
+		public const double WholeTolerance = 0.03;
 
 		/// <summary>Seconds the paced clock is behind the real one (what is still to be paid back).</summary>
 		public double Debt => debt;
@@ -127,7 +144,6 @@ namespace LELEngine
 		private int next;
 		private double step;
 		private double debt;
-		private double smoothedDebt;
 		private bool locked;
 		private int refreshes;
 		private double measuredRefresh;
@@ -171,9 +187,19 @@ namespace LELEngine
 			}
 
 			double aim = Rate();
+			bool onTheDisplaysClock = false;
 			if (VSync && RefreshPeriod > 0.0)
 			{
 				aim = LockOntoRefreshes(aim);
+				if (OnTheDisplaysClock(out int usual))
+				{
+					// Whole refreshes, most of them `usual`: the others are refreshes lost (or caught up), not the frames'
+					// rate. The mean would take them for it, lose the lock and have the step follow a run of them late.
+					onTheDisplaysClock = true;
+					locked = true;
+					refreshes = usual;
+					aim = usual * measuredRefresh;
+				}
 			}
 			else
 			{
@@ -181,18 +207,20 @@ namespace LELEngine
 			}
 
 			// A small change (a lock taken or lost) goes over smoothly; a big one is the frames' rate changing (half the
-			// rate, another monitor): followed at once, as the frames come at it now.
-			step = step > 0.0 && Math.Abs(aim - step) <= JumpShare * step ? step + (aim - step) * Math.Min(1.0, step / StepSettle) : aim;
+			// rate, another monitor): followed at once, as the frames come at it now. Whole refreshes of the display are
+			// what they are.
+			step = !onTheDisplaysClock && step > 0.0 && Math.Abs(aim - step) <= JumpShare * step ? step + (aim - step) * Math.Min(1.0, step / StepSettle) : aim;
 
-			// The debt is smoothed before anything is paid: presents on a compositor's ticks are one tick early or late
-			// in turn and that only averages out over a few frames; a refresh lost stays. Only what is past the dead band
-			// is paid back, a tenth of it a frame, so the steps change smoothly and the noise never pays anything.
+			// What the steps took away is owed. Up to half a step is left alone (presents on a compositor's ticks are one
+			// tick early or late in turn: noise that never pays anything); a third of what is past it is paid back each
+			// frame, so the clock is back with the display's within a few frames and a run of lost refreshes never adds up.
 			debt += interval - step;
-			smoothedDebt += (debt - smoothedDebt) * DebtSmoothing;
-			double excess = Math.Abs(smoothedDebt) - DebtDeadband * step;
-			double pay = excess > 0.0 ? Math.CopySign(Math.Min(excess * Payback, MaxPayback * step), smoothedDebt) : 0.0;
+			double excess = Math.Abs(debt) - DebtDeadband * step;
+			double pay = excess > 0.0 ? Math.CopySign(excess * Payback, debt) : 0.0;
+
+			// A frame cannot go back: what cannot be taken off this one stays owed.
+			pay = Math.Max(pay, -step);
 			debt -= pay;
-			smoothedDebt -= pay;
 			return step + pay;
 		}
 
@@ -203,7 +231,6 @@ namespace LELEngine
 			next = 0;
 			step = 0.0;
 			debt = 0.0;
-			smoothedDebt = 0.0;
 			locked = false;
 		}
 
@@ -284,6 +311,41 @@ namespace LELEngine
 			}
 
 			return lockedStep;
+		}
+
+		// Every one of the newest intervals a whole number of the display's refreshes (the presents come on its clock: a
+		// swap that waits for the blank), and more than half of them the same number, `usual`: what the frames take. A
+		// compositor's ticks beside another monitor's rate are not whole refreshes (12.5 and 16.7 ms of a 13.3 ms one),
+		// nor are frames that do not wait; an even turn of one and two refreshes has no usual number: the mean's for all.
+		private bool OnTheDisplaysClock(out int usual)
+		{
+			usual = 0;
+			if (measuredRefresh <= 0.0)
+			{
+				return false;
+			}
+
+			// `sorted` holds the newest intervals in order (Rate), so the lower middle one is the usual number's.
+			for (int i = 0; i < Recent; i++)
+			{
+				double periods = sorted[i] / measuredRefresh;
+				if (Math.Abs(periods - Math.Max(1.0, Math.Round(periods))) > WholeTolerance)
+				{
+					return false;
+				}
+			}
+
+			usual = (int)Math.Max(1.0, Math.Round(sorted[Recent / 2 - 1] / measuredRefresh));
+			int same = 0;
+			for (int i = 0; i < Recent; i++)
+			{
+				if ((int)Math.Max(1.0, Math.Round(sorted[i] / measuredRefresh)) == usual)
+				{
+					same++;
+				}
+			}
+
+			return same > Recent / 2;
 		}
 
 		// Every interval of the history within CleanLow..CleanHigh of the step: nothing lost or doubled in it.

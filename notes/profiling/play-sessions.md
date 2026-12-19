@@ -167,6 +167,14 @@
   `session <id> --remote` and fetches it with `session fetch <id>` into `Library/RemoteSessions/<id>/`, where it reads
   as a local session (session.json, events.jsonl, frames.csv). The way to look into a hitch or an error the user hit on
   another machine (the Intel laptop) without asking for files.
+- How another machine's sessions were fetched (2026-12-19, the user: "pobierz playsessions z mojego desktopa"): a
+  batch editor on the game's project folder (the one with Project.json, not the repository's root), hidden, with
+  `-listen` and `preferencesfile=` naming a copy of `%APPDATA%\LELEngine\Editor\preferences.json` (an automated
+  editor reads no preferences otherwise, so it has no server address or key; a copy, as the editor writes the file it
+  is given); then `sessions 40 --remote` (the machines' names are in the lines: the desktop is DESKTOP-MIKI, 95 Hz;
+  WORKSTATION the two monitors), `session fetch <id>` for each, `quit --discard`. What to read first in frames.csv
+  for a pacing report: `present_ms` against the refresh (`refresh_hz`), `delta_ms`, `pacing_debt_ms`, and
+  `frame_ms` - `swap_ms` (the frame's CPU side against the refresh).
 - Verified 2026-11-28 (Debug editor, batch `-listen` with `preferencesfile=`) against the module in a test host (real
   `ProjectStorageService`, throwaway Postgres + Silo, a recording fake `IDebugTraceService`): play, `exec` of a script
   logging a warning, an error and an exception, stop: sent by itself; `sessions --remote`, `session <id> --remote`,

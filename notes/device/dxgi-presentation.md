@@ -74,7 +74,8 @@
   is on its way (`DxgiPresenter.Submit`, then `Show`), the Vulkan swapchain's `vkQueuePresentKHR` after the wait.
   The frame then reaches the compositor at the same place of every refresh, with most of it left to be composed in
   time. A monitor whose output is not found (or a failing wait) leaves the presents to the swapchain from then on
-  (logged); `LEL_VULKAN_VBLANK=0` turns it off.
+  (logged); `LEL_VULKAN_VBLANK=0` turns it off. Since 2026-12-19 a frame that is ready after its blank does not wait
+  for another ("A late frame does not wait for another blank", below).
 - On the 780M (one 60 Hz virtual display), TestGame vsync on: both ways found the output and waited (the log), means
   16.67..16.72 ms. Still not checked: the Vulkan swapchain's way with the wait on two monitors (WORKSTATION ran DXGI),
   NVIDIA's and Intel's other GPUs, a monitor that sleeps while the wait runs (`WaitForVBlank` has no timeout).
@@ -87,3 +88,41 @@
   present, 1 s at most; a window nobody sees (a batch editor's, hidden) has no frames taken off its queue, so every
   frame waited the whole second: the game's 866 tests took 405 s. Now no wait after a present DXGI calls occluded,
   100 ms at most otherwise: 22 s, and 21.7 s with `LEL_VULKAN_VBLANK=0` (the DXGI-paced way).
+
+### A late frame does not wait for another blank (2026-12-19)
+
+- The user's report from another machine (DESKTOP-MIKI, one monitor at 94.99 Hz): the game slows down and speeds up,
+  "tak jakby coś z tym timingiem który robiliśmy ostatnio do własnego swapchaina było nie tak". Its sessions: one
+  frame in six took two refreshes in the heaviest scene, in runs, with the frame's CPU side at 9.06 ms of a 10.527 ms
+  refresh; `swap_ms` 0.5..2.9 ms on the frames in time, 9.9..10.7 ms on the others. The frame pacing's part of it:
+  "Refreshes lost in runs" in `notes/platform/frame-pacing-vsync.md`.
+- Why: `VBlankWaiter.Wait` called `IDXGIOutput::WaitForVBlank` when the frame was ready, which returns at the next
+  blank whenever it is called: a frame ready 0.1 ms after its blank waited the whole refresh. A swap that queues
+  frames (OpenGL's, a FIFO swapchain) takes such a frame for the next refresh and lets the CPU go on; here the loop
+  had no slack at all, and the same frames on a slower display (WORKSTATION's 74.97 Hz, 13.3 ms) never showed it.
+- Now the blanks are counted by a thread of the waiter's own ("Vertical blanks", highest priority: it only waits;
+  the factory, the output and the monitor's lookup are its own once it runs, found again when the window is on
+  another monitor) and `Wait` returns once a blank has passed since the call before: at the next one for a frame in
+  time (right after the blank, as before), at once for a late one. One present a blank at most, either way. A late
+  frame is late by what it overran; the next one starts that much later and catches up out of its own spare time; a
+  refresh is lost only when the frames are a whole one behind. Frames that always take longer than a refresh come at
+  their own rate, not every other refresh.
+- A wait ends after 100 ms without a blank (a monitor asleep: `WaitForVBlank` has no timeout, and it runs on the
+  thread now), the frame is presented then; a wait that returns at once (an output switched off) makes the thread
+  sleep a millisecond, not spin; a failing wait or an output not found ends the pacing as before (logged, the
+  swapchain paces). `Dispose` waits up to 100 ms for the thread, which lets go of the output and the factory itself.
+- `LEL_VULKAN_VBLANK=next`: every present waits for the next blank, late or not, as it was (to compare on a machine).
+- What the compositor shows of a late frame was not measured. Reasoned: it takes the newest frame presented before
+  each of its passes, so a frame presented a little after its blank is still the one of that refresh as long as the
+  GPU is done with it before the next pass (the frame is on the GPU since the render's end, before the present); at
+  worst it is taken a pass late and the next one replaces it (FLIP_DISCARD, sync interval 0): one frame shown twice
+  and one never, the game's clock right, which is no worse than the refresh every late frame lost before.
+- Measured on the 780M (one 60 Hz virtual display, hidden window), TestGame `graphics=vulkan vsync=1 gi=0` with
+  `busy=13,17` (`PacingProbe`: every update spins until 13..17 ms since the last present, so some frames are ready
+  just after the blank; `pacinglog=` writes every frame's present interval and step), 10 s each: with
+  `LEL_VULKAN_VBLANK=next` 103 of 326 frames (31.6 %) took two refreshes, mean 21.9 ms; now 1 of 476, mean 16.67 ms,
+  80 frames late by 3..50 %, the game's steps 16.649..16.689 ms. `busy=17.3,17.6` (every frame longer than the
+  refresh): 33.2 ms a frame before, 18.2 now. A visible window (6 s): 3 of 235 over 1.5 refreshes, no fallback. The
+  game's 982 tests in a hidden batch editor: 34 s.
+- Not checked: the desktop itself (95 Hz, NVIDIA), two monitors (WORKSTATION: the frames in time present as
+  before), the Vulkan swapchain's way, a monitor that sleeps or is unplugged while the thread waits.

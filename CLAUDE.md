@@ -97,7 +97,9 @@
 - `notes/platform/build-preprocess.md`: the editor scripts' build steps (`IPreprocessBuild`): run before a build, they
   ship changed copies of assets (`BuildPreprocess.Edit`) while the project's own stay as they are.
 - `notes/platform/frame-pacing-vsync.md`: frame pacing and vsync (a game's "stuttering", 2026-11-12); since 2026-12-14
-  the mean rate over a band, locked onto the display's measured refresh, the debt smoothed and paid past a dead band.
+  the mean rate over a band, locked onto the display's measured refresh; since 2026-12-19 (a game slowing down and
+  speeding up where refreshes were lost in runs) the step held on the display's whole refreshes, a third of the debt
+  past the dead band paid every frame, the replay of recorded sessions it was judged by.
 
 ### device: the graphics device, OpenGL and Vulkan
 
@@ -117,7 +119,9 @@
 - `notes/device/dxgi-presentation.md`: Vulkan windows on Windows presented through DXGI flip-model swapchains
   (`DxgiPresenter`: textures and fences shared with Direct3D 11); that alone still followed the compositor's clock (a
   75 Hz window beside a 240 Hz monitor), so under vsync presents go right after the blank of the window's monitor
-  (`VBlankWaiter`), either way; the fallback to Vulkan swapchains, its switches, `presentation` in the play sessions.
+  (`VBlankWaiter`), either way; a frame ready after its blank goes out at once (2026-12-19: the blanks counted by a
+  thread, one frame in six had lost a refresh at the edge of a 95 Hz one; TestGame's `PacingProbe`); the fallback to
+  Vulkan swapchains, its switches, `presentation` in the play sessions.
 - `notes/device/shader-compile-immutable-textures.md`: OpenGL's parallel shader compile, programs compiled together,
   immutable textures.
 
