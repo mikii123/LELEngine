@@ -56,19 +56,55 @@ namespace LELEngine.InputSystem
 			}
 		}
 
+		// The lookups below run for every action read by name (GetButton("Jump"), GetAxis, ...) and for every action of
+		// every player each frame (InputPlayer.Update): plain loops, as a lambda capturing the name or id allocated a
+		// closure and a delegate at every call.
+
 		public InputAction FindAction(int id)
 		{
-			return Actions.Find(a => a.Id == id);
+			foreach (InputAction action in Actions)
+			{
+				if (action.Id == id)
+				{
+					return action;
+				}
+			}
+
+			return null;
 		}
 
 		public InputAction FindAction(string name)
 		{
-			return Actions.Find(a => string.Equals(a.Name, name, StringComparison.Ordinal)) ?? Actions.Find(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
+			foreach (InputAction action in Actions)
+			{
+				if (string.Equals(action.Name, name, StringComparison.Ordinal))
+				{
+					return action;
+				}
+			}
+
+			foreach (InputAction action in Actions)
+			{
+				if (string.Equals(action.Name, name, StringComparison.OrdinalIgnoreCase))
+				{
+					return action;
+				}
+			}
+
+			return null;
 		}
 
 		public InputBehavior FindBehavior(int id)
 		{
-			return Behaviors.Find(b => b.Id == id) ?? (Behaviors.Count > 0 ? Behaviors[0] : null);
+			foreach (InputBehavior behavior in Behaviors)
+			{
+				if (behavior.Id == id)
+				{
+					return behavior;
+				}
+			}
+
+			return Behaviors.Count > 0 ? Behaviors[0] : null;
 		}
 
 		public InputCategory FindMapCategory(string name)
