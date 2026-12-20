@@ -337,14 +337,26 @@ namespace LELEngine.UIElements
 			transitions.Cancel(element);
 			focusController.ReleaseFocus(element);
 			pointerCapture.ReleaseAll(element);
-			if (topElementUnderPointer == element)
+			if (topElementUnderPointer == element || hoveredElement == element)
 			{
-				topElementUnderPointer = null;
-			}
+				// The nearest ancestor still in the panel takes its place, so the next hover update leaves the ancestors
+				// the pointer is no longer over (their :hover cleared, their leave events sent). Its own ancestors in the
+				// removed subtree are out already: the subtree's root leaves the panel before its children.
+				VisualElement kept = element.m_PhysicalParent;
+				while (kept != null && kept.elementPanel != this)
+				{
+					kept = kept.m_PhysicalParent;
+				}
 
-			if (hoveredElement == element)
-			{
-				hoveredElement = null;
+				if (topElementUnderPointer == element)
+				{
+					topElementUnderPointer = kept;
+				}
+
+				if (hoveredElement == element)
+				{
+					hoveredElement = kept;
+				}
 			}
 		}
 
@@ -378,15 +390,26 @@ namespace LELEngine.UIElements
 				return;
 			}
 
-			VisualElement[] targets = bindingTargets.ToArray();
-			foreach (VisualElement element in targets)
+			// A copy (bindings may add or remove targets), reused every frame; a run inside a run copies into its own.
+			List<VisualElement> targets = bindingScratch.Count == 0 ? bindingScratch : new List<VisualElement>();
+			targets.AddRange(bindingTargets);
+			try
 			{
-				if (element.elementPanel != this || !element.UpdateBindings())
+				foreach (VisualElement element in targets)
 				{
-					bindingTargets.Remove(element);
+					if (element.elementPanel != this || !element.UpdateBindings())
+					{
+						bindingTargets.Remove(element);
+					}
 				}
 			}
+			finally
+			{
+				targets.Clear();
+			}
 		}
+
+		private readonly List<VisualElement> bindingScratch = new List<VisualElement>();
 
 		internal void QueueGeometryChanged(VisualElement element, Rect oldRect, Rect newRect)
 		{
@@ -406,21 +429,33 @@ namespace LELEngine.UIElements
 				return;
 			}
 
-			VisualElement[] elements = activeSchedulers.ToArray();
-			foreach (VisualElement element in elements)
+			// A copy (items' callbacks may schedule on or remove elements), reused every frame; a run inside a run (a
+			// callback updating the panel) copies into a list of its own.
+			List<VisualElement> elements = schedulerScratch.Count == 0 ? schedulerScratch : new List<VisualElement>();
+			elements.AddRange(activeSchedulers);
+			try
 			{
-				if (element.elementPanel != this || element.scheduler == null)
+				foreach (VisualElement element in elements)
 				{
-					activeSchedulers.Remove(element);
-					continue;
-				}
+					if (element.elementPanel != this || element.scheduler == null)
+					{
+						activeSchedulers.Remove(element);
+						continue;
+					}
 
-				if (!element.scheduler.Update(nowMs))
-				{
-					activeSchedulers.Remove(element);
+					if (!element.scheduler.Update(nowMs))
+					{
+						activeSchedulers.Remove(element);
+					}
 				}
 			}
+			finally
+			{
+				elements.Clear();
+			}
 		}
+
+		private readonly List<VisualElement> schedulerScratch = new List<VisualElement>();
 
 		private void UpdateStyles()
 		{

@@ -234,10 +234,41 @@ namespace LELEngine.Animation
 				Animator.ApplyRootMotion(DeltaPosition, DeltaRotation);
 			}
 
-			Animator.DeliverCallbacks(PendingCallbacks, PendingEvents);
+			if (PendingCallbacks.Count == 0 && PendingEvents.Count == 0)
+			{
+				return;
+			}
+
+			// Delivered from lists of their own: a callback or event handler that plays or cross-fades a state queues
+			// new callbacks and events at once (they go out with the next frame's), and one that rebuilds the player
+			// clears the pending lists.
+			// A handler that updates the animator itself (Animator.Update) delivers from new lists.
+			List<Callback> callbacks = delivering ? new List<Callback>() : deliveringCallbacks;
+			List<AnimationEvent> events = delivering ? new List<AnimationEvent>() : deliveringEvents;
+			bool outer = !delivering;
+			callbacks.AddRange(PendingCallbacks);
+			events.AddRange(PendingEvents);
 			PendingCallbacks.Clear();
 			PendingEvents.Clear();
+			delivering = true;
+			try
+			{
+				Animator.DeliverCallbacks(callbacks, events);
+			}
+			finally
+			{
+				callbacks.Clear();
+				events.Clear();
+				if (outer)
+				{
+					delivering = false;
+				}
+			}
 		}
+
+		private readonly List<Callback> deliveringCallbacks = new List<Callback>();
+		private readonly List<AnimationEvent> deliveringEvents = new List<AnimationEvent>();
+		private bool delivering;
 
 		/// <summary>The sampler of a clip in this player's layout (created on first use).</summary>
 		public ClipSampler SamplerFor(AnimationClip clip)

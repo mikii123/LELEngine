@@ -236,7 +236,7 @@ namespace LELEngine.UIElements.Rendering
 
 		private void UpdateMeshes(BaseVisualElementPanel panel)
 		{
-			if (panel.repaintDirty.Count == 0)
+			if (panel.repaintDirty.Count == 0 && !textureTableReset)
 			{
 				return;
 			}
@@ -257,8 +257,28 @@ namespace LELEngine.UIElements.Rendering
 			}
 
 			repaintBatch.Clear();
+			if (textureTableReset)
+			{
+				// The texture table started over (GetTextureId): every mesh built before holds ids that now name other
+				// textures, or none. All of them are built again with the new table.
+				textureTableReset = false;
+				List<VisualElement> order = panel.drawOrder;
+				for (int i = 0; i < order.Count; i++)
+				{
+					VisualElement element = order[i];
+					int slot = element.renderSlot;
+					if (element.elementPanel == panel && slot >= 0 && slot < meshes.Length && meshes[slot] != null)
+					{
+						GenerateMesh(element);
+					}
+				}
+			}
+
 			indexDirty = true;
 		}
+
+		// GetTextureId started its table over since the meshes were last built.
+		private bool textureTableReset;
 
 		private readonly List<VisualElement> repaintBatch = new List<VisualElement>();
 
@@ -1047,6 +1067,7 @@ namespace LELEngine.UIElements.Rendering
 				textureKeys.Add(null);
 				id = 1;
 				indexDirty = true;
+				textureTableReset = true;
 			}
 
 			textureKeys.Add(key);

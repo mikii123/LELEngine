@@ -177,3 +177,7 @@
   command queue never drained again). Now it keeps the frames from the one the position stands on and renders only up
   to the frame the last device frame reads next, so the renderer advances exactly as the device consumes. Checked by
   reading, a trace at step 1 and 480 frames, and the build (no device here).
+- Live event updates that start nested events (nightly fix, 2026-12-20): `RegisterEvent` walked `instances` with
+  foreach while `ReplaceEvent` triggered instruments now under the cursor; a nested event's instrument added its instance
+  to that list, the walk threw ("Command RegisterEvent failed") and the event's other instances kept the old
+  description. It walks the instances there were by index now.

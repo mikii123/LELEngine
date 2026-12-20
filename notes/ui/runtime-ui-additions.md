@@ -123,3 +123,23 @@ texture read back), see the port's `PORTING.md` "UI".
   at the end the wheel goes on to what is under the view, as before). NF's `SmoothScrollTests` (a notch gliding from
   its frame and arriving exactly, the same path at 7, 16-17, 33 ms and uneven frames, notches adding up and held to the
   content, the bar and code taking over, the jump without it).
+- Texture table started over (nightly fix, 2026-12-20): texture ids travel in 8 bits of the vertices, so after 255
+  distinct textures, font pages and render textures over a panel's life `UIRenderer.GetTextureId` starts its table over.
+  Only the mesh being built got its new id; every other cached mesh kept ids that then named other textures (or white).
+  Now every element with a mesh is built again in that frame (`textureTableReset`). Not run on a GPU.
+- Transition events that change the tree (nightly fix, 2026-12-20): `TransitionStartEvent` and `TransitionEndEvent` are
+  sent at once from `TransitionRunner.Update`, so a callback that removes its element (a fade out, then
+  `RemoveFromHierarchy`) ran `Cancel` inside the loop: the next property read past the cleared list (an exception that
+  skipped the panel's layout that frame) or `animating.RemoveAt(e)` took another element out, which froze mid-transition.
+  The loop now checks after each event that the element's transitions are still the ones it walks and removes the
+  element from the list by identity.
+- Hover of removed elements (nightly fix, 2026-12-20): removing the hovered element (a click handler, a list rebuilt)
+  set the panel's `hoveredElement` to null, so the next hover update had no chain to leave: its ancestors kept
+  `:hover` and got no `PointerLeaveEvent` (and a second enter later). The nearest ancestor still in the panel now takes
+  its place (`Panel.OnElementDetached`), and an element that leaves a panel loses its own Hover state (`SetPanel`).
+- A document's theme after a disable (nightly fix, 2026-12-20): disabling a `UIDocument` disposes its panel, but its
+  record of the theme sheet it had applied stayed, so the new panel of the next enable never got
+  `panelSettings.themeStyleSheet` (the default theme had its own check and survived). `DisposePanel` forgets both.
+- A callback unregistered and registered again inside a dispatch (nightly fix, 2026-12-20): `Unregister` during a
+  dispatch only marks the functor, and `Register`'s duplicate check counted the marked one, so the new registration was
+  dropped and the callback removed for good when the dispatch ended. Marked functors no longer count as registered.

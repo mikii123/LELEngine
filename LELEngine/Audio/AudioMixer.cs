@@ -820,9 +820,12 @@ namespace LELEngine.Audio
 						eventsByPath[compiled.Path] = compiled;
 					}
 
-					// Live update: instances of the event take the new description.
-					foreach (EventPlayback playing in instances)
+					// Live update: instances of the event take the new description. By index over those there were: an
+					// instrument that now lies under the cursor triggers at once, and a nested event's instrument adds its
+					// instance to the list (it starts with the new description already).
+					for (int i = 0, count = instances.Count; i < count; i++)
 					{
+						EventPlayback playing = instances[i];
 						if (playing.Event.Id == compiled.Id && playing.Event != compiled)
 						{
 							playing.ReplaceEvent(this, compiled);
