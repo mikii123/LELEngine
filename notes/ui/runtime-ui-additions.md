@@ -123,3 +123,7 @@ texture read back), see the port's `PORTING.md` "UI".
   at the end the wheel goes on to what is under the view, as before). NF's `SmoothScrollTests` (a notch gliding from
   its frame and arriving exactly, the same path at 7, 16-17, 33 ms and uneven frames, notches adding up and held to the
   content, the bar and code taking over, the jump without it).
+- Texture table started over (nightly fix, 2026-12-20): texture ids travel in 8 bits of the vertices, so after 255
+  distinct textures, font pages and render textures over a panel's life `UIRenderer.GetTextureId` starts its table over.
+  Only the mesh being built got its new id; every other cached mesh kept ids that then named other textures (or white).
+  Now every element with a mesh is built again in that frame (`textureTableReset`). Not run on a GPU.
