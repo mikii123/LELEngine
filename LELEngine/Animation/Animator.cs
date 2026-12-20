@@ -128,7 +128,8 @@ namespace LELEngine.Animation
 		public override void OnValidate()
 		{
 			rebuildRequested = true;
-			if (speed < 0f && float.IsNaN(speed))
+			// A speed that is not a number (a broken file) would make every state's time NaN.
+			if (!float.IsFinite(speed))
 			{
 				speed = 1f;
 			}
