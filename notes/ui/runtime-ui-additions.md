@@ -140,3 +140,6 @@ texture read back), see the port's `PORTING.md` "UI".
 - A document's theme after a disable (nightly fix, 2026-12-20): disabling a `UIDocument` disposes its panel, but its
   record of the theme sheet it had applied stayed, so the new panel of the next enable never got
   `panelSettings.themeStyleSheet` (the default theme had its own check and survived). `DisposePanel` forgets both.
+- A callback unregistered and registered again inside a dispatch (nightly fix, 2026-12-20): `Unregister` during a
+  dispatch only marks the functor, and `Register`'s duplicate check counted the marked one, so the new registration was
+  dropped and the callback removed for good when the dispatch ended. Marked functors no longer count as registered.

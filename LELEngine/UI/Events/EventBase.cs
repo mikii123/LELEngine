@@ -241,7 +241,8 @@ namespace LELEngine.UIElements
 			long id = EventBase<TEventType>.TypeId();
 			for (int i = 0; i < callbacks.Count; i++)
 			{
-				if (callbacks[i].eventTypeId == id && callbacks[i].trickleDown == trickleDown && callbacks[i].IsCallback(callback))
+				// One unregistered during a dispatch is only marked (removed once the dispatch ends): it does not count.
+				if (callbacks[i].eventTypeId == id && callbacks[i].trickleDown == trickleDown && !callbacks[i].removed && callbacks[i].IsCallback(callback))
 				{
 					return;
 				}
@@ -257,7 +258,8 @@ namespace LELEngine.UIElements
 			long id = EventBase<TEventType>.TypeId();
 			for (int i = 0; i < callbacks.Count; i++)
 			{
-				if (callbacks[i].eventTypeId == id && callbacks[i].trickleDown == trickleDown && callbacks[i].IsCallback(callback))
+				// One unregistered during a dispatch is only marked (removed once the dispatch ends): it does not count.
+				if (callbacks[i].eventTypeId == id && callbacks[i].trickleDown == trickleDown && !callbacks[i].removed && callbacks[i].IsCallback(callback))
 				{
 					callbacks[i].SetUserArgs(userArgs);
 					return;
