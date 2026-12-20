@@ -794,8 +794,7 @@ namespace LELEngine.Editor
 			// (automation, the windows' own) still apply.
 			if (startupFocusFrames > 0)
 			{
-				startupFocusFrames--;
-				ImGui.SetWindowFocus((string)null);
+				DropAppearingFocus();
 			}
 
 			// After the last dropped frame: a focus given earlier would be dropped again by the next one.
@@ -866,6 +865,59 @@ namespace LELEngine.Editor
 		private string maximizedWindow;
 		private string focusAfterRestore;
 		private string restoreFocusTo;
+
+		/// <summary>
+		///     The end of a frame in which windows appeared that nobody opened (a project's start, the windows back from a
+		///     maximized one): the focus each took by appearing goes, and what it left behind. Dear ImGui remembers in which
+		///     order windows had the focus and gives it to the last one whenever what has it goes away (a menu, a popup or a
+		///     window closed, the editor in front again), bringing that window's tab to the front; after a start the last was
+		///     the window drawn last, a tab nobody had chosen (the user's report, 2026-12-20: the Test Runner coming to the
+		///     front at random). The tabs in front rank above the hidden ones now, and a hidden one does not count as the
+		///     dock's last shown either (what Dear ImGui puts in front when the front one is taken out).
+		/// </summary>
+		private unsafe void DropAppearingFocus()
+		{
+			startupFocusFrames--;
+			ImGui.SetWindowFocus((string)null);
+
+			ref ImVector<ImGuiWindowPtr> order = ref ImGui.GetCurrentContext().WindowsFocusOrder;
+			var front = new List<ImGuiWindowPtr>();
+			for (int i = 0; i < order.Size; i++)
+			{
+				ImGuiWindowPtr window = order.Data[i];
+				if (!window.Active || !window.DockIsActive)
+				{
+					continue;
+				}
+
+				if (window.DockTabIsVisible)
+				{
+					front.Add(window);
+					continue;
+				}
+
+				ImGuiDockNodePtr node = window.DockNode;
+				if (node.IsNull || node.TabBar.IsNull)
+				{
+					continue;
+				}
+
+				ref ImVector<ImGuiTabItem> tabs = ref node.TabBar.Tabs;
+				for (int t = 0; t < tabs.Size; t++)
+				{
+					if (tabs.Data[t].ID == window.TabId)
+					{
+						tabs.Data[t].LastFrameSelected = -1;
+					}
+				}
+			}
+
+			// In the order they had among themselves.
+			foreach (ImGuiWindowPtr window in front)
+			{
+				ImGuiP.BringWindowToFocusFront(window);
+			}
+		}
 
 		/// <summary>
 		///     The layout records each dock's front tab (Console or Inspector where both share a place), but ImGui writes the
@@ -1589,8 +1641,7 @@ namespace LELEngine.Editor
 			loadingFramesDrawn++;
 			if (startupFocusFrames > 0)
 			{
-				startupFocusFrames--;
-				ImGui.SetWindowFocus((string)null);
+				DropAppearingFocus();
 			}
 		}
 

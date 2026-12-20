@@ -179,6 +179,18 @@
   ImGui 1.92 (Project 0x9C21DE82, Console 0xEA83D666, Inspector 0x36DC96AB, Lighting 0x29B5A1D1, Scene 0xE601B12F,
   Game 0xD1EB2482, Hierarchy 0xBABDAE5E). The user's `layout.ini` had not been written since 2026-10-22 although their
   editor (Editor.cmd, Release) wrote it when reproduced: not explained, and no longer depends on ImGui's exit save.
+- A tab nobody chose came to the front at random (2026-12-20, the user's report: the Test Runner while switching
+  windows). Dropping the focus windows took by appearing left Dear ImGui's focus order (`WindowsFocusOrder`) as it was
+  built: the window drawn last, the Test Runner, was its last focused one after every start and every return from a
+  maximized window (Maximize On Play). Whenever what had the focus went away without a click on another window (a menu
+  closed with Escape was enough), ImGui gave the focus to the top of that order and with it the dock's front tab.
+  Taking the front tab out of a dock showed it too: ImGui picks the tab with the latest `LastFrameSelected`, which the
+  start had given to it. `EditorApplication.DropAppearingFocus` (both places of `startupFocusFrames`) now also ranks
+  the tabs in front above the hidden ones and forgets the hidden tabs' `LastFrameSelected`. Checked with the real mouse
+  on copies of the user's files: before, File menu + Escape after a start brought the Test Runner over the Inspector;
+  after, the front tabs stay through the menu, another program and back, a floating window opened and closed, play
+  maximized and stopped, then menu and program again; the Inspector taken out leaves the Console in front; a script
+  window docked behind the Console stays behind it through a script reload. Not checked: the Scene window's Minimize.
 - Maximize On Play (2026-11-17, the user's ask; Unity's): a checkbox in the Game window's toolbar row (above the image:
   the game's height is the rest), kept in the preferences' toggles (`Game/Maximize On Play`, `GameViewPanel.MaximizeOnPlay`).
   While the game plays or is paused the Game window is drawn as a window of its own ("Game###GameMaximized": undocked,
