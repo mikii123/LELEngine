@@ -233,6 +233,7 @@ namespace LELEngine.UIElements
 				tabIndex = 0;
 				textElement = new TextElement { name = "unity-text-element", pickingMode = PickingMode.Ignore };
 				textElement.AddToClassList("unity-text-element--inner-input-field-component");
+				textElement.measuresEmptyAsLine = true;
 				Add(textElement);
 				generateVisualContent = OnGenerateVisualContent;
 				RegisterCallback<KeyDownEvent>(OnKeyDown);

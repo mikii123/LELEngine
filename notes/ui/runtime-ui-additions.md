@@ -143,3 +143,12 @@ texture read back), see the port's `PORTING.md` "UI".
 - A callback unregistered and registered again inside a dispatch (nightly fix, 2026-12-20): `Unregister` during a
   dispatch only marks the functor, and `Register`'s duplicate check counted the marked one, so the new registration was
   dropped and the callback removed for good when the dispatch ended. Marked functors no longer count as registered.
+
+## Text fields: an empty field's caret (2026-12-20)
+
+- An empty text measured no height, so a field's editable `TextElement` shrank to nothing in the middle of its input and
+  the caret, drawn from the line's top, hung from the middle down past the field (visible with fonts larger than the
+  input's 24 px `min-height`). `TextElement.measuresEmptyAsLine` (internal, set by `TextField.TextInput`) measures an
+  empty text one line high; `TextGenerator`'s empty path aligns its one caret position like a line of text
+  (`AlignX` / `AlignY`, shared with the regular path). Checked in a batch editor: a focused empty 20 px field, caret
+  centred to within a pixel; typed text and a masked password unchanged.

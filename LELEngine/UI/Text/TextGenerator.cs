@@ -136,6 +136,42 @@ namespace LELEngine.UIElements
 
 		#region PublicMethods
 
+
+		// Where a line of the given width starts in the room the anchor aligns it in (whole pixels).
+		private static float AlignX(TextAnchor anchor, float room, float used)
+		{
+			switch (anchor)
+			{
+				case TextAnchor.UpperCenter:
+				case TextAnchor.MiddleCenter:
+				case TextAnchor.LowerCenter:
+					return (float)Math.Round((room - used) * 0.5f);
+				case TextAnchor.UpperRight:
+				case TextAnchor.MiddleRight:
+				case TextAnchor.LowerRight:
+					return (float)Math.Round(room - used);
+				default:
+					return 0f;
+			}
+		}
+
+		// Where lines of the given height start in the room the anchor aligns them in (whole pixels).
+		private static float AlignY(TextAnchor anchor, float room, float used)
+		{
+			switch (anchor)
+			{
+				case TextAnchor.MiddleLeft:
+				case TextAnchor.MiddleCenter:
+				case TextAnchor.MiddleRight:
+					return (float)Math.Round((room - used) * 0.5f);
+				case TextAnchor.LowerLeft:
+				case TextAnchor.LowerCenter:
+				case TextAnchor.LowerRight:
+					return (float)Math.Round(room - used);
+				default:
+					return 0f;
+			}
+		}
 		public static TextLayoutResult Generate(in TextSettings settings, float width, VisualElement.MeasureMode widthMode, float height, VisualElement.MeasureMode heightMode)
 		{
 			var result = new TextLayoutResult
@@ -154,9 +190,16 @@ namespace LELEngine.UIElements
 				result.size = new Vector2(0f, string.IsNullOrEmpty(settings.text) ? 0f : emptyHeight);
 				if (settings.wantCharPositions)
 				{
-					// An empty text still has a caret position (index 0 on one empty line).
-					result.charPositions = new List<TextCharPosition> { new TextCharPosition { line = 0, x = 0f, advance = 0f, visible = true } };
-					result.lines.Add(new TextLineInfo { height = emptyHeight, baseline = font != null ? font.ascender * settings.fontSize / font.unitsPerEm : 0f });
+					// An empty text still has a caret position (index 0 on one empty line), aligned in the box as a line of
+					// text would be: an empty element measures no height, and a caret from its top hung below its middle.
+					float emptyScale = font != null ? settings.fontSize / font.unitsPerEm : 0f;
+					bool emptyWidth = widthMode != VisualElement.MeasureMode.Undefined && !float.IsNaN(width);
+					bool emptyHeightKnown = heightMode != VisualElement.MeasureMode.Undefined && !float.IsNaN(height);
+					float x = AlignX(settings.anchor, emptyWidth ? width : 0f, 0f);
+					float y = AlignY(settings.anchor, emptyHeightKnown ? height : emptyHeight, emptyHeight);
+					float baseline = font != null ? y + font.ascender * emptyScale + font.lineGap * emptyScale * 0.5f : y;
+					result.charPositions = new List<TextCharPosition> { new TextCharPosition { line = 0, x = x, advance = 0f, visible = true } };
+					result.lines.Add(new TextLineInfo { x = x, y = y, height = emptyHeight, baseline = baseline });
 				}
 
 				return result;
@@ -273,22 +316,7 @@ namespace LELEngine.UIElements
 			// Alignment.
 			float alignWidth = hasWidth ? width : maxWidth;
 			float alignHeight = hasHeight ? height : totalHeight;
-			float yOffset = 0f;
-			switch (settings.anchor)
-			{
-				case TextAnchor.MiddleLeft:
-				case TextAnchor.MiddleCenter:
-				case TextAnchor.MiddleRight:
-					yOffset = (alignHeight - totalHeight) * 0.5f;
-					break;
-				case TextAnchor.LowerLeft:
-				case TextAnchor.LowerCenter:
-				case TextAnchor.LowerRight:
-					yOffset = alignHeight - totalHeight;
-					break;
-			}
-
-			yOffset = (float)Math.Round(yOffset);
+			float yOffset = AlignY(settings.anchor, alignHeight, totalHeight);
 
 			if (settings.wantCharPositions)
 			{
@@ -303,22 +331,7 @@ namespace LELEngine.UIElements
 			for (int li = 0; li < lineInfos.Count; li++)
 			{
 				TextLineInfo line = lineInfos[li];
-				float xOffset = 0f;
-				switch (settings.anchor)
-				{
-					case TextAnchor.UpperCenter:
-					case TextAnchor.MiddleCenter:
-					case TextAnchor.LowerCenter:
-						xOffset = (alignWidth - line.width) * 0.5f;
-						break;
-					case TextAnchor.UpperRight:
-					case TextAnchor.MiddleRight:
-					case TextAnchor.LowerRight:
-						xOffset = alignWidth - line.width;
-						break;
-				}
-
-				xOffset = (float)Math.Round(xOffset);
+				float xOffset = AlignX(settings.anchor, alignWidth, line.width);
 				line.x = xOffset;
 				line.y += yOffset;
 				line.baseline += yOffset;

@@ -94,6 +94,12 @@ namespace LELEngine.UIElements
 		internal override bool requiresMeasure => true;
 		internal int textVersion;
 
+		/// <summary>
+		///     Measures one line high when its text is empty (a text field's editable text): the field keeps its height and
+		///     the caret its place.
+		/// </summary>
+		internal bool measuresEmptyAsLine;
+
 		#endregion
 
 		#region PrivateFields
@@ -151,6 +157,12 @@ namespace LELEngine.UIElements
 
 			TextLayoutResult result = TextGenerator.Generate(settings, width, widthMode, height, heightMode);
 			result.settingsHash = hash;
+			FontAsset font = settings.font ?? FontAsset.Default;
+			if (measuresEmptyAsLine && string.IsNullOrEmpty(settings.text) && font != null && settings.fontSize > 0f)
+			{
+				result.size = new Vector2(result.size.X, Math.Max(result.size.Y, font.LineHeight(settings.fontSize)));
+			}
+
 			measureCache[measureCacheNext] = result;
 			measureCacheNext = (measureCacheNext + 1) % MaxCachedMeasures;
 			lastMeasureLayout = result;
