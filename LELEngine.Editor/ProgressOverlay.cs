@@ -624,7 +624,7 @@ namespace LELEngine.Editor
 			try
 			{
 				Directory.CreateDirectory(folder);
-				File.WriteAllBytes(Path.Combine(folder, "progress_" + (++shots).ToString("00") + ".png"), Png.Encode(rgba, width, height));
+				File.WriteAllBytes(Path.Combine(folder, "progress_" + (++shots).ToString("00") + ".png"), ImageConversion.EncodeToPNG(rgba, width, height));
 			}
 			catch (Exception)
 			{

@@ -167,6 +167,31 @@
 - Test hook: `menuitem=N;Tools/Item|M;Window/Other` runs `[MenuItem]`s at frames N, M (with `touchscript=` for a
   reload, `playframe=`/`stopframe=` for play mode and `buildgame=` for a player build).
 
+## Images from editor scripts: a texture in a window, PNG files (2026-12-20)
+
+- Asked for by a game's generator window (it draws a preview of what it makes and bakes textures into the project):
+  two things a game's editor scripts could not reach.
+- `EditorGUILayout.Image(Texture2D, width, height)`: a texture drawn at a size, upright whichever way its rows are
+  stored (`bottomUp`: imported images; a texture made from pixels has its top row first). An ImGui item (hover, its
+  rectangle); a null or invalid texture takes the room only. The editor's own `EditorGui.Texture` (ImGui's texture
+  reference of a `GpuTexture`) stays internal. A script's preview is a `Texture2D` made from RGBA pixels and given
+  new ones with `SetPixels` (it uploads again on its next use).
+- `ImageConversion.EncodeToPNG(rgba, width, height, bottomUp, compact)` and `EncodeToPNG(Texture2D, compact)` in the
+  engine (`LELEngine/Assets/ImageConversion.cs`, Unity's name): the PNG writer that was the editor's internal `Png`
+  (screenshots, impostor atlases, the progress bar's test shots now call it). Plain: unfiltered rows, the fastest
+  compression. `compact`: each row with the PNG filter of the five that leaves the smallest sum of its bytes read as
+  signed, RGB when no pixel is transparent, `CompressionLevel.Optimal`: for files kept in a project (a smooth 2048
+  image with a dithered last bit: 2.2-3.3 MB). A filtered byte's size must not go through `Math.Abs((sbyte)x)`: -128
+  throws (the first bake with it did).
+- Verified through the game: its bake writes six 2048 faces with `compact`, the engine imports them as a cubemap and a
+  scene draws them; its window's preview shows in a batch editor's screenshot.
+- Found on the way: a batch editor's commands keep the windows they named among those whose code they run
+  (`HeadlessUI.named`), and a script's window named once held the old scripts through every reload after ("still
+  referenced ... HeadlessUI.named ... ScriptWindowPanel.Window"). `EditorExtensions.OnDomainUnloading` now drops the
+  scripts' windows from it (`HeadlessUI.ForgetScriptWindows`). Verified in a batch editor: the script's window named
+  by `elements`, a script's file time changed, `refresh`: "Previous script assembly unloaded (1 GC passes)", where the
+  same steps gave the warning before.
+
 ## Pinging and moving assets from editor scripts (2026-12-18)
 
 - `EditorGUIUtility.PingObject(target)` (Unity's): shows where an object is without selecting it, as a click on an

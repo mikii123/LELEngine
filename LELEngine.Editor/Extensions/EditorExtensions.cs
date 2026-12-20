@@ -305,6 +305,9 @@ namespace LELEngine.Editor
 			}
 
 			windows.Clear();
+			// A batch editor's commands keep the windows they named among those whose code they run: a script's window
+			// named once held the old scripts through every reload after.
+			Automation.HeadlessUI.ForgetScriptWindows();
 			DisposeEditors(_ => true);
 			editorTypes.Clear();
 			resolvedEditors.Clear();

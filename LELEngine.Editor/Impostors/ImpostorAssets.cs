@@ -181,7 +181,7 @@ namespace LELEngine.Editor
 				created = true;
 			}
 
-			File.WriteAllBytes(AssetDatabase.ToAbsolute(path), Png.Encode(texels, size, size, true));
+			File.WriteAllBytes(AssetDatabase.ToAbsolute(path), ImageConversion.EncodeToPNG(texels, size, size, true));
 			AssetDatabase.EnsureMeta(path);
 			AssetMeta meta = AssetDatabase.GetMeta(path);
 			var importer = meta.importer as TextureImporter;

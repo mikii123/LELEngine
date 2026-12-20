@@ -99,6 +99,16 @@ namespace LELEngine.Editor.Automation
 			ImGui.SetCurrentContext(previous);
 		}
 
+		/// <summary>
+		///     The editor scripts unload: their windows leave the windows commands named (a named window stays among those
+		///     whose code runs, open or not, and a script's window is an object of the scripts being unloaded). A command
+		///     that names one again after the reload names the new scripts' window.
+		/// </summary>
+		public static void ForgetScriptWindows()
+		{
+			named.RemoveWhere(panel => panel is ScriptWindowPanel);
+		}
+
 		/// <summary>The editor is closing: the context goes.</summary>
 		public static void Shutdown()
 		{

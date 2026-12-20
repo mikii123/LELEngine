@@ -241,7 +241,8 @@
 - `notes/editor/editor-scripts.md`: custom inspectors, editor windows, menu items, script domains, the leak report;
   scene overlays (`SceneOverlay`: the Scene view's drawing of a scene's state, whatever is selected); `ISceneSaved`, the
   editor scripts' hook after a scene's file is written; `EditorGUIUtility.PingObject`, `EditorUtility.MoveAsset`; the
-  scripts' sections of the Preferences window (`[SettingsProvider]`), `EditorPrefs` (2026-12-18).
+  scripts' sections of the Preferences window (`[SettingsProvider]`), `EditorPrefs` (2026-12-18); a texture drawn in a
+  script's window (`EditorGUILayout.Image`) and PNG files from pixels (`ImageConversion.EncodeToPNG`), 2026-12-20.
 - `notes/editor/floating-windows.md`: a window taken out of the dock space is a window of the system (Dear ImGui's
   multi-viewports on the engine's windows, `ImGuiViewports`: other monitors, maximize, docking back; owned by the main
   window; input in the desktop's coordinates; the game's input from a floating Game window), 2026-12-18.

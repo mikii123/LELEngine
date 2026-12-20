@@ -235,6 +235,27 @@ namespace LELEngine.Editor
 			ImGui.TextUnformatted(text ?? "");
 		}
 
+		/// <summary>
+		///     A texture drawn <paramref name="width" /> x <paramref name="height" /> pixels, upright (an imported image and
+		///     one made from pixels alike): a script's preview of what it makes. An ImGui item like any other, so
+		///     ImGui.IsItemHovered and the item's rectangle tell where the mouse is over it. Nothing but the room is taken
+		///     for a null texture or one that is not a plain image (a cubemap, a volume).
+		/// </summary>
+		public static void Image(Texture2D texture, float width, float height)
+		{
+			var size = new System.Numerics.Vector2(MathF.Max(1f, width), MathF.Max(1f, height));
+			Graphics.GpuTexture image = texture != null && texture.IsValid ? texture.Gpu : null;
+			if (image == null)
+			{
+				ImGui.Dummy(size);
+				return;
+			}
+
+			// ImGui's v grows downwards: a texture stored bottom row first is drawn turned over.
+			bool flip = texture.bottomUp;
+			ImGui.Image(EditorGui.Texture(image), size, new System.Numerics.Vector2(0f, flip ? 1f : 0f), new System.Numerics.Vector2(1f, flip ? 0f : 1f));
+		}
+
 		/// <summary>Wrapped message text, colored as a warning or an error when asked.</summary>
 		public static void HelpBox(string message, MessageType type = MessageType.Info)
 		{
