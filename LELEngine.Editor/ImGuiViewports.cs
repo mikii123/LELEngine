@@ -94,7 +94,8 @@ namespace LELEngine.Editor
 
 			ImGuiIOPtr io = ImGui.GetIO();
 			io.ConfigFlags |= ImGuiConfigFlags.ViewportsEnable;
-			io.BackendFlags |= ImGuiBackendFlags.PlatformHasViewports | ImGuiBackendFlags.RendererHasViewports;
+			// The window under the mouse is the system's word (UpdateHovered), not Dear ImGui's guess.
+			io.BackendFlags |= ImGuiBackendFlags.PlatformHasViewports | ImGuiBackendFlags.RendererHasViewports | ImGuiBackendFlags.HasMouseHoveredViewport;
 			// Every window out of the dock space is a window of the system (Unity's), even over the main window; with a frame
 			// (title bar, maximize, the system's resizing).
 			io.ConfigViewportsNoAutoMerge = true;
@@ -154,6 +155,33 @@ namespace LELEngine.Editor
 			}
 
 			ApplyStateRequests();
+			UpdateHovered();
+		}
+
+		/// <summary>
+		///     Tells Dear ImGui which viewport's window the system has under the mouse, also while a press holds the mouse in
+		///     another window (a drag). Left to itself it takes, of the windows holding the mouse's place, the one focused
+		///     last; but a window of its own stays above the main window that owns it whichever has the focus, so after a
+		///     press in the main window the mouse over such a window counted as over the main window under it: what was
+		///     dragged out of the main window could not be dropped there. Windows that let the mouse through (a drag's
+		///     label, a window dragged for docking) are never the one.
+		/// </summary>
+		private static void UpdateHovered()
+		{
+			uint hovered = 0;
+			ref ImVector<ImGuiViewportPtr> viewports = ref ImGui.GetPlatformIO().Viewports;
+			for (int i = 0; i < viewports.Size; i++)
+			{
+				ImGuiViewport* viewport = viewports.Data[i].Handle;
+				ViewportWindow data = Of(viewport);
+				if (data != null && data.Window.Exists && (viewport->Flags & ImGuiViewportFlags.NoInputs) == 0 && data.Window.Handle.GetAttribute(GlfwWindowAttribute.Hovered) != 0)
+				{
+					hovered = viewport->ID;
+					break;
+				}
+			}
+
+			ImGui.GetIO().AddMouseViewportEvent(hovered);
 		}
 
 		/// <summary>

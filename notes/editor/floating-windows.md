@@ -70,6 +70,19 @@
   `UpdateOwnWindowMaximize`); the editor's layout stays drawn. The Scene view's Maximize button does the same in a window
   of its own. Checked: play maximized the Game window (the editor's windows still drawn), stop restored it to its place.
   The Scene view's button not clicked in a run.
+- Drag and drop between windows (2026-12-20, the user's report: assets and references could not be dragged between the
+  editor's windows). Docked windows were fine; onto a window of its own a drag from the main window found no target, its
+  label hidden behind that window. Without the platform's word Dear ImGui takes, of the windows holding the mouse's
+  place, the one focused last; a window of its own is owned by the main window, so it stays above it whichever has the
+  focus. After one press in the floating window and the next in the main one (where the drag starts) the main window
+  counted as the upper one. A floating window never focused yet still worked, which hid it. Now the backend says which
+  window is under the mouse (`ImGuiBackendFlags.HasMouseHoveredViewport`, `ImGuiViewports.UpdateHovered` before each
+  frame: GLFW's `Hovered`, the system's hit test, right while a drag holds the mouse too; windows that let the mouse
+  through left out). Checked with the real mouse, before (failing) and after: an asset from Project and an object from
+  the Hierarchy onto slots of a floating window focused before, a reference from a floating window onto the docked
+  Inspector's list, one click on a floating checkbox and its drop-down after a press in the main window, docking back.
+  Not checked: two floating windows over each other, a second monitor, Linux. The Audio Studio and the UI Builder have
+  ImGui contexts of their own: nothing can be dragged between them and the editor's windows (never could).
 - Verified in the GUI editor on New Frontier (scratchpad `gui/` of session 371535107490: `start.ps1` with copies of the
   user's state files and `focus=0`, `tools.ps1` with real mouse input through `SetCursorPos` / `mouse_event` and screen
   captures; one 1920x1080 monitor, Vulkan on the 780M): the Console tab dragged out became a window "Console" owned by
