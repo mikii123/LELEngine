@@ -127,3 +127,9 @@ texture read back), see the port's `PORTING.md` "UI".
   distinct textures, font pages and render textures over a panel's life `UIRenderer.GetTextureId` starts its table over.
   Only the mesh being built got its new id; every other cached mesh kept ids that then named other textures (or white).
   Now every element with a mesh is built again in that frame (`textureTableReset`). Not run on a GPU.
+- Transition events that change the tree (nightly fix, 2026-12-20): `TransitionStartEvent` and `TransitionEndEvent` are
+  sent at once from `TransitionRunner.Update`, so a callback that removes its element (a fade out, then
+  `RemoveFromHierarchy`) ran `Cancel` inside the loop: the next property read past the cleared list (an exception that
+  skipped the panel's layout that frame) or `animating.RemoveAt(e)` took another element out, which froze mid-transition.
+  The loop now checks after each event that the element's transitions are still the ones it walks and removes the
+  element from the list by identity.

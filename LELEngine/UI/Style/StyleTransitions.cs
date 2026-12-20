@@ -199,6 +199,14 @@ namespace LELEngine.UIElements
 
 			for (int e = animating.Count - 1; e >= 0; e--)
 			{
+				// The start and end events run callbacks at once: they may remove elements (this one or others) or start
+				// and cancel transitions, so the list can be shorter than when the loop began.
+				if (e >= animating.Count)
+				{
+					e = animating.Count;
+					continue;
+				}
+
 				VisualElement element = animating[e];
 				StyleTransitionState state = element.transitionState;
 				if (state == null || element.elementPanel != panel)
@@ -210,6 +218,17 @@ namespace LELEngine.UIElements
 				StyleEffect effect = StyleEffect.None;
 				for (int i = state.running.Count - 1; i >= 0; i--)
 				{
+					if (element.transitionState != state)
+					{
+						// Cancelled by a callback (the element removed, its transitions stopped): Cancel took it out.
+						break;
+					}
+
+					if (i >= state.running.Count)
+					{
+						continue;
+					}
+
 					RunningTransition run = state.running[i];
 					float t = Progress(run, nowMs);
 					if (!run.started && nowMs - run.startMs >= run.delayMs)
@@ -220,6 +239,11 @@ namespace LELEngine.UIElements
 						{
 							evt.target = element;
 							element.SendEvent(evt);
+						}
+
+						if (element.transitionState != state || i >= state.running.Count || state.running[i].id != run.id)
+						{
+							continue;
 						}
 					}
 
@@ -237,11 +261,17 @@ namespace LELEngine.UIElements
 					}
 				}
 
-				if (state.running.Count == 0)
+				if (element.elementPanel != panel)
+				{
+					continue;
+				}
+
+				if (element.transitionState == state && state.running.Count == 0)
 				{
 					element.computedStyle = state.target;
 					element.transitionState = null;
-					animating.RemoveAt(e);
+					// By identity: a callback may have moved it in the list.
+					animating.Remove(element);
 				}
 
 				StyleResolver.ApplyEffect(element, effect);
