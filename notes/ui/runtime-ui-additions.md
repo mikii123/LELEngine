@@ -137,3 +137,6 @@ texture read back), see the port's `PORTING.md` "UI".
   set the panel's `hoveredElement` to null, so the next hover update had no chain to leave: its ancestors kept
   `:hover` and got no `PointerLeaveEvent` (and a second enter later). The nearest ancestor still in the panel now takes
   its place (`Panel.OnElementDetached`), and an element that leaves a panel loses its own Hover state (`SetPanel`).
+- A document's theme after a disable (nightly fix, 2026-12-20): disabling a `UIDocument` disposes its panel, but its
+  record of the theme sheet it had applied stayed, so the new panel of the next enable never got
+  `panelSettings.themeStyleSheet` (the default theme had its own check and survived). `DisposePanel` forgets both.

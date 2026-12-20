@@ -298,8 +298,7 @@ namespace LELEngine.UIElements
 
 			if (parentUI != null && parentUI.rootVisualElement != null)
 			{
-				runtimePanel?.Dispose();
-				runtimePanel = null;
+				DisposePanel();
 				parentUI.children.Add(this);
 				parentUI.rootVisualElement.Add(rootVisualElement);
 				parentUI.SortNested();
@@ -341,8 +340,16 @@ namespace LELEngine.UIElements
 				parentUI = null;
 			}
 
+			DisposePanel();
+		}
+
+		// The document's own panel goes, and with it the theme sheets on its tree: a new panel gets them again (ApplyTheme).
+		private void DisposePanel()
+		{
 			runtimePanel?.Dispose();
 			runtimePanel = null;
+			appliedTheme = null;
+			appliedDefaultTheme = false;
 		}
 
 		private void ApplyTheme()
