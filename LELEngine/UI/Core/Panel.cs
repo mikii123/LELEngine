@@ -337,14 +337,26 @@ namespace LELEngine.UIElements
 			transitions.Cancel(element);
 			focusController.ReleaseFocus(element);
 			pointerCapture.ReleaseAll(element);
-			if (topElementUnderPointer == element)
+			if (topElementUnderPointer == element || hoveredElement == element)
 			{
-				topElementUnderPointer = null;
-			}
+				// The nearest ancestor still in the panel takes its place, so the next hover update leaves the ancestors
+				// the pointer is no longer over (their :hover cleared, their leave events sent). Its own ancestors in the
+				// removed subtree are out already: the subtree's root leaves the panel before its children.
+				VisualElement kept = element.m_PhysicalParent;
+				while (kept != null && kept.elementPanel != this)
+				{
+					kept = kept.m_PhysicalParent;
+				}
 
-			if (hoveredElement == element)
-			{
-				hoveredElement = null;
+				if (topElementUnderPointer == element)
+				{
+					topElementUnderPointer = kept;
+				}
+
+				if (hoveredElement == element)
+				{
+					hoveredElement = kept;
+				}
 			}
 		}
 

@@ -133,3 +133,7 @@ texture read back), see the port's `PORTING.md` "UI".
   skipped the panel's layout that frame) or `animating.RemoveAt(e)` took another element out, which froze mid-transition.
   The loop now checks after each event that the element's transitions are still the ones it walks and removes the
   element from the list by identity.
+- Hover of removed elements (nightly fix, 2026-12-20): removing the hovered element (a click handler, a list rebuilt)
+  set the panel's `hoveredElement` to null, so the next hover update had no chain to leave: its ancestors kept
+  `:hover` and got no `PointerLeaveEvent` (and a second enter later). The nearest ancestor still in the panel now takes
+  its place (`Panel.OnElementDetached`), and an element that leaves a panel loses its own Hover state (`SetPanel`).

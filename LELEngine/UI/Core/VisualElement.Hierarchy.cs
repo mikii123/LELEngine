@@ -237,6 +237,8 @@ namespace LELEngine.UIElements
 			}
 			else
 			{
+				// Out of a panel nothing is under the pointer: it shows unhovered when it is added again (attaching restyles).
+				m_PseudoStates &= ~PseudoStates.Hover;
 				dirtyFlags = VersionChangeType.None;
 				hasDirtyLayoutDescendant = false;
 				hasDirtyTransformDescendant = false;
