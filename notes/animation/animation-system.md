@@ -119,3 +119,8 @@
 - Not done (follow-ups): skinned meshes and bone animation import from models (Assimp has the data), animating
   material properties per renderer (`MaterialPropertyBlock` exists since 2026-10-31; the binder does not write into
   one yet), humanoid retargeting / IK, moving the VFX canvas onto `GraphView`.
+- Callbacks that play states (nightly fix, 2026-12-20): `AnimatorPlayer.Apply` handed its pending lists to
+  `Animator.DeliverCallbacks` itself, so an animation event or a `StateMachineBehaviour` / `StateEntered` handler that
+  called `Play` or `CrossFade` (which queue callbacks at once) changed the list being walked: the delivery threw, the
+  lists were not cleared, and the next frame delivered everything again. They are delivered from lists of their own now;
+  what a handler queues goes out with the next frame's.
