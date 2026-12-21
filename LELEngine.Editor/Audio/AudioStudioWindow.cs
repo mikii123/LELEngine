@@ -64,7 +64,7 @@ namespace LELEngine.Editor.Audio
 
 			native.MakeCurrent();
 			native.Context.SwapInterval = 0;
-			string layout = Path.Combine(RecentProjects.EditorDataFolder, "audio-studio-layout.ini");
+			string layout = UserSettings.WindowLayout(editor.Project, UserSettings.AudioStudioLayout);
 			imgui = new ImGuiController(native, layout);
 			imgui.ApplyStyle = () =>
 			{

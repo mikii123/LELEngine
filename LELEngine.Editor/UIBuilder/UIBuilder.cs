@@ -207,7 +207,7 @@ namespace LELEngine.Editor.UIBuilder
 			if (!layoutBuilt)
 			{
 				layoutBuilt = true;
-				if (!File.Exists(Path.Combine(RecentProjects.EditorDataFolder, "builder-layout.ini")))
+				if (!File.Exists(UserSettings.WindowLayout(editor.Project, UserSettings.UIBuilderLayout)))
 				{
 					BuildDefaultLayout(dockspace);
 				}

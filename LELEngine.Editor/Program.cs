@@ -72,8 +72,10 @@ namespace LELEngine.Editor
 			// finishes it once the editor's window exists, before that window shows).
 			AssetPreimport.Opening preimport = EditorApplication.OpensProjectDirectly(args) ? MainWindow.BeginPreimport(args) : null;
 
-			// The user's preferences first: the theme applies to the first window.
+			// The user's preferences first: the theme applies to the first window; a project named on the command line brings
+			// its own (its UserSettings, made now when it has none) before its import asks the library cache server.
 			EditorPreferences.Initialize(args);
+			OpenProjectPreferences(args);
 			// Model imports ask the library cache server set up there (the textures' and fields' bakes ask it themselves).
 			ModelAssets.ResultCache = LibraryCacheServer.Instance;
 			// layoutfile=path: a layout of the run's own (automated runs then read and write it, never the user's).
@@ -109,6 +111,7 @@ namespace LELEngine.Editor
 				}
 
 				args = ProjectGraphicsApi.WithProject(args, chosen);
+				OpenProjectPreferences(args);
 				// The chosen project's full import begins now, its bar shown at once.
 				preimport = MainWindow.BeginPreimport(args);
 			}
@@ -132,6 +135,17 @@ namespace LELEngine.Editor
 			}
 
 			return 0;
+		}
+
+		/// <summary>The project the command line names: its user settings (<see cref="UserSettings.Seed" />) and preferences.</summary>
+		private static void OpenProjectPreferences(string[] args)
+		{
+			string root = EditorApplication.ProjectFolderArgument(args);
+			if (root != null && ProjectInfo.IsProjectFolder(root))
+			{
+				UserSettings.Seed(root, EditorApplication.IsAutomatedRun(args));
+				EditorPreferences.OpenProject(root);
+			}
 		}
 
 		private static int ShowHelp()

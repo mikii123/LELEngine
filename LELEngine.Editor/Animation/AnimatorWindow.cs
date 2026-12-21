@@ -55,6 +55,9 @@ namespace LELEngine.Editor.Animation
 		private readonly AnimatorInspector inspector;
 		private AnimatorDocument document;
 		private bool focusRequested;
+		/// <summary>The graph view's own settings, where a project's preferences set none.</summary>
+		private readonly (bool SnapToGrid, bool AlignmentGuides, bool Minimap, bool Grid) viewDefaults;
+
 		private bool showSidebar = true;
 		private bool showInspector = true;
 		private bool showProblems = true;
@@ -72,18 +75,25 @@ namespace LELEngine.Editor.Animation
 			this.editor = editor;
 			graph = new AnimatorGraph(this);
 			inspector = new AnimatorInspector(editor, this);
-			showSidebar = EditorPreferences.GetToggle("Animator.Sidebar", showSidebar);
-			showInspector = EditorPreferences.GetToggle("Animator.Inspector", showInspector);
-			showProblems = EditorPreferences.GetToggle("Animator.Problems", showProblems);
-			graph.View.SnapToGrid = EditorPreferences.GetToggle("Animator.SnapToGrid", graph.View.SnapToGrid);
-			graph.View.ShowAlignmentGuides = EditorPreferences.GetToggle("Animator.AlignmentGuides", graph.View.ShowAlignmentGuides);
-			graph.View.ShowMinimap = EditorPreferences.GetToggle("Animator.Minimap", graph.View.ShowMinimap);
-			graph.View.ShowGrid = EditorPreferences.GetToggle("Animator.Grid", graph.View.ShowGrid);
+			viewDefaults = (graph.View.SnapToGrid, graph.View.ShowAlignmentGuides, graph.View.ShowMinimap, graph.View.ShowGrid);
+			ReadToggles();
 		}
 
 		#endregion
 
 		#region PublicMethods
+
+		/// <summary>The window's toggles as the open project's preferences keep them (a project opened).</summary>
+		public void ReadToggles()
+		{
+			showSidebar = EditorPreferences.GetToggle("Animator.Sidebar", true);
+			showInspector = EditorPreferences.GetToggle("Animator.Inspector", true);
+			showProblems = EditorPreferences.GetToggle("Animator.Problems", true);
+			graph.View.SnapToGrid = EditorPreferences.GetToggle("Animator.SnapToGrid", viewDefaults.SnapToGrid);
+			graph.View.ShowAlignmentGuides = EditorPreferences.GetToggle("Animator.AlignmentGuides", viewDefaults.AlignmentGuides);
+			graph.View.ShowMinimap = EditorPreferences.GetToggle("Animator.Minimap", viewDefaults.Minimap);
+			graph.View.ShowGrid = EditorPreferences.GetToggle("Animator.Grid", viewDefaults.Grid);
+		}
 
 		/// <summary>Opens the window on a controller asset (null keeps the current one).</summary>
 		public void Show(string assetPath)

@@ -3,17 +3,22 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using NVector4 = System.Numerics.Vector4;
 
 namespace LELEngine.Editor
 {
 	/// <summary>
-	///     The user's editor preferences, the same for every project (Edit > Preferences...): the theme of every editor
-	///     window, the console, the external script editor, play sessions, the library cache server. Saved as preferences.json in the editor's data folder
-	///     (%APPDATA%/LELEngine/Editor), outside projects, a moment after a change (<see cref="Update" />); another
-	///     editor's change to the file is read back. Automated runs use the defaults and save nothing, unless
-	///     preferencesfile=path names a file of their own.
+	///     The user's editor preferences (Edit > Preferences...). What is the same for every project is this class: the theme
+	///     of every editor window, the console, the external script editor, the editor scripts' values; preferences.json in
+	///     the editor's data folder (%APPDATA%/LELEngine/Editor). What belongs to a project is <see cref="Project" />: play
+	///     sessions, the library cache server, the windows' toggles; the project's UserSettings/Preferences.json, never
+	///     committed (<see cref="UserSettings" />), read when the project opens (<see cref="OpenProject" />). Until 2026-12-21
+	///     those were in preferences.json for every project at once, and one project's servers took the others' sessions and
+	///     imports. Both files are saved a moment after a change (<see cref="Update" />), each only when its text changed;
+	///     another editor's change to either is read back. Automated runs use the defaults and save nothing, unless
+	///     preferencesfile=path names a file of their own: that one file then holds both, as preferences.json did.
 	/// </summary>
 	internal sealed class EditorPreferences
 	{
@@ -22,18 +27,24 @@ namespace LELEngine.Editor
 		public ThemePreferences Theme = new ThemePreferences();
 		public ConsolePreferences Console = new ConsolePreferences();
 		public ExternalToolsPreferences ExternalTools = new ExternalToolsPreferences();
-		public PlaySessionPreferences PlaySessions = new PlaySessionPreferences();
-		public CacheServerPreferences CacheServer = new CacheServerPreferences();
-
-		/// <summary>The toggles of the editor's windows (panels shown, snapping, ...) by name; one not set has the window's default.</summary>
-		public Dictionary<string, bool> Toggles = new Dictionary<string, bool>();
 
 		/// <summary>The editor scripts' own values (<see cref="EditorPrefs" />) by key, as invariant text.</summary>
 		public Dictionary<string, string> Prefs = new Dictionary<string, string>();
 
+		/// <summary>
+		///     Sections this editor does not read, written back as they are: what the file held for every project before
+		///     2026-12-21 (PlaySessions, CacheServer, Toggles: the start of a project without settings of its own,
+		///     <see cref="UserSettings.Seed" />), a newer editor's.
+		/// </summary>
+		[JsonExtensionData]
+		public Dictionary<string, JsonElement> OtherSections { get; set; }
+
 		public static EditorPreferences Current { get; private set; } = new EditorPreferences();
 
-		/// <summary>Bumped on every change (the console re-filters its entries).</summary>
+		/// <summary>The open project's preferences; the defaults while no project is open (nothing of them is saved then).</summary>
+		public static ProjectPreferences Project { get; private set; } = new ProjectPreferences();
+
+		/// <summary>Bumped on every change, and when a project's preferences come or go (the console re-filters its entries, the servers read their settings again).</summary>
 		public static int Version { get; private set; }
 
 		/// <summary>Bumped when the theme changes: every editor window applies it again before its next frame.</summary>
@@ -43,6 +54,12 @@ namespace LELEngine.Editor
 
 		/// <summary>The file read and written (null: an automated run without preferencesfile=, nothing is saved).</summary>
 		public static string File { get; private set; }
+
+		/// <summary>
+		///     The open project's file (null: no project, or an automated run without preferencesfile=, nothing of the project's
+		///     is saved; <see cref="File" /> itself with preferencesfile=).
+		/// </summary>
+		public static string ProjectFile { get; private set; }
 
 		#endregion
 
@@ -61,7 +78,15 @@ namespace LELEngine.Editor
 		private static bool dirty;
 		private static double changedAt;
 		private static double checkedAt;
+
+		/// <summary>preferencesfile=: one file of the run's own holds the project's preferences too.</summary>
+		private static bool oneFile;
+
+		/// <summary>Each file as this editor last read or wrote it: an unchanged one is not written again.</summary>
+		private static string fileText;
+		private static string projectText;
 		private static DateTime fileStamp;
+		private static DateTime projectStamp;
 
 		#endregion
 
@@ -79,22 +104,47 @@ namespace LELEngine.Editor
 				}
 			}
 
+			oneFile = named != null;
 			File = named ?? (EditorApplication.IsAutomatedRun(args) ? null : DefaultFile);
-			Current = Read(File) ?? new EditorPreferences();
+			Current = Read<EditorPreferences>(File, out fileText, out fileStamp) ?? new EditorPreferences();
 			Current.Normalize();
 			Current.ApplyToEngine();
+			ProjectFile = null;
+			Project = new ProjectPreferences();
+			Project.Normalize();
 			Version++;
 			ThemeVersion++;
 		}
 
+		/// <summary>A project opens: its preferences are read (its UserSettings, or the run's own file with preferencesfile=).</summary>
+		public static void OpenProject(string projectRoot)
+		{
+			Flush();
+			ProjectFile = oneFile ? File : File == null || projectRoot == null ? null : UserSettings.PathOf(projectRoot, UserSettings.Preferences);
+			Project = Read<ProjectPreferences>(ProjectFile, out projectText, out projectStamp) ?? new ProjectPreferences();
+			Project.Normalize();
+			MarkRead();
+		}
+
+		/// <summary>The project closes: its preferences are saved, the defaults take their place until the next one opens.</summary>
+		public static void CloseProject()
+		{
+			Flush();
+			ProjectFile = null;
+			projectText = null;
+			Project = new ProjectPreferences();
+			Project.Normalize();
+			MarkRead();
+		}
+
 		public static bool GetToggle(string key, bool fallback)
 		{
-			return Current.Toggles.TryGetValue(key, out bool value) ? value : fallback;
+			return Project.Toggles.TryGetValue(key, out bool value) ? value : fallback;
 		}
 
 		public static void SetToggle(string key, bool value)
 		{
-			Current.Toggles[key] = value;
+			Project.Toggles[key] = value;
 			MarkChanged();
 		}
 
@@ -115,7 +165,7 @@ namespace LELEngine.Editor
 		/// <summary>Every frame of the editor: saves a moment after the last change, reads another editor's changes back.</summary>
 		public static void Update()
 		{
-			if (File == null)
+			if (File == null && ProjectFile == null)
 			{
 				return;
 			}
@@ -137,25 +187,34 @@ namespace LELEngine.Editor
 			}
 
 			checkedAt = now;
-			DateTime stamp = Stamp(File);
-			if (stamp != fileStamp && stamp != DateTime.MinValue)
+			if (Changed(File, fileStamp))
 			{
-				EditorPreferences read = Read(File);
+				EditorPreferences read = Read<EditorPreferences>(File, out fileText, out fileStamp);
 				if (read != null)
 				{
 					read.Normalize();
 					Current = read;
 					Current.ApplyToEngine();
-					Version++;
 					ThemeVersion++;
+					MarkRead();
 				}
+
+				if (oneFile && ProjectFile != null)
+				{
+					ReadProjectBack();
+				}
+			}
+
+			if (!oneFile && Changed(ProjectFile, projectStamp))
+			{
+				ReadProjectBack();
 			}
 		}
 
-		/// <summary>Saves a pending change now (the editor closes).</summary>
+		/// <summary>Saves a pending change now (the editor closes, the project changes).</summary>
 		public static void Flush()
 		{
-			if (dirty && File != null)
+			if (dirty)
 			{
 				Save();
 			}
@@ -167,8 +226,38 @@ namespace LELEngine.Editor
 
 		private static double Now => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
 
-		private static EditorPreferences Read(string file)
+		private static void MarkRead()
 		{
+			Version++;
+			Current.ApplyToEngine();
+		}
+
+		private static bool Changed(string file, DateTime known)
+		{
+			if (file == null)
+			{
+				return false;
+			}
+
+			DateTime stamp = Stamp(file);
+			return stamp != known && stamp != DateTime.MinValue;
+		}
+
+		private static void ReadProjectBack()
+		{
+			ProjectPreferences read = Read<ProjectPreferences>(ProjectFile, out projectText, out projectStamp);
+			if (read != null)
+			{
+				read.Normalize();
+				Project = read;
+				MarkRead();
+			}
+		}
+
+		private static T Read<T>(string file, out string text, out DateTime stamp) where T : class
+		{
+			text = null;
+			stamp = DateTime.MinValue;
 			if (file == null || !System.IO.File.Exists(file))
 			{
 				return null;
@@ -176,8 +265,9 @@ namespace LELEngine.Editor
 
 			try
 			{
-				fileStamp = Stamp(file);
-				return JsonSerializer.Deserialize<EditorPreferences>(System.IO.File.ReadAllText(file), Json);
+				stamp = Stamp(file);
+				text = System.IO.File.ReadAllText(file);
+				return JsonSerializer.Deserialize<T>(text, Json);
 			}
 			catch (Exception e) when (e is IOException || e is JsonException || e is UnauthorizedAccessException || e is NotSupportedException)
 			{
@@ -189,15 +279,54 @@ namespace LELEngine.Editor
 		private static void Save()
 		{
 			dirty = false;
+			if (oneFile)
+			{
+				// The run's own file holds both: the project's sections over the ones read with the rest.
+				if (File != null)
+				{
+					JsonObject all = JsonSerializer.SerializeToNode(Current, Json).AsObject();
+					if (ProjectFile != null && JsonSerializer.SerializeToNode(Project, Json) is JsonObject project)
+					{
+						foreach ((string name, JsonNode value) in project)
+						{
+							all[name] = value?.DeepClone();
+						}
+					}
+
+					Write(File, all.ToJsonString(Json), ref fileText, ref fileStamp);
+				}
+
+				return;
+			}
+
+			if (File != null)
+			{
+				Write(File, JsonSerializer.Serialize(Current, Json), ref fileText, ref fileStamp);
+			}
+
+			if (ProjectFile != null)
+			{
+				Write(ProjectFile, JsonSerializer.Serialize(Project, Json), ref projectText, ref projectStamp);
+			}
+		}
+
+		private static void Write(string file, string text, ref string written, ref DateTime stamp)
+		{
+			if (text == written && System.IO.File.Exists(file))
+			{
+				return;
+			}
+
 			try
 			{
-				Directory.CreateDirectory(Path.GetDirectoryName(File));
-				System.IO.File.WriteAllText(File, JsonSerializer.Serialize(Current, Json));
-				fileStamp = Stamp(File);
+				UserSettings.PrepareFolder(file);
+				System.IO.File.WriteAllText(file, text);
+				written = text;
+				stamp = Stamp(file);
 			}
 			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
 			{
-				System.Console.WriteLine("[Preferences] Cannot save " + File + ": " + e.Message);
+				System.Console.WriteLine("[Preferences] Cannot save " + file + ": " + e.Message);
 			}
 		}
 
@@ -217,7 +346,6 @@ namespace LELEngine.Editor
 		private void Normalize()
 		{
 			Theme ??= new ThemePreferences();
-			Toggles ??= new Dictionary<string, bool>();
 			Prefs ??= new Dictionary<string, string>();
 			Console ??= new ConsolePreferences();
 			ExternalTools ??= new ExternalToolsPreferences();
@@ -240,6 +368,41 @@ namespace LELEngine.Editor
 
 			ExternalTools.CustomPath ??= "";
 			ExternalTools.CustomArguments ??= ExternalToolsPreferences.DefaultArguments;
+		}
+
+		/// <summary>The engine settings the preferences hold (how much of the call stack log messages record).</summary>
+		private void ApplyToEngine()
+		{
+			Debug.SetStackTraceLogType(LogType.Log, Console.LogStackTrace);
+			Debug.SetStackTraceLogType(LogType.Warning, Console.WarningStackTrace);
+			Debug.SetStackTraceLogType(LogType.Error, Console.ErrorStackTrace);
+		}
+
+		#endregion
+	}
+
+	/// <summary>
+	///     The preferences that belong to a project (<see cref="EditorPreferences.Project" />): the project's
+	///     UserSettings/Preferences.json, never committed (<see cref="UserSettings" />).
+	/// </summary>
+	internal sealed class ProjectPreferences
+	{
+		#region PublicFields
+
+		public PlaySessionPreferences PlaySessions = new PlaySessionPreferences();
+		public CacheServerPreferences CacheServer = new CacheServerPreferences();
+
+		/// <summary>The toggles of the editor's windows (panels shown, snapping, ...) by name; one not set has the window's default.</summary>
+		public Dictionary<string, bool> Toggles = new Dictionary<string, bool>();
+
+		#endregion
+
+		#region PublicMethods
+
+		/// <summary>Sections a hand-edited or older file lacks, values back in range.</summary>
+		public void Normalize()
+		{
+			Toggles ??= new Dictionary<string, bool>();
 			PlaySessions ??= new PlaySessionPreferences();
 			PlaySessions.KeepDays = Math.Clamp(PlaySessions.KeepDays, PlaySessionPreferences.MinDays, PlaySessionPreferences.MaxDays);
 			PlaySessions.MaxTotalMB = PlaySessions.MaxTotalMB <= 0 ? 0 : Math.Clamp(PlaySessions.MaxTotalMB, PlaySessionPreferences.MinTotalMB, PlaySessionPreferences.MaxTotalMBLimit);
@@ -249,14 +412,6 @@ namespace LELEngine.Editor
 			CacheServer.Url ??= "";
 			CacheServer.AccessKey ??= "";
 			CacheServer.Downloads = CacheServer.Downloads <= 0 ? 8 : Math.Clamp(CacheServer.Downloads, 1, 32);
-		}
-
-		/// <summary>The engine settings the preferences hold (how much of the call stack log messages record).</summary>
-		private void ApplyToEngine()
-		{
-			Debug.SetStackTraceLogType(LogType.Log, Console.LogStackTrace);
-			Debug.SetStackTraceLogType(LogType.Warning, Console.WarningStackTrace);
-			Debug.SetStackTraceLogType(LogType.Error, Console.ErrorStackTrace);
 		}
 
 		#endregion
@@ -397,7 +552,7 @@ namespace LELEngine.Editor
 
 	/// <summary>
 	///     Play mode's sessions recorded into the project's Library/PlaySessions (<see cref="PlaySessionRecorder" />): whether
-	///     to record them and how long to keep them.
+	///     to record them, how long to keep them, the server they go to. The project's own (<see cref="ProjectPreferences" />).
 	/// </summary>
 	internal sealed class PlaySessionPreferences
 	{
@@ -439,7 +594,7 @@ namespace LELEngine.Editor
 
 	/// <summary>
 	///     The library cache server (<see cref="LibraryCacheServer" />): where the Library's import results are shared with
-	///     the other editors of a team, and which way they go.
+	///     the other editors of a team, and which way they go. The project's own (<see cref="ProjectPreferences" />).
 	/// </summary>
 	internal sealed class CacheServerPreferences
 	{

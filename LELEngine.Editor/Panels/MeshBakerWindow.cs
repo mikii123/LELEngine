@@ -68,12 +68,18 @@ namespace LELEngine.Editor
 		public MeshBakerWindow(EditorApplication editor)
 		{
 			this.editor = editor;
-			options.IncludeTransparent = EditorPreferences.GetToggle(TransparentToggle, true);
+			ReadToggles();
 		}
 
 		#endregion
 
 		#region PublicMethods
+
+		/// <summary>The window's toggles as the open project's preferences keep them (a project opened).</summary>
+		public void ReadToggles()
+		{
+			options.IncludeTransparent = EditorPreferences.GetToggle(TransparentToggle, true);
+		}
 
 		public void Show()
 		{

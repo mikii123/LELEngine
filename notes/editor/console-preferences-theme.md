@@ -68,6 +68,9 @@
   multi-line comments / strings; double-click opens the line. `ExternalScriptEditor` opens files at a line (Auto: Rider, Visual Studio,
   VS Code where they install; Custom with `$(File) $(Line) $(Column) $(ProjectPath) $(SolutionPath)`); script assets
   opened from the project panel and inspectors go through it too.
+- Since 2026-12-21 what belongs to a project (Toggles, Play Sessions, Cache Server, the layout, the windows open, the
+  hierarchy's folding and hidden objects, the scene view's camera) is in the project's `UserSettings/`, never committed:
+  `notes/editor/user-settings.md`. The paths below are where it was before.
 - `EditorPreferences` (`%APPDATA%\LELEngine\Editor\preferences.json`, outside projects): Theme, Console, External
   Tools, Toggles (the windows' toggles by name: `EditorMenu.Toggle`, `GetToggle` / `SetToggle`); saved 0.4 s after `MarkChanged`, re-read when another editor changes the file. Automated runs use defaults and
   save nothing unless `preferencesfile=path`. Edit > Preferences... is `PreferencesWindow`; since 2026-12-18 the editor

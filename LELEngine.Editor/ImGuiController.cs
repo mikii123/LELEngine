@@ -28,8 +28,11 @@ namespace LELEngine.Editor
 		#region PrivateFields
 
 		private readonly NativeWindow window;
-		private readonly IntPtr iniPath;
-		private readonly string iniFileName;
+
+		/// <summary>The layout file as ImGui's own ini file (UTF-8, ImGui writes it as the layout changes); null: read-only.</summary>
+		private IntPtr iniPath;
+
+		private string iniFileName;
 
 		/// <summary>The preferences' theme version this context shows (<see cref="ApplyStyle" />).</summary>
 		private int themeVersion = -1;
@@ -64,25 +67,9 @@ namespace LELEngine.Editor
 			io.ConfigFlags |= ImGuiConfigFlags.DockingEnable | ImGuiConfigFlags.NavEnableKeyboard;
 			io.BackendFlags |= ImGuiBackendFlags.RendererHasVtxOffset | ImGuiBackendFlags.RendererHasTextures | ImGuiBackendFlags.HasMouseCursors;
 
-			Directory.CreateDirectory(Path.GetDirectoryName(iniFile));
-			if (ReadOnlyLayouts)
-			{
-				// Automated runs read the user's layout but never write it (a test docking windows would move theirs).
-				if (File.Exists(iniFile))
-				{
-					ImGui.LoadIniSettingsFromDisk(iniFile);
-				}
-
-				io.IniFilename = null;
-			}
-			else
-			{
-				iniFileName = iniFile;
-				iniPath = Marshal.StringToHGlobalAnsi(iniFile);
-				io.IniFilename = (byte*)iniPath;
-				// The layout follows its changes like the rest of the editor's state (ImGui's default waits 5 s).
-				io.IniSavingRate = 0.5f;
-			}
+			// The layout follows its changes like the rest of the editor's state (ImGui's default waits 5 s).
+			io.IniSavingRate = 0.5f;
+			SetLayoutFile(io, iniFile);
 
 			string font = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf");
 			if (File.Exists(font))
@@ -146,8 +133,30 @@ namespace LELEngine.Editor
 			ImGui.SetCurrentContext(previous);
 		}
 
-		/// <summary>The layout file this context reads (layout.ini); written only when <see cref="LayoutWritable" />.</summary>
-		public string LayoutFile { get; }
+		/// <summary>
+		///     Another project opens in this window: its layout file takes the place of the one read (that one written first,
+		///     when writable), its docking and windows' places in place of theirs. Returns whether the file existed (else the
+		///     caller builds its default docking). Between frames only.
+		/// </summary>
+		public bool UseLayout(string iniFile)
+		{
+			if (string.Equals(Path.GetFullPath(iniFile), Path.GetFullPath(LayoutFile), StringComparison.OrdinalIgnoreCase))
+			{
+				return File.Exists(iniFile);
+			}
+
+			SaveLayout();
+			ImGuiContextPtr previous = ImGui.GetCurrentContext();
+			ImGui.SetCurrentContext(Context);
+			// Every dock node and window setting of the other layout goes; the windows that exist take the new file's places.
+			ImGuiP.ClearIniSettings();
+			SetLayoutFile(ImGui.GetIO(), iniFile);
+			ImGui.SetCurrentContext(previous);
+			return File.Exists(iniFile);
+		}
+
+		/// <summary>The layout file this context reads (a project's UserSettings/Layout.ini); written only when <see cref="LayoutWritable" />.</summary>
+		public string LayoutFile { get; private set; }
 
 		/// <summary>The layout is saved (not an automated run reading the user's).</summary>
 		public bool LayoutWritable => iniFileName != null;
@@ -402,12 +411,41 @@ namespace LELEngine.Editor
 			// crashed when it exited after a gizmo drag: ImGuizmo's static state frees its buffers through that copy's
 			// MemFree, which reads the (freed) context's allocation statistics (access violation in cimguizmo.dll).
 			ImGuizmo.SetImGuiContext(ImGui.GetCurrentContext());
-			Marshal.FreeHGlobal(iniPath);
+			Marshal.FreeCoTaskMem(iniPath);
+			iniPath = IntPtr.Zero;
 		}
 
 		#endregion
 
 		#region PrivateMethods
+
+		/// <summary>
+		///     Reads <paramref name="iniFile" /> into the context (the current one), which then writes its changes there; read only
+		///     for automated runs (<see cref="ReadOnlyLayouts" />: a test docking windows would move the user's).
+		/// </summary>
+		private void SetLayoutFile(ImGuiIOPtr io, string iniFile)
+		{
+			io.IniFilename = null;
+			Marshal.FreeCoTaskMem(iniPath);
+			iniPath = IntPtr.Zero;
+			iniFileName = null;
+			LayoutFile = iniFile;
+			if (File.Exists(iniFile))
+			{
+				ImGui.LoadIniSettingsFromDisk(iniFile);
+			}
+
+			if (ReadOnlyLayouts)
+			{
+				return;
+			}
+
+			UserSettings.PrepareFolder(iniFile);
+			// ImGui opens its ini file by a UTF-8 path.
+			iniPath = Marshal.StringToCoTaskMemUTF8(iniFile);
+			iniFileName = iniFile;
+			io.IniFilename = (byte*)iniPath;
+		}
 
 		private void UpdateCursor()
 		{

@@ -62,7 +62,7 @@ namespace LELEngine.Editor
 		public int ListingVersion => listingVersion;
 
 		/// <summary>Sessions are recorded: the preference, and a preferences file (automated runs without one record nothing).</summary>
-		public static bool Enabled => EditorPreferences.File != null && EditorPreferences.Current.PlaySessions.Record;
+		public static bool Enabled => EditorPreferences.ProjectFile != null && EditorPreferences.Project.PlaySessions.Record;
 
 		#endregion
 
@@ -225,7 +225,7 @@ namespace LELEngine.Editor
 			}
 
 			DateTimeOffset now = DateTimeOffset.Now;
-			PlaySessionPreferences preferences = EditorPreferences.Current.PlaySessions;
+			PlaySessionPreferences preferences = EditorPreferences.Project.PlaySessions;
 			if (preferences.HitchReports && !FrameProfiler.Enabled)
 			{
 				// Only while the session records, its reports into the session alone (the console would get each line as a
@@ -711,8 +711,10 @@ namespace LELEngine.Editor
 				return;
 			}
 
-			PlaySessionPreferences source = EditorPreferences.Current.PlaySessions;
+			// The project's preferences and server as they are now: the worker may run on after the project closed.
+			PlaySessionPreferences source = EditorPreferences.Project.PlaySessions;
 			var preferences = new PlaySessionPreferences { KeepDays = source.KeepDays, MaxTotalMB = source.MaxTotalMB };
+			PlaySessionServer.Settings server = PlaySessionServer.Instance.CurrentServer;
 			Task.Run(() =>
 			{
 				try
@@ -727,7 +729,7 @@ namespace LELEngine.Editor
 
 					// The play session server (Upload on): the sessions not sent yet, the one just ended among them (its
 					// writer still finishing it: the sender waits), after the interrupted ones were marked above.
-					PlaySessionServer.Instance.OfferPending(root, InUse, preferences.KeepDays);
+					PlaySessionServer.Instance.OfferPending(root, InUse, preferences.KeepDays, server);
 				}
 				catch (Exception e)
 				{

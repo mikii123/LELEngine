@@ -8,7 +8,8 @@ namespace LELEngine.Editor
 	///     nothing of them (meshes, trails, effects, clouds, their shadows and GI; <see cref="Rendering.Renderer.HiddenObjects" />)
 	///     and its clicks pick through them; the game view, play mode's game and builds draw them as always. It is the
 	///     user's view of the scene, not the scene's data: kept per project and scene (or prefab) by object id in the
-	///     user's hierarchy.json (<see cref="HierarchyExpansion" />), never in the scene file, no undo, the scene stays clean.
+	///     project's UserSettings/Hierarchy.json (<see cref="HierarchyExpansion" />), never in the scene file nor committed, no
+	///     undo, the scene stays clean.
 	/// </summary>
 	internal sealed class SceneVisibility
 	{

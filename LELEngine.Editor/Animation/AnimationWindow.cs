@@ -211,12 +211,18 @@ namespace LELEngine.Editor.Animation
 		{
 			this.editor = editor;
 			context = new InspectorContext { Editor = editor };
-			snapToFrames = EditorPreferences.GetToggle("Animation.SnapToFrames", snapToFrames);
+			ReadToggles();
 		}
 
 		#endregion
 
 		#region PublicMethods
+
+		/// <summary>The window's toggles as the open project's preferences keep them (a project opened).</summary>
+		public void ReadToggles()
+		{
+			snapToFrames = EditorPreferences.GetToggle("Animation.SnapToFrames", true);
+		}
 
 		public void Show(string assetPath)
 		{

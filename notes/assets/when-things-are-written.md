@@ -28,6 +28,8 @@
   written at once as before (one discrete choice: the banks rebuild in memory, only that clip decodes again).
 - Project: `ProjectSettings.asset` when an edit ends (as before), Project.json as it changes, now with the build's
   `BuildOutputFolder` (relative to the project, empty: `Build/<project>`) and `BuildRelease`.
+- (Since 2026-12-21 the project's part of these files is in its `UserSettings/`: `Layout.ini`, `Windows.json`,
+  `Hierarchy.json`, `SceneView.json`, `EditorWindows.txt`, `Preferences.json`; `notes/editor/user-settings.md`.)
 - Editor: preferences and hierarchy as before (0.4 s, 0.5 s after a change). `EditorApplication.UpdateEditorState`, twice a
   second and with nothing held, compares and writes: the scene view (`Library/EditorState.json`, with Nav, gizmo tool and
   space now), windows.json (`windowsfile=path` gives an automated run a file of its own, and turns these writes on),

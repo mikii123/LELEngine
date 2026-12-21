@@ -7,26 +7,23 @@ using System.Text.Json;
 namespace LELEngine.Editor
 {
 	/// <summary>
-	///     The hierarchy's state per user, per project folder and scene (or prefab): which rows the user unfolded (rows start
-	///     folded) and which objects the scene view hides (<see cref="SceneVisibility" />). hierarchy.json in the editor's data
-	///     folder (%APPDATA%/LELEngine/Editor), next to layout.ini, never in the project. Objects are known by their scene id,
-	///     so the state survives reloads, play mode and restarts. Automated runs read the user's file and save nothing,
-	///     unless hierarchyfile=path names a file of their own.
+	///     The hierarchy's state per user, per scene (or prefab) of a project: which rows the user unfolded (rows start
+	///     folded) and which objects the scene view hides (<see cref="SceneVisibility" />). The project's
+	///     UserSettings/Hierarchy.json, by scene path, never committed (<see cref="UserSettings" />; hierarchy.json in the
+	///     editor's data folder for every project before 2026-12-21). Objects are known by their scene id, so the state
+	///     survives reloads, play mode and restarts. Automated runs read the user's file and save nothing, unless
+	///     hierarchyfile=path names a file of their own (it keeps every project's scenes, by their key).
 	/// </summary>
 	internal static class HierarchyExpansion
 	{
-		#region PublicFields
-
-		public static string DefaultFile => Path.Combine(RecentProjects.EditorDataFolder, "hierarchy.json");
-
-		#endregion
-
 		#region PrivateFields
 
-		// Scenes remembered at most: the least recently used go first.
+		// Scenes remembered at most per file: the least recently used go first.
 		private const int MaxEntries = 200;
 
-		private static string file;
+		/// <summary>hierarchyfile=: one file for every project (null: each project's own).</summary>
+		private static string named;
+
 		private static bool writable;
 
 		#endregion
@@ -35,7 +32,7 @@ namespace LELEngine.Editor
 
 		public static void Initialize(string[] args)
 		{
-			string named = null;
+			named = null;
 			foreach (string arg in args)
 			{
 				if (arg.StartsWith("hierarchyfile=", StringComparison.OrdinalIgnoreCase))
@@ -44,7 +41,6 @@ namespace LELEngine.Editor
 				}
 			}
 
-			file = named ?? DefaultFile;
 			writable = named != null || !EditorApplication.IsAutomatedRun(args);
 		}
 
@@ -57,13 +53,13 @@ namespace LELEngine.Editor
 		/// <summary>The ids of the unfolded objects of the scene; empty when none were saved.</summary>
 		public static HashSet<ulong> Load(string key)
 		{
-			return key != null && Read().TryGetValue(key, out Entry entry) && entry.Expanded != null ? new HashSet<ulong>(entry.Expanded) : new HashSet<ulong>();
+			return Find(key, out Entry entry) && entry.Expanded != null ? new HashSet<ulong>(entry.Expanded) : new HashSet<ulong>();
 		}
 
 		/// <summary>The ids of the objects the scene view hides in the scene; empty when none were saved.</summary>
 		public static HashSet<ulong> LoadHidden(string key)
 		{
-			return key != null && Read().TryGetValue(key, out Entry entry) && entry.Hidden != null ? new HashSet<ulong>(entry.Hidden) : new HashSet<ulong>();
+			return Find(key, out Entry entry) && entry.Hidden != null ? new HashSet<ulong>(entry.Hidden) : new HashSet<ulong>();
 		}
 
 		/// <summary>Writes the scene's unfolded objects (read first: other scenes and other editors' changes stay).</summary>
@@ -82,14 +78,39 @@ namespace LELEngine.Editor
 
 		#region PrivateMethods
 
+		/// <summary>
+		///     Where a scene's key is kept: the project's UserSettings/Hierarchy.json under the scene's path, or the run's own
+		///     file (hierarchyfile=) under the whole key. False for no key.
+		/// </summary>
+		private static bool Locate(string key, out string file, out string entryKey)
+		{
+			file = null;
+			entryKey = null;
+			int bar = key?.IndexOf('|') ?? -1;
+			if (bar <= 0)
+			{
+				return false;
+			}
+
+			file = named ?? UserSettings.PathOf(key.Substring(0, bar), UserSettings.Hierarchy);
+			entryKey = named != null ? key : key.Substring(bar + 1);
+			return true;
+		}
+
+		private static bool Find(string key, out Entry entry)
+		{
+			entry = null;
+			return Locate(key, out string file, out string entryKey) && Read(file).TryGetValue(entryKey, out entry) && entry != null;
+		}
+
 		private static void Update(string key, Action<Entry> change)
 		{
-			if (!writable || key == null || file == null)
+			if (!writable || !Locate(key, out string file, out key))
 			{
 				return;
 			}
 
-			Dictionary<string, Entry> entries = Read();
+			Dictionary<string, Entry> entries = Read(file);
 			if (!entries.TryGetValue(key, out Entry entry))
 			{
 				entry = new Entry();
@@ -113,7 +134,7 @@ namespace LELEngine.Editor
 
 			try
 			{
-				Directory.CreateDirectory(Path.GetDirectoryName(file));
+				UserSettings.PrepareFolder(file);
 				File.WriteAllText(file, JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = true, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
 			}
 			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -122,7 +143,7 @@ namespace LELEngine.Editor
 			}
 		}
 
-		private static Dictionary<string, Entry> Read()
+		private static Dictionary<string, Entry> Read(string file)
 		{
 			try
 			{

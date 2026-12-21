@@ -87,7 +87,8 @@
   project (`project=`, `newproject=`, `-projectPath`): automated runs must pass one. File > Close Project hides the
   editor's window and shows the chooser (same GL context: engine caches stay valid). The editor window's place and
   maximized state are in `%APPDATA%\LELEngine\Editor\window.json`, not used by automated runs (`focus=0`,
-  `exitframe=`, `screenshot=`).
+  `exitframe=`, `screenshot=`). Everything of a project's editor state (layout, windows, hidden objects, the scene
+  camera, play sessions, the cache server) is in its `UserSettings/`, never committed (`notes/editor/user-settings.md`).
 - The editor compiles a project's scripts with the `dotnet` on PATH: for automated editor runs on a project with
   scripts, put `C:\Users\Admin\.dotnet` first on PATH too, otherwise every script build fails with NETSDK1045.
 - The GL context is core forward-compatible: legacy GLSL (`gl_FragColor`, `texture2D`, `attribute` / `varying`)
@@ -273,6 +274,12 @@
 - `notes/editor/menu-bar-status.md`: the main menu bar's status: its icon (spinning, check, cross) and colour.
 - `notes/editor/console-preferences-theme.md`: the Console and stack traces, Preferences, the theme, the hierarchy
   (selection, visibility, reordering, folding), layouts, Maximize On Play, the Scene toolbar.
+- `notes/editor/user-settings.md`: a project's user settings (2026-12-21, the user's ask: they mixed between projects):
+  `UserSettings/` in the project, never committed (its own `.gitignore`): layout, windows open, the hierarchy's folding
+  and hidden objects, the scene view's camera, play sessions and the cache server (`EditorPreferences.Project`), the
+  windows' toggles; what stays shared in `%APPDATA%`; a project's own servers through a project switch; another
+  project's layout in the same window (`ImGuiController.UseLayout`, the CLI's `open-project`); the migration from the
+  shared files (`UserSettings.Seed`).
 - `notes/editor/thumbnails.md`: thumbnails from `Library/ThumbnailCache`.
 
 ### automation, tests, profiling

@@ -56,14 +56,7 @@ namespace LELEngine.Editor
 		public bool Configured => Current() != null;
 
 		/// <summary>Sessions are sent as they end.</summary>
-		public bool UploadsOn
-		{
-			get
-			{
-				Settings settings = Current();
-				return settings != null && settings.Upload && !settings.Refused && System.Diagnostics.Stopwatch.GetTimestamp() >= Volatile.Read(ref settings.UnreachableUntil);
-			}
-		}
+		public bool UploadsOn => UploadsTo(Current());
 
 		public int Sent => Volatile.Read(ref sent);
 		public int Failures => Volatile.Read(ref failures);
@@ -90,7 +83,8 @@ namespace LELEngine.Editor
 		private static readonly string[] SessionFiles = { PlaySessionWriter.HeaderFile, PlaySessionWriter.EventsFile, PlaySessionWriter.FramesFile };
 		private static readonly HttpClient Client = CreateClient();
 
-		private readonly Queue<(string Folder, Func<string, bool> InUse)> queue = new Queue<(string, Func<string, bool>)>();
+		/// <summary>Sessions to send, each to the server of the project it was recorded in.</summary>
+		private readonly Queue<(string Folder, Func<string, bool> InUse, Settings Server)> queue = new Queue<(string, Func<string, bool>, Settings)>();
 		private readonly HashSet<string> queued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		private bool sending;
 		private Settings settings;
@@ -135,12 +129,13 @@ namespace LELEngine.Editor
 		/// <summary>
 		///     With Upload on: every ended session under <paramref name="root" /> not sent to the current address, started in
 		///     the last <paramref name="keepDays" />, is queued for the sender's thread (which waits while one is still being
-		///     written). Any thread.
+		///     written), to go to <paramref name="server" /> (<see cref="CurrentServer" /> when the offer was made; null: now). Any
+		///     thread.
 		/// </summary>
-		public void OfferPending(string root, Func<string, bool> inUse, int keepDays)
+		public void OfferPending(string root, Func<string, bool> inUse, int keepDays, Settings server = null)
 		{
-			Settings current = Current();
-			if (current == null || !UploadsOn || root == null || !Directory.Exists(root))
+			Settings current = server ?? Current();
+			if (!UploadsTo(current) || root == null || !Directory.Exists(root))
 			{
 				return;
 			}
@@ -180,7 +175,7 @@ namespace LELEngine.Editor
 						continue;
 					}
 
-					queue.Enqueue((folder, inUse));
+					queue.Enqueue((folder, inUse, current));
 					if (!sending)
 					{
 						sending = true;
@@ -197,7 +192,17 @@ namespace LELEngine.Editor
 		/// </summary>
 		public (bool Ok, string Message) Send(string folder, bool force)
 		{
-			Settings current = Current();
+			return Send(folder, force, Current());
+		}
+
+		/// <summary>
+		///     The server the open project's preferences name now (null: none). An offer made with it (<see cref="OfferPending" />)
+		///     sends there even once another project opened: a project's sessions never go to another's server.
+		/// </summary>
+		internal Settings CurrentServer => Current();
+
+		private (bool Ok, string Message) Send(string folder, bool force, Settings current)
+		{
 			if (current == null)
 			{
 				return (false, "No play session server is set (Preferences > Play Sessions > Server address).");
@@ -460,7 +465,13 @@ namespace LELEngine.Editor
 			return client;
 		}
 
-		/// <summary>The preferences as the requests use them; rebuilt when they changed (null: no address).</summary>
+		/// <summary>Sessions are sent to <paramref name="server" />: Upload on there, its key not refused, not waiting out an unreachable server.</summary>
+		private static bool UploadsTo(Settings server)
+		{
+			return server != null && server.Upload && !server.Refused && System.Diagnostics.Stopwatch.GetTimestamp() >= Volatile.Read(ref server.UnreachableUntil);
+		}
+
+		/// <summary>The open project's preferences as the requests use them; rebuilt when they changed (null: no address).</summary>
 		private Settings Current()
 		{
 			int version = EditorPreferences.Version;
@@ -472,7 +483,7 @@ namespace LELEngine.Editor
 
 			lock (queue)
 			{
-				Settings made = Settings.From(EditorPreferences.Current.PlaySessions);
+				Settings made = Settings.From(EditorPreferences.Project.PlaySessions);
 				if (made != null && known != null && made.Identity == known.Identity)
 				{
 					known.Upload = made.Upload;
@@ -489,7 +500,7 @@ namespace LELEngine.Editor
 		{
 			while (true)
 			{
-				(string Folder, Func<string, bool> InUse) item;
+				(string Folder, Func<string, bool> InUse, Settings Server) item;
 				lock (queue)
 				{
 					if (queue.Count == 0)
@@ -509,18 +520,19 @@ namespace LELEngine.Editor
 						Thread.Sleep(500);
 					}
 
-					if (UploadsOn)
+					// To the server of the project the session was offered in, whichever project is open now.
+					if (UploadsTo(item.Server))
 					{
-						(bool ok, string message) = Send(item.Folder, false);
+						(bool ok, string message) = Send(item.Folder, false, item.Server);
 						if (ok)
 						{
 							Console.WriteLine("[PlaySessions] " + message);
 						}
-						else if (UploadsOn)
+						else if (UploadsTo(item.Server))
 						{
 							// Unreachable and refused keys warn once themselves.
 							Interlocked.Increment(ref failures);
-							Current()?.SetError(message);
+							item.Server.SetError(message);
 							Debug.LogWarning("[PlaySessions] Cannot send " + Path.GetFileName(item.Folder) + ": " + message);
 						}
 					}
@@ -630,14 +642,21 @@ namespace LELEngine.Editor
 
 			lock (queue)
 			{
-				// What waits goes: the next offer (a session's end, a project's open) queues it again, so it leaves the set of
-				// queued folders too (else that offer skips it for good).
-				foreach ((string folder, _) in queue)
+				// What waits for this server goes: the next offer (a session's end, a project's open) queues it again, so it leaves
+				// the set of queued folders too (else that offer skips it for good). Another project's server keeps its own.
+				int count = queue.Count;
+				for (int i = 0; i < count; i++)
 				{
-					queued.Remove(folder);
+					(string Folder, Func<string, bool> InUse, Settings Server) item = queue.Dequeue();
+					if (item.Server == settings)
+					{
+						queued.Remove(item.Folder);
+					}
+					else
+					{
+						queue.Enqueue(item);
+					}
 				}
-
-				queue.Clear();
 			}
 		}
 
@@ -703,7 +722,8 @@ namespace LELEngine.Editor
 
 		#region Nested types
 
-		private sealed class Settings
+		/// <summary>A server as one project's preferences set it (<see cref="CurrentServer" />).</summary>
+		internal sealed class Settings
 		{
 			public string Url;
 			public string Key;

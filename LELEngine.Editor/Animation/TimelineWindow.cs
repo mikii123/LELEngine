@@ -67,13 +67,19 @@ namespace LELEngine.Editor.Animation
 			context = new InspectorContext { Editor = editor };
 			recorder = new TimelineRecorder(this, editor);
 			TimelinePlayer.AuditionSolo = true;
-			snap = EditorPreferences.GetToggle("Timeline.Snap", snap);
-			followPlayhead = EditorPreferences.GetToggle("Timeline.FollowPlayhead", followPlayhead);
+			ReadToggles();
 		}
 
 		#endregion
 
 		#region PublicMethods
+
+		/// <summary>The window's toggles as the open project's preferences keep them (a project opened).</summary>
+		public void ReadToggles()
+		{
+			snap = EditorPreferences.GetToggle("Timeline.Snap", true);
+			followPlayhead = EditorPreferences.GetToggle("Timeline.FollowPlayhead", true);
+		}
 
 		/// <summary>Opens the window on a .timeline asset (null: what it last showed).</summary>
 		public void Show(string assetPath)
