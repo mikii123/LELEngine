@@ -685,12 +685,18 @@ namespace LELEngine.Graphics.Vulkan
 				return;
 			}
 
-			if (storage.Buffer.IsNull() || storage.Size != size || Busy)
+			if (storage.Buffer.IsNull() || storage.Size != Capacity(size) || Busy)
 			{
 				Release();
-				storage = TakeStorage(size);
+				storage = TakeStorage(Capacity(size));
 				Size = size;
 				ForgetUses();
+				device.BindingEpoch++;
+			}
+			else if (Size != size)
+			{
+				// The same storage holds the new size (Capacity): the bindings' ranges follow the buffer's size.
+				Size = size;
 				device.BindingEpoch++;
 			}
 
@@ -858,7 +864,7 @@ namespace LELEngine.Graphics.Vulkan
 					outgoing.RemoveAt(i);
 					// Small buffers rewritten several times a frame keep enough storages for every frame in flight.
 					int kept = old.Size <= SmallStorage ? MaxSmallSpares : MaxSpares;
-					if (!IsDisposed && old.Size == Size && spares.Count < kept)
+					if (!IsDisposed && old.Size == Capacity(Size) && spares.Count < kept)
 					{
 						spares.Add(old);
 						return true;
@@ -869,6 +875,22 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			return false;
+		}
+
+		/// <summary>
+		///     The storage's size for <paramref name="size" /> bytes of data: a dynamic buffer past <see cref="SmallStorage" />
+		///     gets the next power of two, so that its storages are taken again while its data's size moves a little from
+		///     frame to frame (a GPU scene's instances in a battle: a new storage of a few megabytes every frame, now and
+		///     then milliseconds to allocate). The bindings and copies use the buffer's own size.
+		/// </summary>
+		private long Capacity(long size)
+		{
+			if (!Dynamic || size <= SmallStorage)
+			{
+				return size;
+			}
+
+			return (long)System.Numerics.BitOperations.RoundUpToPowerOf2((ulong)size);
 		}
 
 		/// <summary>Gives the storage up: the commands that use it keep it until they have run.</summary>

@@ -42,3 +42,14 @@
   OpenGL puts a `glMemoryBarrier` between them: 1.3 ms against OpenGL's 1.7). Not checked: the editor on screen at
   its full size, a background BC7HighQuality bake (the game's only such image besides sprites is a cube: minutes of
   every core once), Vulkan's synchronization validation (no Khronos layer on that machine).
+
+## Dynamic buffers' storages by capacity (2026-12-21)
+
+- A dynamic buffer (`BufferDescriptor.Dynamic`) gets a new storage when the one it has is still in use; spare storages
+  of the buffer were taken again only at the very same size. A GPU scene's instance tables in a battle (thousands of
+  units dying and appearing: a few megabytes, a slightly different size every frame) made a new storage every frame,
+  now and then 8-10 ms (`upload` in the hitch reports). `VulkanBuffer.Capacity`: past `SmallStorage` (64 KB) a dynamic
+  buffer's storage is the next power of two of its size, so its spares fit again; the buffer's own `Size` is still the
+  data's (bindings' ranges, copies, `SetSubData` bounds). A storage kept for a new size sets `Size` (and the binding
+  epoch): the first version left it, and the editor's ImGui vertices (grown within one capacity) wrote past it
+  (`ArgumentOutOfRangeException` in `SetSubData`, the editor gone). Pictures (TestGame VCT / no GI): unchanged.

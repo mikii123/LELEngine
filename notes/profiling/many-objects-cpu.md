@@ -66,6 +66,9 @@
     fixed-cost passes (bloom, post process) before reading a GPU or frame time.
   - Pictures (TestGame, as above, `gi=vct` and `gi=0`): max 1/255 and 0; again with the thresholds at 1 and runs of 3
     renderers / components (the parallel paths): 0 and 0. The game's 42 unit tests passed.
+- The GPU scene's tables were uploaded into a new storage of a new size every frame in a battle (8-10 ms now and then):
+  dynamic buffers' storages are taken by capacity now (`notes/device/vulkan-uploads-memory.md`); `GpuScene.Build` in
+  slow frames 7.8 -> 4.4 ms.
 - CPU sampling recipe: `dotnet tool install -g dotnet-trace`, then during play `dotnet-trace collect --process-id
   <editor> --profile dotnet-sampled-thread-time --duration 00:00:00:20 -o x.nettrace` and `dotnet-trace convert
   x.nettrace --format speedscope`; the main thread is the profile with `Program.Main`; the leaf frames are
