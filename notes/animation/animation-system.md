@@ -137,3 +137,8 @@
   built a list of the ring's children and sorted it with a closure (Atan2 per comparison) at every weighting, per
   animator and frame (worker threads too). The children never move: `RuntimeBlendTree` keeps the angle-sorted ring and the
   centre child (`DirectionalRing`), worked out once in its constructor; the same sort, the same weights.
+- Exit time on a state's start (nightly fix, 2026-12-21): a condition-less exit-time transition of a non-looping state
+  fires when the time crosses the exit point (`ExitTimeReached`: previous < exit <= current). A state that starts on it
+  (exit time 0, or a start offset equal to it) has previous == exit on its first advance and never left. The first
+  advance (`StatePlayback.FirstAdvance`, also for states entered by a transition inside `Advance`, whose `FirstFrame` is
+  cleared before they move) counts its start as crossed. Looping states (per cycle) are unchanged.

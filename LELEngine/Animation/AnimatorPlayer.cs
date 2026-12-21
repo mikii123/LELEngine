@@ -608,6 +608,10 @@ namespace LELEngine.Animation
 		/// </summary>
 		public bool EventsCollected;
 
+		/// <summary>The playback has advanced at least once; <see cref="FirstAdvance" />: the last advance was its first (it left its start).</summary>
+		public bool Advanced;
+		public bool FirstAdvance;
+
 		#endregion
 
 		#region Constructors
@@ -772,7 +776,7 @@ namespace LELEngine.Animation
 				RuntimeState state = Layer.FindState(old.Current.State.Id) ?? Layer.FindState(old.Current.State.FullName);
 				if (state != null)
 				{
-					Current = new StatePlayback(state, old.Current.NormalizedTime) { PreviousNormalizedTime = old.Current.PreviousNormalizedTime, FirstFrame = false, EnteredFrame = old.Current.EnteredFrame, EventsCollected = old.Current.EventsCollected };
+					Current = new StatePlayback(state, old.Current.NormalizedTime) { PreviousNormalizedTime = old.Current.PreviousNormalizedTime, FirstFrame = false, EnteredFrame = old.Current.EnteredFrame, EventsCollected = old.Current.EventsCollected, Advanced = old.Current.Advanced };
 				}
 			}
 
@@ -926,6 +930,8 @@ namespace LELEngine.Animation
 			playback.SpeedMultiplier = multiplier;
 			playback.PreviousNormalizedTime = playback.NormalizedTime;
 			playback.EventsCollected = false;
+			playback.FirstAdvance = !playback.Advanced;
+			playback.Advanced = true;
 			if (state.MotionTimeParameter >= 0)
 			{
 				playback.NormalizedTime = Owner.ParameterFloat(state.MotionTimeParameter);
@@ -1090,6 +1096,13 @@ namespace LELEngine.Animation
 			if (perCycle)
 			{
 				return Math.Floor(current - exit) != Math.Floor(previous - exit);
+			}
+
+			// A state that starts on its exit point (exit time 0) crosses it with its first advance: the start is not behind
+			// it, and the state never left (a one-shot state stayed for good).
+			if (playback.FirstAdvance && previous == exit && current != previous)
+			{
+				return true;
 			}
 
 			return (previous < exit && current >= exit) || (previous > exit && current <= exit);
