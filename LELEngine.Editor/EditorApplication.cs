@@ -3388,12 +3388,9 @@ namespace LELEngine.Editor
 			sceneFileBase = File.ReadAllBytes(AssetDatabase.ToAbsolute(assetPath));
 			pendingMerge = null;
 			lastScene = assetPath;
-			if (!Project.BuildScenes.Contains(assetPath))
-			{
-				Project.BuildScenes.Add(assetPath);
-				Project.Save();
-			}
-
+			// The build's scenes are not touched (the user, 2026-12-21: every saved scene joined the build again, the ones
+			// taken out of it too): only the Build settings' list changes them, as Unity's Build Settings; the start scene
+			// is built whatever the list says (GameBuilder).
 			Debug.Log("[Editor] Saved " + assetPath);
 			// The editor scripts' hooks (what they make of the scene's contents).
 			SceneSavedHooks.Run(Scripts?.EditorAssembly, Scene, assetPath);

@@ -101,7 +101,8 @@
 
 - `notes/platform/brutal-framework.md`: the engine on BRUTAL instead of OpenTK (2026-11-22): windowing, input, math.
 - `notes/platform/player-startup.md`: the player's start, boot.json, the hidden window, the splash screen.
-- `notes/platform/player-build.md`: what `GameBuilder` ships (`BuildDependencies`), always included shaders, batch builds;
+- `notes/platform/player-build.md`: the build's scenes only by the Build settings' list (a saved scene no longer joins
+  it, 2026-12-21); what `GameBuilder` ships (`BuildDependencies`), always included shaders, batch builds;
   a build's memory (images' headers only in a run that draws nothing), JSON without types converted by the classes
   (2026-12-19).
 - `notes/platform/build-preprocess.md`: the editor scripts' build steps (`IPreprocessBuild`): run before a build, they
