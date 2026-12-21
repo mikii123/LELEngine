@@ -255,6 +255,9 @@ namespace LELEngine.Rendering
 		private void BuildTables(IReadOnlyList<MeshRenderer> renderers)
 		{
 			EndFrame();
+			build = ++builds;
+			// Index 0: no material (the standard defaults); before the parts, as Facts numbers the materials as they come.
+			materials.Add(null);
 			FrameProfiler.Scope collect = FrameProfiler.Begin("collect, buckets");
 			RendererPart.CollectOpaque(renderers, parts);
 			foreach (RendererPart part in parts)
@@ -266,9 +269,14 @@ namespace LELEngine.Rendering
 				}
 
 				Material material = part.Material;
-				ShaderProgram program = material?.Program;
+				if (material != null)
+				{
+					Facts(material);
+				}
+
+				ShaderProgram program = material?.gpuProgram;
 				// A renderer with shader values of its own (a property block) draws with them, one by one.
-				ShaderProgram instanced = renderer.HasPropertyBlock ? null : program?.GetInstancedVariant();
+				ShaderProgram instanced = renderer.HasPropertyBlock ? null : material?.gpuInstanced;
 				if (instanced == null)
 				{
 					if (program != null && (program.RenderState.CustomGeometryPrepass || program.RenderState.CustomShadowCaster))
@@ -290,7 +298,7 @@ namespace LELEngine.Rendering
 					continue;
 				}
 
-				Bucket(instanced, material.HasOnlyStandardUniforms() ? null : material, renderer.ReceiveShadows, renderer.ReceiveGI).Members.Add(part);
+				Bucket(instanced, material.gpuOnlyStandard ? null : material, renderer.ReceiveShadows, renderer.ReceiveGI).Members.Add(part);
 			}
 
 			parts.Clear();
@@ -324,7 +332,6 @@ namespace LELEngine.Rendering
 			PlainBucketCount = plainBuckets;
 			FirstOwnPassBucket = firstOwnPassBucket;
 
-			materials.Add(null); // index 0: no material (the standard defaults)
 			int count = unbucketed.Count;
 			foreach (OpaqueBucket bucket in activeBuckets)
 			{
@@ -567,6 +574,12 @@ namespace LELEngine.Rendering
 			MeshRenderer renderer = part.Renderer;
 			Mesh mesh = renderer.DrawnMesh;
 			SubMesh range = mesh.SubMeshes[part.SubMesh];
+			Material material = part.Material;
+			if (material != null)
+			{
+				Facts(material);
+			}
+
 			slotRenderers[index] = renderer;
 			instances[index] = new GpuInstance
 			{
@@ -575,8 +588,9 @@ namespace LELEngine.Rendering
 				IndexCount = (uint)range.IndexCount,
 				FirstIndex = (uint)(mesh.PoolFirstIndex + range.FirstIndex),
 				BaseVertex = (uint)mesh.PoolBaseVertex,
-				Flags = renderer.CastShadows && renderer.IsSubMeshShadowCaster(part.SubMesh) ? CastsShadowsFlag : 0u,
-				Material = (uint)MaterialIndex(part.Material),
+				// As MeshRenderer.IsSubMeshShadowCaster: no material, or its state casts.
+				Flags = renderer.CastShadows && (material == null || material.gpuCastsShadows) ? CastsShadowsFlag : 0u,
+				Material = material == null ? 0u : (uint)material.gpuIndex,
 				Bucket = bucket < 0 ? uint.MaxValue : (uint)bucket,
 				LayerBit = 1u << (renderer.gameObject.layer & 31)
 			};
@@ -646,6 +660,28 @@ namespace LELEngine.Rendering
 			}
 
 			Array.Clear(slotRenderers, 0, count);
+		}
+
+		// Builds of every GPU scene, counted: a material's facts belong to one (Material.gpuBuild).
+		private static int builds;
+		private int build;
+
+		// The material's program, its instanced variant, whether it has only the standard values, whether it casts
+		// shadows and its place in this build's material table: worked out at its first part in the build.
+		private void Facts(Material material)
+		{
+			if (material.gpuBuild == build)
+			{
+				return;
+			}
+
+			material.gpuBuild = build;
+			ShaderProgram program = material.Program;
+			material.gpuProgram = program;
+			material.gpuInstanced = program?.GetInstancedVariant();
+			material.gpuOnlyStandard = material.HasOnlyStandardUniforms();
+			material.gpuCastsShadows = (program?.RenderState ?? ShaderRenderState.Default).CastShadows;
+			material.gpuIndex = MaterialIndex(material);
 		}
 
 		private int MaterialIndex(Material material)

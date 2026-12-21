@@ -145,6 +145,9 @@ namespace LELEngine
 		/// <summary>Counts the rebuilds of every scene's lists (and changes of the loaded scenes): what caches a frame's lists checks.</summary>
 		internal static int ListsGeneration;
 
+		// Passes that work every object's activity out once (GameObject.ActiveInHierarchy), counted over all scenes.
+		private static int activityPasses;
+
 		private List<MeshRenderer> renderers = new List<MeshRenderer>();
 
 		/// <summary>The enabled cameras on active objects, in component order.</summary>
@@ -1276,6 +1279,7 @@ namespace LELEngine
 			using FrameProfiler.Scope profiled = FrameProfiler.Begin("Scene lists rebuilt (every component looked at)");
 			dirty = false;
 			ListsGeneration++;
+			int activityPass = ++activityPasses;
 			var newRunning = new List<Behaviour>(components.Count);
 			var newUpdating = new List<Behaviour>();
 			var newLateUpdating = new List<Behaviour>();
@@ -1310,7 +1314,9 @@ namespace LELEngine
 					}
 				}
 
-				if (!component.isActiveAndEnabled)
+				// isActiveAndEnabled, each object's activity worked out once for the whole rebuild (not up to the root for every
+				// component of every part).
+				if (!component.enabledSelf || component.gameObject == null || !component.gameObject.ActiveInHierarchy(activityPass))
 				{
 					continue;
 				}

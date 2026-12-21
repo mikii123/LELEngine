@@ -103,6 +103,28 @@ namespace LELEngine
 			}
 		}
 
+		/// <summary>
+		///     <see cref="activeInHierarchy" />, worked out once for every object of a pass over the scene that changes no
+		///     object's activity (<paramref name="pass" />: a number of its own, never 0): the parents' answers are kept for
+		///     their children, where each child's own reading went up to the root.
+		/// </summary>
+		internal bool ActiveInHierarchy(int pass)
+		{
+			if (activeKeptFor == pass)
+			{
+				return activeKept;
+			}
+
+			Transform parent = transform?.parent;
+			bool active = activeSelf && !dead && (parent == null || parent.gameObject.ActiveInHierarchy(pass));
+			activeKept = active;
+			activeKeptFor = pass;
+			return active;
+		}
+
+		private int activeKeptFor;
+		private bool activeKept;
+
 		public IReadOnlyList<Behaviour> Components => components;
 
 		#endregion

@@ -828,6 +828,15 @@ namespace LELEngine.Shaders
 		// Per keyword property: the index of its entry last found, -1 none.
 		[NonSerialized] private int[] keywordAt;
 
+		// What one build of a GPU scene's tables worked out for this material (Rendering.GpuScene.Facts), for every part
+		// drawn with it: asked for once a build instead of once a part. gpuBuild: the build (unique to it), 0 none.
+		[NonSerialized] internal int gpuBuild;
+		[NonSerialized] internal ShaderProgram gpuProgram;
+		[NonSerialized] internal ShaderProgram gpuInstanced;
+		[NonSerialized] internal bool gpuOnlyStandard;
+		[NonSerialized] internal bool gpuCastsShadows;
+		[NonSerialized] internal int gpuIndex;
+
 		private List<string> GetKeywords(ShaderProgram shader)
 		{
 			var result = new List<string>();

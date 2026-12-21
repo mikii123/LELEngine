@@ -30,8 +30,14 @@
   30.7 (24.0), `FixedUpdate` 0.4 -> 0.0 ms, `Transparent` 6.1 -> 2.8 ms a frame. Pictures (TestGame `animate=0
   dumpframe=400`, `gi=vct` and `gi=0`, before / after): max 1/255 and 0, as two runs of the same build. Without
   `animate=0` two runs of one build differ (max 141-222: the scene moves by the clock), so such an A/B says nothing.
-- Still per object every frame (the next candidates): `GpuScene` "collect, buckets" (pointer chasing per part),
-  `Renderer.Partition`, `Scene.RebuildIfDirty` whenever an object is made or destroyed (a battle: every frame).
+- Then (same day): `GpuScene.Facts` works a material out once a build (its program, instanced variant, standard values
+  only, casting shadows, its index in the table: `Material.gpu*` fields stamped with the build), not for every part;
+  `GameObject.ActiveInHierarchy(pass)` keeps each object's activity for one pass over the scene (the list rebuild:
+  every component of every part went up to the root). 30.7 -> 35.0 fps (1 % low 25.5), `GpuScene.Build` in slow frames
+  24 -> 12 ms. A first try numbered the materials before the table's empty entry 0 was added: a null in the table, the
+  editor gone at the first frame (`Upload`); the entry is added at the build's start now.
+- Still per object every frame (the next candidates): `Renderer.Partition`, `Scene.RebuildIfDirty` whenever an object
+  is made or destroyed (a battle: every frame), the per-part pointer chasing that is left.
 - CPU sampling recipe: `dotnet tool install -g dotnet-trace`, then during play `dotnet-trace collect --process-id
   <editor> --profile dotnet-sampled-thread-time --duration 00:00:00:20 -o x.nettrace` and `dotnet-trace convert
   x.nettrace --format speedscope`; the main thread is the profile with `Program.Main`; the leaf frames are
