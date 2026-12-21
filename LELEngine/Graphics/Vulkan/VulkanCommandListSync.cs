@@ -744,6 +744,46 @@ namespace LELEngine.Graphics.Vulkan
 		}
 
 		/// <summary>
+		///     The graphics queue's submission was sent in the middle of a command (a wait between the queues,
+		///     <see cref="VulkanDevice.OrderAcrossQueues" />): the command is recorded into the next submission, but what it
+		///     uses was marked as used (<c>LastUse</c>) when its uses were noted, under the submission just sent. Marked
+		///     again here: else, once that one finished, a resource disposed meanwhile could be destroyed while the command
+		///     still ran, and a dynamic buffer written in place by the CPU while the command still read it (the frame memory
+		///     and descriptor pools of a split: <see cref="VulkanDevice" />'s SubmitStream).
+		/// </summary>
+		internal void MoveNotedUses()
+		{
+			for (int i = 0; i < requirementCount; i++)
+			{
+				ref Requirement r = ref requirements[i];
+				r.Texture?.Use();
+				r.Buffer?.Use();
+			}
+
+			for (int i = 0; i < tracedCount; i++)
+			{
+				tracedStructures[i].Use();
+			}
+
+			// The bound program's resources: those whose reads were ordered already are marked as used without a
+			// requirement (NoteProgram), and its pipeline.
+			VulkanProgram current = program;
+			if (current == null)
+			{
+				return;
+			}
+
+			current.LastUse = device.RecordingSerial;
+			for (int i = 0; i < current.TrackedCount; i++)
+			{
+				ref VulkanProgram.TrackedResource entry = ref current.Tracked[i];
+				entry.Texture?.Use();
+				entry.Buffer?.Use();
+				entry.Structure?.Use();
+			}
+		}
+
+		/// <summary>
 		///     Notes a resource the descriptor set being written binds, for the program's draws; marks it as used when no
 		///     program's set is being written.
 		/// </summary>

@@ -53,6 +53,11 @@
 - Debug outputs land in `<project>/bin/Debug/net10.0/` (Release in `bin/Release/net10.0/`). Shader library files
   are copied to `bin/.../Shaders/Engine/...` at build time. Python is not installed; use PowerShell with
   `System.Drawing` for image work (BMP to PNG, cropping).
+- The RTX 3080 Ti machine (DESKTOP-MIKI) has the Vulkan SDK 1.4.370 (`C:\VulkanSDK\1.4.370.0`, winget
+  `KhronosGroup.VulkanSDK`, 2026-12-21): `LEL_VULKAN_VALIDATION=1` finds the Khronos layer, the Crash Diagnostic Layer
+  is there (`VK_INSTANCE_LAYERS=VK_LAYER_LUNARG_crash_diagnostic`). A diagnostic tool that is missing gets installed (or
+  proposed at once), not worked around (the user, 2026-12-21). Scripts that drive the editor poll for it (the CLI's
+  `status`, `wait idle`) and wait only as long as the effect takes, never fixed long sleeps (the user, 2026-12-21).
 - GPUs: the C:\NewFrontier machine has only an AMD Radeon 780M (OpenGL 4.6; the volumetrics and lights measurements of
   2026-11 are from it); the C:\Users\Miki\NewFrontier machine an Intel Core Ultra 7 155H's Arc iGPU (15.4 GB of RAM
   shared with it: mind the memory, `notes/device/vulkan-uploads-memory.md`); other notes measured on an NVIDIA RTX 3080 Ti,
@@ -112,7 +117,8 @@
 - `notes/device/vulkan-ordering-caches.md`: Vulkan commands ordered by their resources' uses, layouts, pipeline and
   descriptor caches, speed against OpenGL; independent dispatches (no barrier between them, on both devices).
 - `notes/device/vulkan-queues-submissions.md`: the async compute queue, submissions, frames in flight, memory
-  aliasing, clears.
+  aliasing, clears; a split's frame memory, descriptor pools and uses carried to the next submission (2026-12-21: the
+  device lost after leaving play mode with Lumen, and how NVIDIA's checkpoints and device fault report found it).
 - `notes/device/vulkan-cpu-path.md`: a draw's CPU cost, the recording thread, push constants, pipeline libraries.
 - `notes/device/frame-structure.md`: async compute by default, the frame graph, frames in flight as a setting.
 - `notes/device/vulkan-uploads-memory.md`: uploads' staging memory (flushed past 128 MB), the editor's textures from
