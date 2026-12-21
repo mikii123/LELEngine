@@ -45,7 +45,10 @@ public sealed class MeshRenderer : Behaviour
 	public bool CastShadows = true;
 	public bool ReceiveShadows = true;
 
-	/// <summary>Voxelized into the GI volume (emits / bounces light onto others).</summary>
+	/// <summary>
+	///     In the GI: voxelized into its volume (emits / bounces light onto others), in Lumen's scene, and a caster of the
+	///     GI's grid shadow maps. Off, it still receives the GI and casts the camera's shadows.
+	/// </summary>
 	public bool ContributesToGI = true;
 
 	/// <summary>Samples indirect light from the GI volume.</summary>

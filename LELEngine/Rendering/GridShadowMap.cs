@@ -68,8 +68,10 @@ namespace LELEngine.Rendering
 		}
 
 		/// <summary>
-		///     Renders all shadow casters among <paramref name="casters" /> (the opaque renderers) and the frame's
-		///     transparent casters from every directional light that lights the GI with shadows, covering the GI grid.
+		///     Renders all shadow casters among <paramref name="casters" /> (the opaque renderers) that are in the GI
+		///     (<see cref="MeshRenderer.ContributesToGI" />: what is kept out of it shadows the GI's light no more than it
+		///     bounces it) and the frame's transparent casters from every directional light that lights the GI with
+		///     shadows, covering the GI grid.
 		///     Nothing is drawn (and nothing kept) while no light needs a map: shadows off, no light in the GI.
 		///     <paramref name="opaqueCasters" /> false (the readers trace the opaque casters' shadows with ray queries):
 		///     only the transparent casters' transmittance, over a cleared depth; nothing at all without such casters.
@@ -161,7 +163,7 @@ namespace LELEngine.Rendering
 				{
 					foreach (MeshRenderer renderer in casters)
 					{
-						if (renderer.CastShadows && culling.IsVisible(renderer))
+						if (Casts(renderer) && culling.IsVisible(renderer))
 						{
 							renderer.RenderShadowCastersWith(program);
 						}
@@ -172,7 +174,7 @@ namespace LELEngine.Rendering
 				bool own = false;
 				foreach (MeshRenderer renderer in casters)
 				{
-					if (renderer.CastShadows && culling.IsVisible(renderer))
+					if (Casts(renderer) && culling.IsVisible(renderer))
 					{
 						own |= renderer.RenderOwnShadowCasters(views[i], projections[i]);
 					}
@@ -225,6 +227,10 @@ namespace LELEngine.Rendering
 
 		#region PrivateMethods
 
+		// A caster of these maps: it casts shadows and is in the GI. A scene of thousands of small moving objects kept out
+		// of the GI (a strategy game's units) built its table from every one of them each frame for shadows nobody needed.
+		private static bool Casts(MeshRenderer renderer) => renderer.CastShadows && renderer.ContributesToGI;
+
 		// Goes on drawing into a light's tile: the maps' pass is begun again (keeping what it holds) when something that
 		// is not a draw has ended it.
 		private void ContinueTile(int tile)
@@ -263,7 +269,7 @@ namespace LELEngine.Rendering
 			for (int r = 0; r < casters.Count; r++)
 			{
 				MeshRenderer renderer = casters[r];
-				casterInstances[r] = renderer.CastShadows ? casterTable.AddInstance(renderer) : -1;
+				casterInstances[r] = Casts(renderer) ? casterTable.AddInstance(renderer) : -1;
 			}
 
 			for (int i = 0; i < lightCount; i++)

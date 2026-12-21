@@ -23,3 +23,22 @@
   per-draw cost is small with the recording thread; building the table costs about as much), `VoxelGI.shadow`
   4.49 / 4.51 -> 4.84 / 4.91 ms GPU. Kept on the tables by the user's choice (a discrete GPU with costlier calls is
   where it should pay; not measured there).
+
+### The grid shadow maps' casters are the GI's (2026-12-21)
+
+- Found in a strategy game's play sessions (thousands of small units, each with `ContributesToGI` off so that the
+  volume does not voxelize them every frame): VCT still cost ~5 ms of render CPU a frame more than Lumen on an RTX
+  3080 Ti, and the `VoxelGI` CPU scope reached 5-30 ms in slow frames: `GridShadowMap` built its caster table from
+  every renderer that casts shadows (and culled each per light), so ~23,000 unit parts went into maps whose only use is
+  the GI's light. Now a caster of the grid maps is a renderer that casts shadows and is in the GI
+  (`GridShadowMap.Casts`: `CastShadows && ContributesToGI`, in the table, the one-by-one path and the casters that draw
+  their own shadow); `MeshRenderer.ContributesToGI`'s summary says so (in the GI: voxelized, in Lumen's scene, a caster
+  of the GI's grid maps; off, it still receives the GI and casts the camera's shadows). Scenes where everything is in
+  the GI (the default) draw the same maps as before; renderers kept out (impostors set it off) no longer darken the
+  GI's sunlight.
+- Measured (780M, Vulkan, the game's benchmark scene: ~3,900 entities, 2,000 units a side, 150 s, its project's
+  settings: GI 64^3, lighting every 2nd frame, SS 1.78): 14.0 fps (1 % low 8.9), render CPU 33-39 ms -> 18.4 fps
+  (11.6), the run once each. Not measured: TestGame / New Frontier A/B (every renderer there is in the GI: the same
+  casters). The editor lost the device (`vkQueueSubmit2` ErrorDeviceLost) at the first Game view render after the
+  benchmark's Stop in the run with the change; the same scene had lost it on the user's NVIDIA card after a Stop with
+  Lumen and without this change, five earlier Stops here did not: not looked into yet.
