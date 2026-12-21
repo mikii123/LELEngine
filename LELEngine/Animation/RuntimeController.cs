@@ -842,6 +842,15 @@ namespace LELEngine.Animation
 
 		#endregion
 
+		#region PrivateFields
+
+		// Simple directional trees: the children around the origin sorted by angle, and the centre child (-1: none), worked
+		// out once (sorted with a closure at every weighting, per animator and frame, before).
+		private readonly int[] directionalRing;
+		private readonly int directionalCenter = -1;
+
+		#endregion
+
 		#region Constructors
 
 		public RuntimeBlendTree(BlendTree source, ParameterScope scope)
@@ -872,6 +881,11 @@ namespace LELEngine.Animation
 			}
 
 			Children = children.ToArray();
+			if (Type == BlendTreeType.SimpleDirectional2D)
+			{
+				directionalRing = BlendTreeMath.DirectionalRing(Children, out directionalCenter);
+			}
+
 			LeafCount = 0;
 			foreach (Child child in Children)
 			{
@@ -962,7 +976,7 @@ namespace LELEngine.Animation
 					BlendTreeMath.Weights1D(Children, x, weights);
 					break;
 				case BlendTreeType.SimpleDirectional2D:
-					BlendTreeMath.WeightsSimpleDirectional(Children, new Vector2(x, y), weights);
+					BlendTreeMath.WeightsSimpleDirectional(Children, directionalRing, directionalCenter, new Vector2(x, y), weights);
 					break;
 				case BlendTreeType.FreeformDirectional2D:
 					BlendTreeMath.WeightsFreeformDirectional(Children, new Vector2(x, y), weights);
@@ -1027,10 +1041,19 @@ namespace LELEngine.Animation
 		/// <summary>Two neighbours by angle around the input, the centre child (at the origin) by the input's magnitude.</summary>
 		public static void WeightsSimpleDirectional(RuntimeBlendTree.Child[] children, Vector2 input, float[] weights)
 		{
-			int n = children.Length;
-			int center = -1;
+			int[] ring = DirectionalRing(children, out int center);
+			WeightsSimpleDirectional(children, ring, center, input, weights);
+		}
+
+		/// <summary>
+		///     The children of a simple directional tree around the origin, sorted by angle, and the centre child (at the
+		///     origin; -1: none). The children never move: a tree works them out once (<see cref="RuntimeBlendTree" />).
+		/// </summary>
+		internal static int[] DirectionalRing(RuntimeBlendTree.Child[] children, out int center)
+		{
+			center = -1;
 			var ring = new List<int>();
-			for (int i = 0; i < n; i++)
+			for (int i = 0; i < children.Length; i++)
 			{
 				if (children[i].Position.LengthSquared < 1e-8f)
 				{
@@ -1042,8 +1065,15 @@ namespace LELEngine.Animation
 				}
 			}
 
+			ring.Sort((a, b) => Angle(children[a].Position).CompareTo(Angle(children[b].Position)));
+			return ring.ToArray();
+		}
+
+		/// <summary><see cref="WeightsSimpleDirectional(RuntimeBlendTree.Child[], Vector2, float[])" /> with the ring and centre of <see cref="DirectionalRing" />.</summary>
+		internal static void WeightsSimpleDirectional(RuntimeBlendTree.Child[] children, int[] ring, int center, Vector2 input, float[] weights)
+		{
 			float magnitude = input.Length;
-			if (ring.Count == 0)
+			if (ring.Length == 0)
 			{
 				if (center >= 0) weights[center] = 1f;
 				else weights[0] = 1f;
@@ -1059,15 +1089,14 @@ namespace LELEngine.Animation
 				else
 				{
 					// No centre child: share equally (Unity blends all ring children).
-					foreach (int i in ring) weights[i] = 1f / ring.Count;
+					foreach (int i in ring) weights[i] = 1f / ring.Length;
 				}
 
 				return;
 			}
 
 			float angle = (float)Math.Atan2(input.Y, input.X);
-			ring.Sort((a, b) => Angle(children[a].Position).CompareTo(Angle(children[b].Position)));
-			int count = ring.Count;
+			int count = ring.Length;
 			for (int k = 0; k < count; k++)
 			{
 				float a = Angle(children[ring[k]].Position);

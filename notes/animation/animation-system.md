@@ -133,3 +133,7 @@
   frame's animators in scene order after advancing them; one whose earlier animator's event handler destroyed it
   (`DestroyImmediate`: `Animator.OnDestroy` drops the player) threw a NullReferenceException out of the loop, so the rest
   of the animators and that frame's timelines were skipped. A destroyed, disabled or player-less animator is skipped there.
+- Simple Directional 2D weights without allocations (nightly fix, 2026-12-21): `BlendTreeMath.WeightsSimpleDirectional`
+  built a list of the ring's children and sorted it with a closure (Atan2 per comparison) at every weighting, per
+  animator and frame (worker threads too). The children never move: `RuntimeBlendTree` keeps the angle-sorted ring and the
+  centre child (`DirectionalRing`), worked out once in its constructor; the same sort, the same weights.
