@@ -175,12 +175,14 @@ namespace LELEngine.Serialization
 					return false;
 				}
 
-				if (value is SerializedArray numbers && numbers.Items.Count >= 2 && IsNumber(numbers.ElementTag))
+				// A number array read as a block (binary documents, long JSON arrays) holds its numbers in Bytes, not Items.
+				List<object> numberItems = value is SerializedArray numbers && IsNumber(numbers.ElementTag) ? ExpandItems(numbers) : null;
+				if (numberItems != null && numberItems.Count >= 2)
 				{
 					float[] f = new float[4];
-					for (int i = 0; i < Math.Min(4, numbers.Items.Count); i++)
+					for (int i = 0; i < Math.Min(4, numberItems.Count); i++)
 					{
-						f[i] = Convert.ToSingle(numbers.Items[i], System.Globalization.CultureInfo.InvariantCulture);
+						f[i] = Convert.ToSingle(numberItems[i], System.Globalization.CultureInfo.InvariantCulture);
 					}
 
 					switch (wanted)
