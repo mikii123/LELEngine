@@ -346,9 +346,17 @@ namespace LELEngine.Editor
 			bool asVariant = variant == true;
 			RecordPrefabFiles((asVariant ? "Create Prefab Variant " : "Create Prefab ") + Path.GetFileNameWithoutExtension(path), new[] { path }, () =>
 			{
-				if (PrefabUtility.IsPrefabInstanceRoot(go) && !asVariant)
+				// An original: the root unpacked until it is no instance's root. An instance of a variant unpacked once is an
+				// instance of the variant's base (its root's origin), and saved so it became a variant of that base. Nested
+				// prefabs under the root stay nested.
+				while (!asVariant && PrefabUtility.IsPrefabInstanceRoot(go))
 				{
+					PrefabInstance unpacked = go.prefabInstance;
 					PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.OutermostRoot);
+					if (go.prefabInstance == unpacked)
+					{
+						break;
+					}
 				}
 
 				PrefabUtility.SaveAsPrefabAsset(go, path);
