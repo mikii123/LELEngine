@@ -38,6 +38,34 @@
   editor gone at the first frame (`Upload`); the entry is added at the build's start now.
 - Still per object every frame (the next candidates): `Renderer.Partition`, `Scene.RebuildIfDirty` whenever an object
   is made or destroyed (a battle: every frame), the per-part pointer chasing that is left.
+- Then (same day, second round): the passes over every renderer or component spent their time in cache misses (a
+  renderer, its object, its materials list, its transform: several lines each, ~150-400 ns a renderer on the 780M's
+  shared memory), which more cores hide (the matrices on all cores were already 0.8 ms of the build's 11). So they are
+  split into facts read on all cores, in runs whose lists are joined in order, and the decisions taken in order on the
+  main thread from flat arrays:
+  - `GpuScene.Gather`: per renderer its sub-meshes with indices (material, layer bit, shadow / block / receive flags),
+    its mesh, whether mirrored, world and normal matrices, last frame's matrix; then on the main thread the queue
+    (`Material.IsTransparentIn(stamp)`: once a material a pass, the keyword variant is never asked off the main
+    thread), the mirrored mesh (`Mesh.Mirrored`, made on first use), `GeometryPool.Prepare`, `Facts`, the buckets;
+    then `WriteInstances` on all cores. Holds no renderer after the build (the arrays cleared).
+  - `ObjectMotion`: the record (last frame's matrix) is kept in the renderer (`MeshRenderer.motionRecord`, more views
+    in `motionRecords`, a released view's place reused: `Renderer.Dispose` calls `Motion.Release`), not in two
+    dictionaries looked up twice a renderer a frame (2 ms); safe for different renderers on different threads.
+  - `Renderer.Partition`: `PartitionFacts` (layer bit, left out, several parts, overlays, batched, the one part's
+    material) on all cores; the lists in order on the main thread. `HiddenObjects` is asked on several threads.
+  - `Scene.RebuildIfDirty`: runs of 1024 components on all cores from 4096; the activity memo is one int (`pass` or
+    `-pass`), so two threads working a parent out write the same value. It also fills the passes' `BehaviourIndex`
+    for the new running list (`BehaviourIndex.Fresh`, `Listed`, `Add`): the index's own sort looked at every
+    component again after each rebuild (2.2 ms). The cameras drawing into textures are found through the index.
+  - Below the thresholds (2048 renderers, 4096 components) the same code runs on the main thread alone.
+  - Measured in slow frames (hitch reports, the benchmark): `GpuScene.Build` 11.4 -> 3.7-4.7 ms, `Partition` 3.5 ->
+    1.2-1.8, the list rebuild 6.2 (13.4 once) -> 2.3; the render's CPU time per frame 16.3 -> 7.1 ms (the first 40 s,
+    before the machine got hot). Whole frames were not comparable that afternoon: the box serving the measurements
+    (an APU sharing its power with containers, a video codec busy, 85 C) slowed every pass of later runs by up to
+    half, those not changed included; compare a play session's `cpu_system_pct` against `cpu_process_pct` and the
+    fixed-cost passes (bloom, post process) before reading a GPU or frame time.
+  - Pictures (TestGame, as above, `gi=vct` and `gi=0`): max 1/255 and 0; again with the thresholds at 1 and runs of 3
+    renderers / components (the parallel paths): 0 and 0. The game's 42 unit tests passed.
 - CPU sampling recipe: `dotnet tool install -g dotnet-trace`, then during play `dotnet-trace collect --process-id
   <editor> --profile dotnet-sampled-thread-time --duration 00:00:00:20 -o x.nettrace` and `dotnet-trace convert
   x.nettrace --format speedscope`; the main thread is the profile with `Program.Main`; the leaf frames are

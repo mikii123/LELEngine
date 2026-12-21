@@ -100,7 +100,8 @@ namespace LELEngine.Rendering
 
 		#region InternalFields
 
-		internal readonly List<RendererPart> Members = new List<RendererPart>();
+		// The frame's parts in the bucket: their places among the gathered parts (GpuScene.candidates).
+		internal readonly List<int> Members = new List<int>();
 
 		#endregion
 	}
@@ -200,8 +201,7 @@ namespace LELEngine.Rendering
 		private readonly List<OpaqueBucket> ownPassBuckets = new List<OpaqueBucket>();
 		private readonly List<RendererPart> ownPassParts = new List<RendererPart>();
 		private readonly List<RendererPart> perObject = new List<RendererPart>();
-		private readonly List<RendererPart> unbucketed = new List<RendererPart>();
-		private readonly List<RendererPart> parts = new List<RendererPart>();
+		private readonly List<int> unbucketed = new List<int>();
 		private readonly List<Material> materials = new List<Material>();
 		private readonly Dictionary<Material, int> materialIndices = new Dictionary<Material, int>();
 		private readonly CullView cameraView = new CullView();
@@ -209,8 +209,22 @@ namespace LELEngine.Rendering
 		private GpuInstance[] instances = new GpuInstance[256];
 		private Matrix4[] previousModels = new Matrix4[256];
 
-		// The renderer of every instance while the tables are written (cleared after: no renderer is kept alive).
-		private MeshRenderer[] slotRenderers = new MeshRenderer[256];
+		// The frame's sub-meshes that may be in the tables, gathered on all cores (a list per run of renderers, then in
+		// order in one array), with what writing them needs; cleared after the build (no renderer is kept alive).
+		private Candidate[] candidates = new Candidate[256];
+		private List<Candidate>[] runs = Array.Empty<List<Candidate>>();
+
+		// Per renderer of the frame's list, gathered with its parts: its mesh (the drawn one after the gathering), whether
+		// it is mirrored, its world, normal and last frame's matrices. Only those of renderers with parts are written.
+		private Mesh[] rendererMeshes = new Mesh[256];
+		private bool[] rendererMirrored = new bool[256];
+		private Matrix4[] rendererModels = new Matrix4[256];
+		private Matrix4[] rendererNormals = new Matrix4[256];
+		private Matrix4[] rendererPrevious = new Matrix4[256];
+
+		// Per instance: its part among the candidates and its bucket (-1 none).
+		private int[] slotCandidates = new int[256];
+		private int[] slotBuckets = new int[256];
 		private GpuMaterial[] materialData = new GpuMaterial[64];
 		private GpuBuffer instanceBuffer;
 		private GpuBuffer materialBuffer;
@@ -259,16 +273,35 @@ namespace LELEngine.Rendering
 			// Index 0: no material (the standard defaults); before the parts, as Facts numbers the materials as they come.
 			materials.Add(null);
 			FrameProfiler.Scope collect = FrameProfiler.Begin("collect, buckets");
-			RendererPart.CollectOpaque(renderers, parts);
-			foreach (RendererPart part in parts)
+			int candidateCount = Gather(renderers);
+			// What follows reads the gathered array, in order, on this thread: the meshes' uploads (GeometryPool), the
+			// materials' facts and the buckets.
+			int stamp = Material.NewStamp();
+			for (int c = 0; c < candidateCount; c++)
 			{
-				MeshRenderer renderer = part.Renderer;
-				if (!GeometryPool.Prepare(renderer.DrawnMesh))
+				ref Candidate candidate = ref candidates[c];
+				Material material = candidate.Material;
+				// Transparent sub-meshes draw per object in the transparent pass (as MeshRenderer.IsSubMeshTransparent).
+				if (material != null && material.IsTransparentIn(stamp))
 				{
 					continue;
 				}
 
-				Material material = part.Material;
+				int slot = candidate.Slot;
+				Mesh mesh = rendererMeshes[slot];
+				if (rendererMirrored[slot])
+				{
+					// The renderer's drawn mesh (MeshRenderer.DrawnMesh), made on this thread when first asked.
+					mesh = mesh.Mirrored;
+					rendererMeshes[slot] = mesh;
+					rendererMirrored[slot] = false;
+				}
+
+				if (!GeometryPool.Prepare(mesh))
+				{
+					continue;
+				}
+
 				if (material != null)
 				{
 					Facts(material);
@@ -276,9 +309,10 @@ namespace LELEngine.Rendering
 
 				ShaderProgram program = material?.gpuProgram;
 				// A renderer with shader values of its own (a property block) draws with them, one by one.
-				ShaderProgram instanced = renderer.HasPropertyBlock ? null : material?.gpuInstanced;
+				ShaderProgram instanced = candidate.PropertyBlock ? null : material?.gpuInstanced;
 				if (instanced == null)
 				{
+					var part = new RendererPart(candidate.Renderer, candidate.SubMesh);
 					if (program != null && (program.RenderState.CustomGeometryPrepass || program.RenderState.CustomShadowCaster))
 					{
 						// Its shader draws a depth pass itself: the tables' depth draws would place its raw mesh, so
@@ -289,7 +323,7 @@ namespace LELEngine.Rendering
 					}
 
 					// Depth passes still draw it from the tables; the opaque pass draws it per object.
-					unbucketed.Add(part);
+					unbucketed.Add(c);
 					if (program != null)
 					{
 						perObject.Add(part);
@@ -298,10 +332,8 @@ namespace LELEngine.Rendering
 					continue;
 				}
 
-				Bucket(instanced, material.gpuOnlyStandard ? null : material, renderer.ReceiveShadows, renderer.ReceiveGI).Members.Add(part);
+				Bucket(instanced, material.gpuOnlyStandard ? null : material, candidate.ReceiveShadows, candidate.ReceiveGI).Members.Add(c);
 			}
-
-			parts.Clear();
 
 			// The buckets with G-buffer maps go after the instances drawn one by one (in their order), and the buckets
 			// whose shader draws a depth pass itself last.
@@ -342,40 +374,42 @@ namespace LELEngine.Rendering
 			{
 				Array.Resize(ref instances, Math.Max(count, instances.Length * 2));
 				Array.Resize(ref previousModels, instances.Length);
-			}
-
-			if (slotRenderers.Length < instances.Length)
-			{
-				slotRenderers = new MeshRenderer[instances.Length];
+				slotCandidates = new int[instances.Length];
+				slotBuckets = new int[instances.Length];
 			}
 
 			collect.Dispose();
 			FrameProfiler.Scope writing = FrameProfiler.Begin("instances written");
+			// Every instance's place: the buckets in order, the parts without a bucket before the first bucket with maps.
 			int index = 0;
 			for (int b = 0; b < activeBuckets.Count; b++)
 			{
 				if (b == plainBuckets)
 				{
-					WriteUnbucketed(ref index);
+					PlaceUnbucketed(ref index);
 				}
 
 				OpaqueBucket bucket = activeBuckets[b];
 				bucket.Start = index;
 				bucket.Count = bucket.Members.Count;
-				foreach (RendererPart part in bucket.Members)
+				foreach (int member in bucket.Members)
 				{
-					Write(index++, part, b);
+					slotCandidates[index] = member;
+					slotBuckets[index++] = b;
 				}
 			}
 
 			if (plainBuckets == activeBuckets.Count)
 			{
-				WriteUnbucketed(ref index);
+				PlaceUnbucketed(ref index);
 			}
 
 			plainGeometryCount = plainBuckets < activeBuckets.Count ? activeBuckets[plainBuckets].Start : index;
 			plainShadowCount = firstOwnPassBucket < activeBuckets.Count ? activeBuckets[firstOwnPassBucket].Start : index;
-			WriteMatrices(index);
+			WriteInstances(index);
+			// No renderer, material or mesh of the scene is kept past the build.
+			Array.Clear(candidates, 0, candidateCount);
+			Array.Clear(rendererMeshes, 0, renderers.Count);
 			InstanceCount = index;
 			Active = index > 0;
 			cameraCulled = false;
@@ -560,40 +594,172 @@ namespace LELEngine.Rendering
 			return bucket;
 		}
 
-		private void WriteUnbucketed(ref int index)
+		private void PlaceUnbucketed(ref int index)
 		{
-			foreach (RendererPart part in unbucketed)
+			foreach (int member in unbucketed)
 			{
-				Write(index++, part, -1);
+				slotCandidates[index] = member;
+				slotBuckets[index++] = -1;
 			}
 		}
 
-		// Everything of an instance but its matrices (WriteMatrices puts those in after, on all cores).
-		private void Write(int index, RendererPart part, int bucket)
+		// Renderers are gathered in runs of this many, a run on a core (on this thread alone below AllCoresFrom).
+		private const int RunLength = 256;
+
+		// From this many renderers (or instances) on the gathering and the writing run on all cores.
+		private const int AllCoresFrom = 2048;
+
+		// Gathers the renderers' sub-meshes with indices into the candidates, in the renderers' order, with every renderer's
+		// mesh, matrices and last frame's matrix; on all cores, each renderer read by one of them (nothing but the run's own
+		// list and the renderer's own places is written, and the motion's record of the renderer). Returns how many.
+		private int Gather(IReadOnlyList<MeshRenderer> renderers)
 		{
-			MeshRenderer renderer = part.Renderer;
-			Mesh mesh = renderer.DrawnMesh;
-			SubMesh range = mesh.SubMeshes[part.SubMesh];
-			Material material = part.Material;
-			if (material != null)
+			int count = renderers.Count;
+			if (rendererMeshes.Length < count)
 			{
-				Facts(material);
+				int length = Math.Max(count, rendererMeshes.Length * 2);
+				rendererMeshes = new Mesh[length];
+				rendererMirrored = new bool[length];
+				rendererModels = new Matrix4[length];
+				rendererNormals = new Matrix4[length];
+				rendererPrevious = new Matrix4[length];
 			}
 
-			slotRenderers[index] = renderer;
-			instances[index] = new GpuInstance
+			int runCount = (count + RunLength - 1) / RunLength;
+			if (runs.Length < runCount)
 			{
-				BoundsMin = new Vector4(mesh.BoundsMin, 0f),
-				BoundsMax = new Vector4(mesh.BoundsMax, 0f),
-				IndexCount = (uint)range.IndexCount,
-				FirstIndex = (uint)(mesh.PoolFirstIndex + range.FirstIndex),
-				BaseVertex = (uint)mesh.PoolBaseVertex,
-				// As MeshRenderer.IsSubMeshShadowCaster: no material, or its state casts.
-				Flags = renderer.CastShadows && (material == null || material.gpuCastsShadows) ? CastsShadowsFlag : 0u,
-				Material = material == null ? 0u : (uint)material.gpuIndex,
-				Bucket = bucket < 0 ? uint.MaxValue : (uint)bucket,
-				LayerBit = 1u << (renderer.gameObject.layer & 31)
-			};
+				int had = runs.Length;
+				Array.Resize(ref runs, runCount);
+				for (int i = had; i < runCount; i++)
+				{
+					runs[i] = new List<Candidate>();
+				}
+			}
+
+			if (count < AllCoresFrom)
+			{
+				for (int run = 0; run < runCount; run++)
+				{
+					GatherRun(renderers, run);
+				}
+			}
+			else
+			{
+				System.Threading.Tasks.Parallel.For(0, runCount, run => GatherRun(renderers, run));
+			}
+
+			int total = 0;
+			for (int run = 0; run < runCount; run++)
+			{
+				total += runs[run].Count;
+			}
+
+			if (candidates.Length < total)
+			{
+				candidates = new Candidate[Math.Max(total, candidates.Length * 2)];
+			}
+
+			int at = 0;
+			for (int run = 0; run < runCount; run++)
+			{
+				List<Candidate> list = runs[run];
+				list.CopyTo(candidates, at);
+				at += list.Count;
+				list.Clear();
+			}
+
+			return total;
+		}
+
+		private void GatherRun(IReadOnlyList<MeshRenderer> renderers, int run)
+		{
+			List<Candidate> list = runs[run];
+			int end = Math.Min(renderers.Count, (run + 1) * RunLength);
+			for (int slot = run * RunLength; slot < end; slot++)
+			{
+				MeshRenderer renderer = renderers[slot];
+				Mesh mesh = renderer.Mesh;
+				if (mesh == null)
+				{
+					continue;
+				}
+
+				int before = list.Count;
+				Candidate candidate = new Candidate
+				{
+					Renderer = renderer,
+					Slot = slot,
+					LayerBit = 1u << (renderer.gameObject.layer & 31),
+					CastShadows = renderer.CastShadows,
+					PropertyBlock = renderer.HasPropertyBlock,
+					ReceiveShadows = renderer.ReceiveShadows,
+					ReceiveGI = renderer.ReceiveGI
+				};
+				for (int i = 0; i < mesh.SubMeshCount; i++)
+				{
+					if (mesh.SubMeshes[i].IndexCount > 0)
+					{
+						candidate.SubMesh = i;
+						candidate.Material = renderer.GetMaterial(i);
+						list.Add(candidate);
+					}
+				}
+
+				if (list.Count == before)
+				{
+					continue;
+				}
+
+				// The mirrored copy (MeshRenderer.DrawnMesh) is made on the main thread when the mesh is prepared.
+				rendererMeshes[slot] = mesh;
+				rendererMirrored[slot] = renderer.IsMirrored;
+				Matrix4 model = renderer.transform.LocalToWorld;
+				rendererModels[slot] = model;
+				rendererNormals[slot] = NormalMatrix(model);
+				rendererPrevious[slot] = motion != null ? motion.GetPrevious(renderer, model) : model;
+			}
+		}
+
+		// Every instance from its part's gathered facts, on all cores (each instance's own place is written).
+		private void WriteInstances(int count)
+		{
+			if (count < AllCoresFrom)
+			{
+				WriteInstances(0, count);
+			}
+			else
+			{
+				System.Threading.Tasks.Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, count, 512), range => WriteInstances(range.Item1, range.Item2));
+			}
+		}
+
+		private void WriteInstances(int from, int to)
+		{
+			for (int index = from; index < to; index++)
+			{
+				ref Candidate candidate = ref candidates[slotCandidates[index]];
+				int slot = candidate.Slot;
+				Mesh mesh = rendererMeshes[slot];
+				SubMesh range = mesh.SubMeshes[candidate.SubMesh];
+				Material material = candidate.Material;
+				int bucket = slotBuckets[index];
+				instances[index] = new GpuInstance
+				{
+					Model = rendererModels[slot],
+					NormalMatrix = rendererNormals[slot],
+					BoundsMin = new Vector4(mesh.BoundsMin, 0f),
+					BoundsMax = new Vector4(mesh.BoundsMax, 0f),
+					IndexCount = (uint)range.IndexCount,
+					FirstIndex = (uint)(mesh.PoolFirstIndex + range.FirstIndex),
+					BaseVertex = (uint)mesh.PoolBaseVertex,
+					// As MeshRenderer.IsSubMeshShadowCaster: no material, or its state casts.
+					Flags = candidate.CastShadows && (material == null || material.gpuCastsShadows) ? CastsShadowsFlag : 0u,
+					Material = material == null ? 0u : (uint)material.gpuIndex,
+					Bucket = bucket < 0 ? uint.MaxValue : (uint)bucket,
+					LayerBit = candidate.LayerBit
+				};
+				previousModels[index] = rendererPrevious[slot];
+			}
 		}
 
 		/// <summary>
@@ -625,41 +791,6 @@ namespace LELEngine.Rendering
 			Vector3 b2 = Vector3.Cross(r0, r1) * scale;
 			Vector3 t = model.Row3.Xyz;
 			return new Matrix4(new Vector4(b0, -Vector3.Dot(t, b0)), new Vector4(b1, -Vector3.Dot(t, b1)), new Vector4(b2, -Vector3.Dot(t, b2)), new Vector4(0f, 0f, 0f, 1f));
-		}
-
-		// Every instance's world matrix and normal matrix, the parts' transforms read on all cores (nothing is written but
-		// each instance's own matrices), then last frame's matrices in order (the motion's record).
-		private void WriteMatrices(int count)
-		{
-			if (count < 2048)
-			{
-				for (int i = 0; i < count; i++)
-				{
-					Matrix4 model = slotRenderers[i].transform.LocalToWorld;
-					instances[i].Model = model;
-					instances[i].NormalMatrix = NormalMatrix(model);
-				}
-			}
-			else
-			{
-				System.Threading.Tasks.Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, count, 512), range =>
-				{
-					for (int i = range.Item1; i < range.Item2; i++)
-					{
-						Matrix4 model = slotRenderers[i].transform.LocalToWorld;
-						instances[i].Model = model;
-						instances[i].NormalMatrix = NormalMatrix(model);
-					}
-				});
-			}
-
-			for (int i = 0; i < count; i++)
-			{
-				Matrix4 model = instances[i].Model;
-				previousModels[i] = motion != null ? motion.GetPrevious(slotRenderers[i], model) : model;
-			}
-
-			Array.Clear(slotRenderers, 0, count);
 		}
 
 		// Builds of every GPU scene, counted: a material's facts belong to one (Material.gpuBuild).
@@ -837,6 +968,23 @@ namespace LELEngine.Rendering
 			public uint Bucket;
 			public uint LayerBit;
 			public uint Unused1;
+		}
+
+		// A sub-mesh with indices of a renderer of the frame's list, gathered on all cores with what deciding and writing
+		// its instance needs, so that the steps in order read this array and not the renderers.
+		private struct Candidate
+		{
+			public MeshRenderer Renderer;
+			public Material Material;
+
+			// The renderer's place in the frame's list (its matrices and mesh in the renderers' arrays).
+			public int Slot;
+			public int SubMesh;
+			public uint LayerBit;
+			public bool CastShadows;
+			public bool PropertyBlock;
+			public bool ReceiveShadows;
+			public bool ReceiveGI;
 		}
 
 		[StructLayout(LayoutKind.Sequential)]

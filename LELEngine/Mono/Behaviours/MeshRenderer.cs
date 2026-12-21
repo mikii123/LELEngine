@@ -157,6 +157,11 @@ public sealed class MeshRenderer : Behaviour
 	[System.NonSerialized] internal int cullStamp;
 	[System.NonSerialized] internal bool cullVisible;
 
+	// Last frame's world matrix for each view that draws it (Rendering.ObjectMotion): the first view's here, any more in
+	// the array.
+	[System.NonSerialized] internal LELEngine.Rendering.ObjectMotion.Record motionRecord;
+	[System.NonSerialized] internal LELEngine.Rendering.ObjectMotion.Record[] motionRecords;
+
 	// forceRenderingOff's value; never saved.
 	[System.NonSerialized] private bool renderingOff;
 
@@ -179,7 +184,7 @@ public sealed class MeshRenderer : Behaviour
 	[System.NonSerialized] internal StaticBatch ownBatch;
 
 	/// <summary>Sub-meshes to consider (a renderer without a mesh still reports its material).</summary>
-	private int PartCount => mesh != null ? mesh.SubMeshCount : 1;
+	internal int PartCount => mesh != null ? mesh.SubMeshCount : 1;
 
 	#endregion
 

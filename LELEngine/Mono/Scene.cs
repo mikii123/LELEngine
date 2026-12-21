@@ -1280,15 +1280,124 @@ namespace LELEngine
 			dirty = false;
 			ListsGeneration++;
 			int activityPass = ++activityPasses;
-			var newRunning = new List<Behaviour>(components.Count);
-			var newUpdating = new List<Behaviour>();
-			var newLateUpdating = new List<Behaviour>();
-			var newFixedUpdating = new List<Behaviour>();
-			var newRenderers = new List<MeshRenderer>();
-			var newCameras = new List<Camera>();
-			var newLights = new List<DirectionalLight>();
-			foreach (Behaviour component in components)
+
+			// The components are looked at in runs, on all cores from RebuildAllCoresFrom on (a scene of thousands of
+			// objects whose activity changes every frame rebuilt for milliseconds on one); the runs' lists are joined in
+			// order. Only the components' and their objects' fields are read, and each object's activity memo written.
+			int count = components.Count;
+			int runCount = (count + RebuildRun - 1) / RebuildRun;
+			while (rebuildRuns.Count < runCount)
 			{
+				rebuildRuns.Add(new RebuildRunLists());
+			}
+
+			if (count < RebuildAllCoresFrom)
+			{
+				for (int run = 0; run < runCount; run++)
+				{
+					RebuildRunOf(run, activityPass);
+				}
+			}
+			else
+			{
+				System.Threading.Tasks.Parallel.For(0, runCount, run => RebuildRunOf(run, activityPass));
+			}
+
+			int runningCount = 0, updatingCount = 0, lateCount = 0, fixedCount = 0, rendererCount = 0, cameraCount = 0, lightCount = 0;
+			for (int run = 0; run < runCount; run++)
+			{
+				RebuildRunLists lists = rebuildRuns[run];
+				runningCount += lists.Running.Count;
+				updatingCount += lists.Updating.Count;
+				lateCount += lists.LateUpdating.Count;
+				fixedCount += lists.FixedUpdating.Count;
+				rendererCount += lists.Renderers.Count;
+				cameraCount += lists.Cameras.Count;
+				lightCount += lists.Lights.Count;
+			}
+
+			var newRunning = new List<Behaviour>(runningCount);
+			var newUpdating = new List<Behaviour>(updatingCount);
+			var newLateUpdating = new List<Behaviour>(lateCount);
+			var newFixedUpdating = new List<Behaviour>(fixedCount);
+			var newRenderers = new List<MeshRenderer>(rendererCount);
+			var newCameras = new List<Camera>(cameraCount);
+			var newLights = new List<DirectionalLight>(lightCount);
+			for (int run = 0; run < runCount; run++)
+			{
+				RebuildRunLists lists = rebuildRuns[run];
+				newRunning.AddRange(lists.Running);
+				newUpdating.AddRange(lists.Updating);
+				newLateUpdating.AddRange(lists.LateUpdating);
+				newFixedUpdating.AddRange(lists.FixedUpdating);
+				newRenderers.AddRange(lists.Renderers);
+				newCameras.AddRange(lists.Cameras);
+				newLights.AddRange(lists.Lights);
+			}
+
+			// The running list's kinds for the passes (Rendering.BehaviourIndex), from what the runs found: the passes would
+			// look at every component again for them.
+			Rendering.BehaviourIndex index = Rendering.BehaviourIndex.Fresh(newRunning);
+			for (int run = 0; run < runCount; run++)
+			{
+				RebuildRunLists lists = rebuildRuns[run];
+				foreach (Behaviour listed in lists.Listed)
+				{
+					index.Add(listed);
+				}
+
+				lists.Clear();
+			}
+
+			// New list instances: callers iterating the previous lists (Update loops) stay valid.
+			running = newRunning;
+			updating = newUpdating;
+			lateUpdating = newLateUpdating;
+			fixedUpdating = newFixedUpdating;
+			renderers = newRenderers;
+			cameras = newCameras;
+			directionalLights = newLights;
+			mainLight = newLights.Count > 0 ? newLights[0] : null;
+		}
+
+		// RebuildIfDirty's runs of components, and the count from which they go on all cores.
+		private const int RebuildRun = 1024;
+		private const int RebuildAllCoresFrom = 4096;
+		private readonly List<RebuildRunLists> rebuildRuns = new List<RebuildRunLists>();
+
+		private sealed class RebuildRunLists
+		{
+			public readonly List<Behaviour> Running = new List<Behaviour>();
+			public readonly List<Behaviour> Updating = new List<Behaviour>();
+			public readonly List<Behaviour> LateUpdating = new List<Behaviour>();
+			public readonly List<Behaviour> FixedUpdating = new List<Behaviour>();
+			public readonly List<MeshRenderer> Renderers = new List<MeshRenderer>();
+			public readonly List<Camera> Cameras = new List<Camera>();
+			public readonly List<DirectionalLight> Lights = new List<DirectionalLight>();
+
+			// The running ones the passes' index lists (Rendering.BehaviourIndex.Listed).
+			public readonly List<Behaviour> Listed = new List<Behaviour>();
+
+			public void Clear()
+			{
+				Listed.Clear();
+				Running.Clear();
+				Updating.Clear();
+				LateUpdating.Clear();
+				FixedUpdating.Clear();
+				Renderers.Clear();
+				Cameras.Clear();
+				Lights.Clear();
+			}
+		}
+
+		private void RebuildRunOf(int run, int activityPass)
+		{
+			RebuildRunLists lists = rebuildRuns[run];
+			int end = Math.Min(components.Count, (run + 1) * RebuildRun);
+			for (int i = run * RebuildRun; i < end; i++)
+			{
+				Behaviour component = components[i];
 				if (component.dead)
 				{
 					continue;
@@ -1296,21 +1405,26 @@ namespace LELEngine
 
 				if (component.enableCalled)
 				{
-					newRunning.Add(component);
+					lists.Running.Add(component);
+					if (Rendering.BehaviourIndex.Listed(component))
+					{
+						lists.Listed.Add(component);
+					}
+
 					Behaviour.FrameCallbacks callbacks = component.Callbacks;
 					if ((callbacks & Behaviour.FrameCallbacks.Update) != 0)
 					{
-						newUpdating.Add(component);
+						lists.Updating.Add(component);
 					}
 
 					if ((callbacks & Behaviour.FrameCallbacks.LateUpdate) != 0)
 					{
-						newLateUpdating.Add(component);
+						lists.LateUpdating.Add(component);
 					}
 
 					if ((callbacks & Behaviour.FrameCallbacks.FixedUpdate) != 0)
 					{
-						newFixedUpdating.Add(component);
+						lists.FixedUpdating.Add(component);
 					}
 				}
 
@@ -1324,26 +1438,16 @@ namespace LELEngine
 				switch (component)
 				{
 					case MeshRenderer renderer:
-						newRenderers.Add(renderer);
+						lists.Renderers.Add(renderer);
 						break;
 					case Camera cam:
-						newCameras.Add(cam);
+						lists.Cameras.Add(cam);
 						break;
 					case DirectionalLight dir:
-						newLights.Add(dir);
+						lists.Lights.Add(dir);
 						break;
 				}
 			}
-
-			// New list instances: callers iterating the previous lists (Update loops) stay valid.
-			running = newRunning;
-			updating = newUpdating;
-			lateUpdating = newLateUpdating;
-			fixedUpdating = newFixedUpdating;
-			renderers = newRenderers;
-			cameras = newCameras;
-			directionalLights = newLights;
-			mainLight = newLights.Count > 0 ? newLights[0] : null;
 		}
 
 		private static readonly string[] CallbackScopes = { "Awake", "OnEnable", "Start", "OnDisable", "OnDestroy", "OnValidate" };

@@ -837,6 +837,27 @@ namespace LELEngine.Shaders
 		[NonSerialized] internal bool gpuCastsShadows;
 		[NonSerialized] internal int gpuIndex;
 
+		// IsTransparent as of the stamp transparentStamp (IsTransparentIn): the passes over a frame's renderers ask it for
+		// every renderer, it is worked out once a pass (the queue goes through the keyword variant).
+		[NonSerialized] private int transparentStamp;
+		[NonSerialized] private bool transparentKept;
+		private static int stamps;
+
+		/// <summary>A new stamp for <see cref="IsTransparentIn" />: one for each pass over the renderers. Main thread.</summary>
+		internal static int NewStamp() => ++stamps;
+
+		/// <summary><see cref="IsTransparent" />, worked out once per stamp (<see cref="NewStamp" />). Main thread.</summary>
+		internal bool IsTransparentIn(int stamp)
+		{
+			if (transparentStamp != stamp)
+			{
+				transparentStamp = stamp;
+				transparentKept = IsTransparent;
+			}
+
+			return transparentKept;
+		}
+
 		private List<string> GetKeywords(ShaderProgram shader)
 		{
 			var result = new List<string>();
