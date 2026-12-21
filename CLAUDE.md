@@ -60,7 +60,9 @@
   On the NVIDIA card small test scenes run at 1000+ fps with vsync off, so
   frame-count based automation (`exitframe`, `dumpframe`) covers well under a second: prefer `exitseconds=S` and
   `dump=1 dumpafter=S` for anything time dependent.
-- Never run `git commit` or `git push`; the user does that.
+- Engine work is committed and pushed to `master` like a project's own work, in the submodule of the project it was
+  made for, and that project's submodule pointer is committed and pushed after it (the user, 2026-12-21: the old rule
+  "never commit or push, the user does" was wrong). Commit messages name engine features, never a game.
 - `dotnet publish LELEngine.Editor -c Release -r <rid>` gives an editor ready to build games: the player is published
   by its own `dotnet publish` processes (target `PublishPlayer`) for `PlayerRuntimeIdentifier` (default the editor's
   RID) twice: framework-dependent into `Player/`, self-contained into `PlayerSelfContained/`
