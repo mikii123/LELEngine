@@ -36,6 +36,20 @@ namespace LELEngine.Rendering
 		}
 
 		/// <summary>
+		///     Lets go of a list's index. A list that lives on (a static scratch list refilled while several scenes are
+		///     loaded) keeps its index, and the index the behaviours it last sorted out, until it is used again: its owner
+		///     forgets it once it holds nothing more, or the index would keep the last play mode's objects, and the
+		///     scripts' old assembly behind them, past a script reload.
+		/// </summary>
+		public static void Forget(IReadOnlyList<Behaviour> behaviours)
+		{
+			if (behaviours != null)
+			{
+				Indices.Remove(behaviours);
+			}
+		}
+
+		/// <summary>
 		///     The index of a list whose maker sorts it itself (a scene's rebuild, which looks at every component anyway, on
 		///     all cores): emptied and marked current for the list as it is; the caller fills it.
 		/// </summary>

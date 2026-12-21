@@ -15,6 +15,18 @@
     (`UIRuntime.CollectDocuments`). `Rendering/BehaviourIndex`: the list sorted once by kind (by list, weakly), again
     when `ListsGeneration` or the list's length changed; every check of before is still made per item. The lists come
     from `SceneManager.GetRenderLists` (a scene's lists are new instances at every rebuild).
+  - Found after it (2026-12-21, the user's leak report after a script reload: "GC roots that hold the old scripts ...
+    static UIRuntime.frameBehaviours -> List<Behaviour> (dependent handle) -> BehaviourIndex.Cameras -> ..."):
+    an index lives as long as its list, and two lists were static scratch lists refilled while several scenes play
+    (a game's DontDestroyOnLoad scene after a scene change): `UIRuntime.frameBehaviours` (the UI's input over every
+    playing scene) and `SceneManager.combinedBehaviours` (the render lists). Emptied after use, their indices still held
+    the cameras, documents, trails and custom renderers they last sorted out, and the scripts' old assembly behind
+    them, past play mode and a script reload. Now the UI's input takes each scene's documents from the scene's own list
+    (`UIRuntime.AddDocuments`, then one stable sort by order: the same order as before) and has no scratch list; the
+    combined render lists are emptied and their index forgotten (`BehaviourIndex.Forget`, `SceneManager.ReleaseCombined`)
+    as soon as one scene or none is loaded again and when every scene is unloaded. Verified on a scratch project
+    (`-executeMethod`): two playing scenes, a camera in one, the UI's input over both or the combined lists sorted out,
+    the scenes unloaded: the camera still referenced on the build before (3 of 3 cases), let go after (3 of 3).
   - `Transform.LocalMatrix`: scale x rotation x translation put together at once (the rotation's rows times the scale,
     the position below) instead of two 4 x 4 products: the same numbers (the products add only zeros), a fraction of
     the work; `LocalToWorld` is built from it up the hierarchy at every read.

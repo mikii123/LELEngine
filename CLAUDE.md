@@ -300,7 +300,7 @@
   statistics, `GraphicsContext.TryGetPresentStatistics`: frames shown twice, frames never shown).
 - `notes/profiling/many-objects-cpu.md`: scenes of thousands of objects (2026-12-21): callbacks only to the classes
   that have them (`Behaviour.Callbacks`, the scene's callback lists), the passes' kinds sorted once
-  (`BehaviourIndex`), local matrices put together at once, the GPU scene's matrices on all cores, the keyword
-  lookup; the passes over every renderer or component as facts read on all cores and decisions in order (the GPU
+  (`BehaviourIndex`; no static scratch list keeps an index past play mode: `Forget`), local matrices put together at
+  once, the GPU scene's matrices on all cores, the keyword lookup; the passes over every renderer or component as facts read on all cores and decisions in order (the GPU
   scene's gathering, `Partition`, the scene's list rebuild), last frame's matrices kept in the renderers; reading frame
   times on a machine that is busy or hot; a CPU sampling recipe (`dotnet-trace`).
