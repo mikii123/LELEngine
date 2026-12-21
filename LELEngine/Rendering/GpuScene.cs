@@ -208,6 +208,9 @@ namespace LELEngine.Rendering
 		private readonly CullView shadowView = new CullView();
 		private GpuInstance[] instances = new GpuInstance[256];
 		private Matrix4[] previousModels = new Matrix4[256];
+
+		// The renderer of every instance while the tables are written (cleared after: no renderer is kept alive).
+		private MeshRenderer[] slotRenderers = new MeshRenderer[256];
 		private GpuMaterial[] materialData = new GpuMaterial[64];
 		private GpuBuffer instanceBuffer;
 		private GpuBuffer materialBuffer;
@@ -252,6 +255,7 @@ namespace LELEngine.Rendering
 		private void BuildTables(IReadOnlyList<MeshRenderer> renderers)
 		{
 			EndFrame();
+			FrameProfiler.Scope collect = FrameProfiler.Begin("collect, buckets");
 			RendererPart.CollectOpaque(renderers, parts);
 			foreach (RendererPart part in parts)
 			{
@@ -333,6 +337,13 @@ namespace LELEngine.Rendering
 				Array.Resize(ref previousModels, instances.Length);
 			}
 
+			if (slotRenderers.Length < instances.Length)
+			{
+				slotRenderers = new MeshRenderer[instances.Length];
+			}
+
+			collect.Dispose();
+			FrameProfiler.Scope writing = FrameProfiler.Begin("instances written");
 			int index = 0;
 			for (int b = 0; b < activeBuckets.Count; b++)
 			{
@@ -357,15 +368,20 @@ namespace LELEngine.Rendering
 
 			plainGeometryCount = plainBuckets < activeBuckets.Count ? activeBuckets[plainBuckets].Start : index;
 			plainShadowCount = firstOwnPassBucket < activeBuckets.Count ? activeBuckets[firstOwnPassBucket].Start : index;
+			WriteMatrices(index);
 			InstanceCount = index;
 			Active = index > 0;
 			cameraCulled = false;
+			writing.Dispose();
 			if (!Active)
 			{
 				return;
 			}
 
-			Upload();
+			using (FrameProfiler.Begin("upload"))
+			{
+				Upload();
+			}
 			if (!reported)
 			{
 				reported = true;
@@ -545,17 +561,15 @@ namespace LELEngine.Rendering
 			}
 		}
 
+		// Everything of an instance but its matrices (WriteMatrices puts those in after, on all cores).
 		private void Write(int index, RendererPart part, int bucket)
 		{
 			MeshRenderer renderer = part.Renderer;
 			Mesh mesh = renderer.DrawnMesh;
 			SubMesh range = mesh.SubMeshes[part.SubMesh];
-			Matrix4 model = renderer.transform.LocalToWorld;
-			previousModels[index] = motion != null ? motion.GetPrevious(renderer, model) : model;
+			slotRenderers[index] = renderer;
 			instances[index] = new GpuInstance
 			{
-				Model = model,
-				NormalMatrix = NormalMatrix(model),
 				BoundsMin = new Vector4(mesh.BoundsMin, 0f),
 				BoundsMax = new Vector4(mesh.BoundsMax, 0f),
 				IndexCount = (uint)range.IndexCount,
@@ -574,7 +588,64 @@ namespace LELEngine.Rendering
 		/// </summary>
 		private static Matrix4 NormalMatrix(Matrix4 model)
 		{
-			return Math.Abs(model.Determinant) < 1e-30f ? Matrix4.Identity : Matrix4.Transpose(model.Inverted());
+			if (model.Row0.W != 0f || model.Row1.W != 0f || model.Row2.W != 0f || model.Row3.W != 1f)
+			{
+				return Math.Abs(model.Determinant) < 1e-30f ? Matrix4.Identity : Matrix4.Transpose(model.Inverted());
+			}
+
+			// An affine matrix (every transform's): the inverse of its 3 x 3 from the rows' cross products, the translation's
+			// part from that; a fraction of a general 4 x 4 inverse, the same matrix.
+			Vector3 r0 = model.Row0.Xyz;
+			Vector3 r1 = model.Row1.Xyz;
+			Vector3 r2 = model.Row2.Xyz;
+			Vector3 c0 = Vector3.Cross(r1, r2);
+			float determinant = Vector3.Dot(r0, c0);
+			if (Math.Abs(determinant) < 1e-30f)
+			{
+				return Matrix4.Identity;
+			}
+
+			float scale = 1f / determinant;
+			Vector3 b0 = c0 * scale;
+			Vector3 b1 = Vector3.Cross(r2, r0) * scale;
+			Vector3 b2 = Vector3.Cross(r0, r1) * scale;
+			Vector3 t = model.Row3.Xyz;
+			return new Matrix4(new Vector4(b0, -Vector3.Dot(t, b0)), new Vector4(b1, -Vector3.Dot(t, b1)), new Vector4(b2, -Vector3.Dot(t, b2)), new Vector4(0f, 0f, 0f, 1f));
+		}
+
+		// Every instance's world matrix and normal matrix, the parts' transforms read on all cores (nothing is written but
+		// each instance's own matrices), then last frame's matrices in order (the motion's record).
+		private void WriteMatrices(int count)
+		{
+			if (count < 2048)
+			{
+				for (int i = 0; i < count; i++)
+				{
+					Matrix4 model = slotRenderers[i].transform.LocalToWorld;
+					instances[i].Model = model;
+					instances[i].NormalMatrix = NormalMatrix(model);
+				}
+			}
+			else
+			{
+				System.Threading.Tasks.Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, count, 512), range =>
+				{
+					for (int i = range.Item1; i < range.Item2; i++)
+					{
+						Matrix4 model = slotRenderers[i].transform.LocalToWorld;
+						instances[i].Model = model;
+						instances[i].NormalMatrix = NormalMatrix(model);
+					}
+				});
+			}
+
+			for (int i = 0; i < count; i++)
+			{
+				Matrix4 model = instances[i].Model;
+				previousModels[i] = motion != null ? motion.GetPrevious(slotRenderers[i], model) : model;
+			}
+
+			Array.Clear(slotRenderers, 0, count);
 		}
 
 		private int MaterialIndex(Material material)

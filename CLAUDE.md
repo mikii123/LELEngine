@@ -291,3 +291,7 @@
   through the CLI; the display's side per frame (scan line, DWM), fixed steps, teleports, CPU and GPU memory, the
   game's own values (`FrameProbes`); what the display showed of the presents (2026-12-19: the DXGI swapchain's
   statistics, `GraphicsContext.TryGetPresentStatistics`: frames shown twice, frames never shown).
+- `notes/profiling/many-objects-cpu.md`: scenes of thousands of objects (2026-12-21): callbacks only to the classes
+  that have them (`Behaviour.Callbacks`, the scene's callback lists), the passes' kinds sorted once
+  (`BehaviourIndex`), local matrices put together at once, the GPU scene's matrices on all cores, the keyword
+  lookup; what still costs per object; a CPU sampling recipe (`dotnet-trace`).

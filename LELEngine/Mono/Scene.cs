@@ -134,6 +134,17 @@ namespace LELEngine
 		private readonly List<(EngineObject Target, double Due, string Trace)> timedDestroys = new List<(EngineObject, double, string)>();
 
 		private List<Behaviour> running = new List<Behaviour>();
+
+		// Of the running components, in their order, those whose class has an Update / LateUpdate / FixedUpdate: the frame's
+		// loops go over these, not over every renderer of thousands that has none.
+		private List<Behaviour> updating = new List<Behaviour>();
+		private List<Behaviour> lateUpdating = new List<Behaviour>();
+		private List<Behaviour> fixedUpdating = new List<Behaviour>();
+		private List<Behaviour> frameLate;
+
+		/// <summary>Counts the rebuilds of every scene's lists (and changes of the loaded scenes): what caches a frame's lists checks.</summary>
+		internal static int ListsGeneration;
+
 		private List<MeshRenderer> renderers = new List<MeshRenderer>();
 
 		/// <summary>The enabled cameras on active objects, in component order.</summary>
@@ -802,13 +813,15 @@ namespace LELEngine
 				return;
 			}
 
-			List<Behaviour> fixedBatch = ActiveBehaviours as List<Behaviour>;
+			RebuildIfDirty();
+			List<Behaviour> fixedBatch = fixedUpdating;
 			using (FrameProfiler.Begin("FixedUpdate callbacks"))
 			{
 				bool profile = FrameProfiler.Enabled;
 				foreach (Behaviour component in fixedBatch)
 				{
-					if (!component.enableCalled || component.dead) continue;
+					// Only the classes that have a FixedUpdate: a scene of thousands of renderers called theirs for nothing.
+					if (!component.enableCalled || component.dead || (component.Callbacks & Behaviour.FrameCallbacks.FixedUpdate) == 0) continue;
 					long started = profile ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 					try
 					{
@@ -878,8 +891,20 @@ namespace LELEngine
 
 		private void UpdatePhase()
 		{
-			// The same components get LateUpdate: one added during Update waits for its Start.
-			frameActive = LifecycleStarted ? ActiveBehaviours as List<Behaviour> : null;
+			// The same components get LateUpdate: one added during Update waits for its Start. Each loop goes over the
+			// components whose class has that callback (in the running components' order).
+			if (LifecycleStarted)
+			{
+				RebuildIfDirty();
+				frameActive = updating;
+				frameLate = lateUpdating;
+			}
+			else
+			{
+				frameActive = null;
+				frameLate = null;
+			}
+
 			if (frameActive == null)
 			{
 				return;
@@ -888,7 +913,7 @@ namespace LELEngine
 			bool profile = FrameProfiler.Enabled;
 			foreach (Behaviour component in frameActive)
 			{
-				if (!component.enableCalled || component.dead) continue;
+				if (!component.enableCalled || component.dead || (component.Callbacks & Behaviour.FrameCallbacks.Update) == 0) continue;
 				long started = profile ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 				try
 				{
@@ -918,15 +943,15 @@ namespace LELEngine
 
 		private void LateUpdatePhase()
 		{
-			if (frameActive == null)
+			if (frameLate == null)
 			{
 				return;
 			}
 
 			bool profile = FrameProfiler.Enabled;
-			foreach (Behaviour component in frameActive)
+			foreach (Behaviour component in frameLate)
 			{
-				if (!component.enableCalled || component.dead) continue;
+				if (!component.enableCalled || component.dead || (component.Callbacks & Behaviour.FrameCallbacks.LateUpdate) == 0) continue;
 				long started = profile ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 				try
 				{
@@ -947,6 +972,7 @@ namespace LELEngine
 		private void EndFrame()
 		{
 			frameActive = null;
+			frameLate = null;
 			if (LifecycleStarted)
 			{
 				StartTimedDestroys();
@@ -1249,7 +1275,11 @@ namespace LELEngine
 
 			using FrameProfiler.Scope profiled = FrameProfiler.Begin("Scene lists rebuilt (every component looked at)");
 			dirty = false;
+			ListsGeneration++;
 			var newRunning = new List<Behaviour>(components.Count);
+			var newUpdating = new List<Behaviour>();
+			var newLateUpdating = new List<Behaviour>();
+			var newFixedUpdating = new List<Behaviour>();
 			var newRenderers = new List<MeshRenderer>();
 			var newCameras = new List<Camera>();
 			var newLights = new List<DirectionalLight>();
@@ -1263,6 +1293,21 @@ namespace LELEngine
 				if (component.enableCalled)
 				{
 					newRunning.Add(component);
+					Behaviour.FrameCallbacks callbacks = component.Callbacks;
+					if ((callbacks & Behaviour.FrameCallbacks.Update) != 0)
+					{
+						newUpdating.Add(component);
+					}
+
+					if ((callbacks & Behaviour.FrameCallbacks.LateUpdate) != 0)
+					{
+						newLateUpdating.Add(component);
+					}
+
+					if ((callbacks & Behaviour.FrameCallbacks.FixedUpdate) != 0)
+					{
+						newFixedUpdating.Add(component);
+					}
 				}
 
 				if (!component.isActiveAndEnabled)
@@ -1286,6 +1331,9 @@ namespace LELEngine
 
 			// New list instances: callers iterating the previous lists (Update loops) stay valid.
 			running = newRunning;
+			updating = newUpdating;
+			lateUpdating = newLateUpdating;
+			fixedUpdating = newFixedUpdating;
 			renderers = newRenderers;
 			cameras = newCameras;
 			directionalLights = newLights;

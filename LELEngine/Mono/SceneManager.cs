@@ -511,6 +511,7 @@ namespace LELEngine
 
 			loaded.Clear();
 			loadedSnapshot = Array.Empty<Scene>();
+			Scene.ListsGeneration++;
 			dontDestroyScene = null;
 			sceneAssets.Clear();
 			releaseCandidates.Clear();
@@ -933,6 +934,7 @@ namespace LELEngine
 			scene.Unload();
 			loaded.Remove(scene);
 			loadedSnapshot = loaded.ToArray();
+			Scene.ListsGeneration++;
 			if (sceneAssets.TryGetValue(scene, out IReadOnlyList<object> assets))
 			{
 				releaseCandidates.AddRange(assets);
@@ -966,6 +968,7 @@ namespace LELEngine
 		{
 			loaded.Add(scene);
 			loadedSnapshot = loaded.ToArray();
+			Scene.ListsGeneration++;
 		}
 
 		private static void SetActive(Scene scene)

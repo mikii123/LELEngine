@@ -25,7 +25,8 @@ namespace LELEngine.Rendering.Passes
 			RenderContext.Current = context;
 			try
 			{
-				foreach (Behaviour behaviour in context.Behaviours)
+				// Only the classes that have a PostRender (the frame's list sorted once, BehaviourIndex).
+				foreach (Behaviour behaviour in BehaviourIndex.Of(context.Behaviours).PostRendering)
 				{
 					behaviour.PostRender();
 					// A callback that ended the pass (a dispatch, a copy) leaves it open for the next one.

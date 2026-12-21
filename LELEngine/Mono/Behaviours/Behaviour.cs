@@ -49,6 +49,58 @@ namespace LELEngine
 		internal bool startCalled;
 		internal bool executeAlways;
 
+		/// <summary>The per-frame callbacks this component's class overrides (the scene calls only those).</summary>
+		internal FrameCallbacks Callbacks
+		{
+			get
+			{
+				if (callbacks == FrameCallbacks.Unknown)
+				{
+					callbacks = CallbacksOf(GetType());
+				}
+
+				return callbacks;
+			}
+		}
+
+		private FrameCallbacks callbacks;
+
+		[Flags]
+		internal enum FrameCallbacks : byte
+		{
+			Unknown = 0,
+			Known = 1,
+			Update = 2,
+			FixedUpdate = 4,
+			LateUpdate = 8,
+			PostRender = 16
+		}
+
+		// By class, looked up once: weakly, so that a game's script assembly can still be unloaded.
+		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, object> CallbacksByType = new System.Runtime.CompilerServices.ConditionalWeakTable<Type, object>();
+
+		private static FrameCallbacks CallbacksOf(Type type)
+		{
+			if (CallbacksByType.TryGetValue(type, out object known))
+			{
+				return (FrameCallbacks)known;
+			}
+
+			FrameCallbacks found = FrameCallbacks.Known;
+			found |= Overrides(type, nameof(Update)) ? FrameCallbacks.Update : 0;
+			found |= Overrides(type, nameof(FixedUpdate)) ? FrameCallbacks.FixedUpdate : 0;
+			found |= Overrides(type, nameof(LateUpdate)) ? FrameCallbacks.LateUpdate : 0;
+			found |= Overrides(type, nameof(PostRender)) ? FrameCallbacks.PostRender : 0;
+			CallbacksByType.AddOrUpdate(type, found);
+			return found;
+		}
+
+		private static bool Overrides(Type type, string name)
+		{
+			System.Reflection.MethodInfo method = type.GetMethod(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance, Type.EmptyTypes);
+			return method != null && method.GetBaseDefinition().DeclaringType == typeof(Behaviour) && method.DeclaringType != typeof(Behaviour);
+		}
+
 		internal override string DisplayName => "'" + (gameObject?.Name ?? "?") + "' (" + GetType().Name + ")";
 
 		#endregion

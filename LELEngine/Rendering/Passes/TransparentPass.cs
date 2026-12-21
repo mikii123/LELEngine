@@ -777,9 +777,9 @@ namespace LELEngine.Rendering.Passes
 			bool grabs = false;
 			// A perspective projection puts -z into w; an orthographic one keeps w = 1 (row vectors: column 3).
 			bool orthographic = System.MathF.Abs(context.Projection.M34) < 1e-6f;
-			foreach (Behaviour behaviour in behaviours)
+			foreach (TrailRenderer trail in BehaviourIndex.Of(behaviours).Trails)
 			{
-				if (behaviour is not TrailRenderer trail || !trail.isActiveAndEnabled || (context.CullingMask & (1 << (trail.gameObject.layer & 31))) == 0 || context.Hides(trail.gameObject) || !HasDrawableMaterial(trail))
+				if (!trail.isActiveAndEnabled || (context.CullingMask & (1 << (trail.gameObject.layer & 31))) == 0 || context.Hides(trail.gameObject) || !HasDrawableMaterial(trail))
 				{
 					continue;
 				}
@@ -819,7 +819,7 @@ namespace LELEngine.Rendering.Passes
 			}
 
 			bool grabs = false;
-			foreach (Behaviour behaviour in behaviours)
+			foreach (Behaviour behaviour in BehaviourIndex.Of(behaviours).CustomRenderers)
 			{
 				if (behaviour is not ICustomRenderer custom || !behaviour.isActiveAndEnabled || (context.CullingMask & (1 << (behaviour.gameObject.layer & 31))) == 0 || context.Hides(behaviour.gameObject))
 				{

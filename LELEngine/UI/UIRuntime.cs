@@ -79,9 +79,10 @@ namespace LELEngine.UIElements
 				return;
 			}
 
-			for (int i = 0; i < behaviours.Count; i++)
+			// The documents among them, sorted out once for the list (BehaviourIndex), checked every time.
+			foreach (UIDocument document in global::LELEngine.Rendering.BehaviourIndex.Of(behaviours).Documents)
 			{
-				if (behaviours[i] is UIDocument document && document.runtimePanel != null && document.rootVisualElement != null && document.isActiveAndEnabled)
+				if (document.runtimePanel != null && document.rootVisualElement != null && document.isActiveAndEnabled)
 				{
 					result.Add(document);
 				}
