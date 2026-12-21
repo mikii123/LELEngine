@@ -124,3 +124,12 @@
   called `Play` or `CrossFade` (which queue callbacks at once) changed the list being walked: the delivery threw, the
   lists were not cleared, and the next frame delivered everything again. They are delivered from lists of their own now;
   what a handler queues goes out with the next frame's.
+- Events of a state left by a script (nightly fix, 2026-12-21): `QueueExit` collected the leaving state's events of the
+  time last advanced whenever that time had moved, meant for a state that leaves inside `Advance` before the frame's
+  `CollectEvents`. `Play` / `CrossFade` from an event handler or a script's `Update` leave the state after that, so the
+  events of the frame before went out a second time (an "AttackEnd" handler that played Idle got AttackEnd twice).
+  `StatePlayback.EventsCollected` (cleared by `AdvanceTime`, set after the frame's collection) skips them then.
+- Animators switched off by another's callbacks (nightly fix, 2026-12-21): `AnimationSystem.UpdateAnimators` applies the
+  frame's animators in scene order after advancing them; one whose earlier animator's event handler destroyed it
+  (`DestroyImmediate`: `Animator.OnDestroy` drops the player) threw a NullReferenceException out of the loop, so the rest
+  of the animators and that frame's timelines were skipped. A destroyed, disabled or player-less animator is skipped there.
