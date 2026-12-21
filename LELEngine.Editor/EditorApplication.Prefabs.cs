@@ -82,6 +82,9 @@ namespace LELEngine.Editor
 		private string pendingPrefabFolder;
 		private bool openCreatePrefabPopup;
 		private double lastEditTime;
+
+		// The edit whose automatic save failed (NaN: none).
+		private double autoSaveFailedEdit = double.NaN;
 		private readonly List<Action> deferred = new List<Action>();
 
 		#endregion
@@ -159,13 +162,16 @@ namespace LELEngine.Editor
 			Debug.Log("[Editor] Editing prefab " + assetPath);
 		}
 
-		/// <summary>Writes the edited prefab to its file (prefab mode).</summary>
-		public void SavePrefabStage()
+		/// <summary>
+		///     Writes the edited prefab to its file (prefab mode). False when the file could not be written (read-only,
+		///     locked): the stage keeps its changes, and whoever was to close it after the save must not.
+		/// </summary>
+		public bool SavePrefabStage()
 		{
 			PrefabStage stage = Stage;
 			if (stage == null || Scene == null)
 			{
-				return;
+				return true;
 			}
 
 			Edits.Commit();
@@ -176,7 +182,7 @@ namespace LELEngine.Editor
 			catch (Exception e)
 			{
 				Debug.LogError($"[Editor] Cannot save the prefab {stage.AssetPath}: {e.Message}");
-				return;
+				return false;
 			}
 
 			SceneDirty = false;
@@ -185,6 +191,8 @@ namespace LELEngine.Editor
 			{
 				Debug.Log("[Editor] Saved prefab " + stage.AssetPath);
 			}
+
+			return true;
 		}
 
 		/// <summary>Closes the top prefab stage (asking about unsaved changes when it does not save automatically).</summary>
@@ -561,9 +569,10 @@ namespace LELEngine.Editor
 				return;
 			}
 
-			if (Stage.AutoSave)
+			// Auto Save leaves once saved; a file that cannot be written asks, as without Auto Save (Don't Save drops the
+			// changes, Cancel stays): closed after a failed save, the stage's edits were gone without a word.
+			if (Stage.AutoSave && SavePrefabStage())
 			{
-				SavePrefabStage();
 				continuation();
 				return;
 			}
@@ -612,12 +621,16 @@ namespace LELEngine.Editor
 			}
 
 			ImGuiIOPtr io = ImGui.GetIO();
-			if (ImGui.IsAnyItemActive() || io.MouseDown[0] || io.MouseDown[1] || Time.timeD - lastEditTime < 0.35)
+			// A save that failed is tried again after the next edit, not every frame (an error a frame in the console).
+			if (ImGui.IsAnyItemActive() || io.MouseDown[0] || io.MouseDown[1] || Time.timeD - lastEditTime < 0.35 || lastEditTime == autoSaveFailedEdit)
 			{
 				return;
 			}
 
-			SavePrefabStage();
+			if (!SavePrefabStage())
+			{
+				autoSaveFailedEdit = lastEditTime;
+			}
 		}
 
 		/// <summary>Prefab files changed outside the editor (git, a text editor): the instances of the scene follow.</summary>
@@ -682,10 +695,13 @@ namespace LELEngine.Editor
 				if (EditorGui.Button("Save", new NVector2(110, 0)))
 				{
 					ImGui.CloseCurrentPopup();
-					SavePrefabStage();
 					Action next = pendingAfterStage;
 					pendingAfterStage = null;
-					next?.Invoke();
+					// Not saved (the error is in the console): the stage stays open with its changes.
+					if (SavePrefabStage())
+					{
+						next?.Invoke();
+					}
 				}
 
 				ImGui.SameLine();

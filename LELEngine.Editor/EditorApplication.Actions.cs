@@ -241,9 +241,10 @@ namespace LELEngine.Editor
 
 			while (Stage != null)
 			{
-				if (SceneDirty && (Stage.AutoSave || unsaved == UnsavedChanges.Save))
+				if (SceneDirty && (Stage.AutoSave || unsaved == UnsavedChanges.Save) && !SavePrefabStage())
 				{
-					SavePrefabStage();
+					// Closed anyway, the changes the caller asked to keep would be gone: the stage stays.
+					throw new InvalidOperationException($"Cannot save the prefab {Stage.AssetPath} (see the console): give --discard to leave it without saving.");
 				}
 
 				ClosePrefabStageNow();
