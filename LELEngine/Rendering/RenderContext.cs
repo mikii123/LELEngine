@@ -84,6 +84,9 @@ namespace LELEngine.Rendering
 		/// </summary>
 		public IReadOnlyList<MeshRenderer> GIRenderers;
 
+		/// <summary>Selected impostors with real shadow geometry in this view, if any.</summary>
+		internal Impostors.ImpostorShadowCasters ImpostorCasters;
+
 		/// <summary>The camera's renderers with transparent sub-meshes (<see cref="MeshRenderer.HasTransparentParts" />), drawn by the transparent pass only.</summary>
 		public IReadOnlyList<MeshRenderer> TransparentRenderers;
 

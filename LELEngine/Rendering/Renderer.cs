@@ -179,6 +179,7 @@ namespace LELEngine.Rendering
 
 		/// <summary>The opaque renderers of every camera of a stack together (the GPU-driven tables), with more than one camera.</summary>
 		private readonly List<MeshRenderer> stackOpaqueRenderers = new List<MeshRenderer>();
+		private readonly Impostors.ImpostorShadowCasters impostorCasters = new Impostors.ImpostorShadowCasters();
 
 		private readonly Dictionary<(string, int), string> profileNames = new Dictionary<(string, int), string>();
 		private Framebuffer dumpTarget;
@@ -490,6 +491,12 @@ namespace LELEngine.Rendering
 			}
 
 			RenderContext lightingContext = contexts[lightingIndex];
+			if (lods && Settings.DepthPrepass && (Lighting.RayTracedDirectionalShadows && DirectionalLightBuffer.ShadowedCount > 0
+				|| Lighting.RayTracedLocalShadows && LightBuffer.ShadowSlotCount > 0)
+				&& GetPass<RayTracedShadowPass>()?.Enabled == true && GetPass<GeometryPrepass>()?.Enabled == true)
+			{
+				impostorCasters.Prepare(lightingContext);
+			}
 
 			Profiler.BeginFrame();
 			FrameIndex++;
@@ -983,6 +990,7 @@ namespace LELEngine.Rendering
 
 		private void ClearLists()
 		{
+			impostorCasters.Clear();
 			foreach (CameraLists lists in cameraLists)
 			{
 				lists.Clear();

@@ -148,6 +148,11 @@ namespace LELEngine.Rendering
 				}
 			}
 
+			if (context.ImpostorCasters != null)
+			{
+				return context.ImpostorCasters.Remaining.Count != 0 ? "casters that draw their own shadow" : null;
+			}
+
 			GpuScene gpu = context.Renderer?.GpuScene;
 			if (gpu != null && gpu.Active)
 			{
