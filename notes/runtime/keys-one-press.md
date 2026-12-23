@@ -19,3 +19,6 @@
 - Verified in a game's tests (New Frontier `Tests/UI/KeyRepeatTests`: the frames of press, repeat, release and a tap;
   a held Space on a focused button and on a station's market row submits nothing until a new press; both failed with
   repeats passed through as before).
+- 2026-12-23 (nightly review): `Input.mouseScrollDelta` is the sum of the frame's scroll events (reset by `EndFrame`).
+  `Input_MouseWheel` assigned each event's offset, so a frame with several (a touchpad, a fast wheel: GLFW sends an
+  event per step) kept only the last; the input system's mouse wheel axes and the play session recorder read it.
