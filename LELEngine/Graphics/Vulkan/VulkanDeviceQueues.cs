@@ -107,6 +107,12 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>The commands being recorded are a readback's sent alone (<see cref="BeginAside" />): its uses are the graphics queue's, ordered by its own wait.</summary>
 		internal bool AsideRecording;
 
+		/// <summary>The descriptor pools a split (<see cref="SubmitStream" />) carries from the submission it sends to the next one.</summary>
+		private readonly List<VkDescriptorPool> splitPools = new List<VkDescriptorPool>();
+
+		/// <summary>The frame memory a split carries from the submission it sends to the next one (held before it is sent).</summary>
+		private readonly List<Chunk> splitChunks = new List<Chunk>();
+
 		/// <summary>Waits of one queue for the other (each a split of a submission), and compute submissions: measured with LEL_VULKAN_STATS=1.</summary>
 		internal long CrossQueueWaits;
 
@@ -585,17 +591,42 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			// The command being recorded may read memory taken before the split (its uniforms, its upload's texels):
-			// that memory stays until the next submission has finished too.
+			// that memory stays until the next submission has finished too. Held before the submission is sent: Submit
+			// polls, and a small submission on an idle GPU may be found finished at once, which took its memory back while
+			// the command still had to read it (and left the memory being allocated from free and emptied): a staging copy
+			// then wrote what later allocations had put there (the lights' header after leaving play mode with Lumen,
+			// whose garbage counts kept the GI's light loops going until the driver reset the device).
 			Submission before = recording;
 			Chunk keep = currentChunk;
-			Submit();
 			foreach (Chunk chunk in before.Chunks)
 			{
 				chunk.Users++;
-				recording.Chunks.Add(chunk);
+				splitChunks.Add(chunk);
+			}
+
+			// So may the descriptor set it bound, out of the pools the descriptor cache gave up meanwhile (any image
+			// destroyed gives them up): they are reset after the next submission, not this one. Taken out before the
+			// submission is sent, which may see it finished at once.
+			int givenPools = before.Pools.Count;
+			if (givenPools > 0)
+			{
+				splitPools.AddRange(before.Pools);
+				before.Pools.Clear();
+			}
+
+			Submit();
+			recording.Chunks.AddRange(splitChunks);
+			splitChunks.Clear();
+			if (givenPools > 0)
+			{
+				recording.Pools.AddRange(splitPools);
+				splitPools.Clear();
 			}
 
 			currentChunk = keep;
+			// The command goes into the next submission: so do the uses it noted under the one just sent (lifetimes, and
+			// whether the CPU may write a buffer in place).
+			CommandList.MoveNotedUses();
 		}
 
 		/// <summary>

@@ -123,7 +123,8 @@ namespace LELEngine.Editor
 		// One client for every request: its connection pool is shared by the importing threads and the sender.
 		private static readonly HttpClient Client = CreateClient();
 
-		private readonly Queue<(string Kind, string Key, string File)> queue = new Queue<(string, string, string)>();
+		/// <summary>Results to send, each to the server of the project whose import made it.</summary>
+		private readonly Queue<(string Kind, string Key, string File, Settings Server)> queue = new Queue<(string, string, string, Settings)>();
 		private readonly HashSet<string> queued = new HashSet<string>(StringComparer.Ordinal);
 		private bool sending;
 
@@ -374,7 +375,8 @@ namespace LELEngine.Editor
 
 		public void Offer(string kind, string key, string file)
 		{
-			if (!CanOffer)
+			// The open project's server: it gets the result even if another project opens before it is sent.
+			if (!Usable(out Settings server) || !server.Upload || server.ServerUpload == false)
 			{
 				return;
 			}
@@ -386,7 +388,7 @@ namespace LELEngine.Editor
 					return;
 				}
 
-				queue.Enqueue((kind, key, file));
+				queue.Enqueue((kind, key, file, server));
 				if (!sending)
 				{
 					sending = true;
@@ -488,7 +490,7 @@ namespace LELEngine.Editor
 
 			lock (queue)
 			{
-				CacheServerPreferences preferences = EditorPreferences.Current.CacheServer;
+				CacheServerPreferences preferences = EditorPreferences.Project.CacheServer;
 				Settings made = Settings.From(preferences);
 				// The same server and key keep what was learned about them (unreachable, refused, its part size).
 				if (made != null && known != null && made.Identity == known.Identity)
@@ -508,7 +510,12 @@ namespace LELEngine.Editor
 		private bool Usable(out Settings current)
 		{
 			current = Current();
-			return current != null && !current.Refused && System.Diagnostics.Stopwatch.GetTimestamp() >= Volatile.Read(ref current.UnreachableUntil);
+			return Usable(current);
+		}
+
+		private static bool Usable(Settings server)
+		{
+			return server != null && !server.Refused && System.Diagnostics.Stopwatch.GetTimestamp() >= Volatile.Read(ref server.UnreachableUntil);
 		}
 
 		private static HttpResponseMessage Send(Settings settings, HttpRequestMessage request, CancellationToken token)
@@ -742,7 +749,7 @@ namespace LELEngine.Editor
 		{
 			while (true)
 			{
-				(string Kind, string Key, string File) item;
+				(string Kind, string Key, string File, Settings Server) item;
 				lock (queue)
 				{
 					if (queue.Count == 0)
@@ -756,9 +763,9 @@ namespace LELEngine.Editor
 
 				try
 				{
-					if (Usable(out Settings settings) && settings.Upload)
+					if (Usable(item.Server) && item.Server.Upload)
 					{
-						Upload(settings, item.Kind, item.Key, item.File);
+						Upload(item.Server, item.Kind, item.Key, item.File);
 					}
 				}
 				catch (Exception e)

@@ -60,8 +60,6 @@ namespace LELEngine.UIElements
 		private static readonly Stopwatch clock = Stopwatch.StartNew();
 		private static readonly List<UIDocument> documents = new List<UIDocument>();
 		private static readonly List<UIDocument> frameDocuments = new List<UIDocument>();
-		// Scratch lists of one call (emptied after it: kept, they held the last play mode's objects).
-		private static readonly List<Behaviour> frameBehaviours = new List<Behaviour>();
 		private static readonly Scene[] singleScene = new Scene[1];
 		private static Vector2 lastMousePosition = new Vector2(float.NaN, float.NaN);
 		private static bool subscribed;
@@ -74,34 +72,8 @@ namespace LELEngine.UIElements
 		public static void CollectDocuments(IReadOnlyList<Behaviour> behaviours, List<UIDocument> result)
 		{
 			result.Clear();
-			if (behaviours == null)
-			{
-				return;
-			}
-
-			for (int i = 0; i < behaviours.Count; i++)
-			{
-				if (behaviours[i] is UIDocument document && document.runtimePanel != null && document.rootVisualElement != null && document.isActiveAndEnabled)
-				{
-					result.Add(document);
-				}
-			}
-
-			// Stable insertion sort in place (equal orders keep their scene order): a handful of documents, collected every
-			// frame for input and for every camera's UI pass, with nothing allocated.
-			for (int i = 1; i < result.Count; i++)
-			{
-				UIDocument document = result[i];
-				float order = document.sortingOrder;
-				int place = i;
-				while (place > 0 && result[place - 1].sortingOrder.CompareTo(order) > 0)
-				{
-					result[place] = result[place - 1];
-					place--;
-				}
-
-				result[place] = document;
-			}
+			AddDocuments(behaviours, result);
+			SortByOrder(result);
 		}
 
 		/// <summary>Dispatches the frame's raw input to the scene's panels (when it is playing): <see cref="ProcessInput(IReadOnlyList{Scene})" />.</summary>
@@ -146,18 +118,19 @@ namespace LELEngine.UIElements
 
 			if (playing > 1)
 			{
-				// Their behaviours in scene order, so that equal sorting orders keep it.
-				frameBehaviours.Clear();
+				// Each scene's documents in scene order, so that equal sorting orders keep it. From the scenes' own lists:
+				// their behaviours gathered into a static list first, that list's index (BehaviourIndex, one per list) kept
+				// the last play mode's documents and cameras, and the scripts' old assembly, past a script reload.
+				frameDocuments.Clear();
 				for (int i = 0; i < scenes.Count; i++)
 				{
 					if (scenes[i] != null && scenes[i].IsPlaying && scenes[i].LifecycleStarted)
 					{
-						frameBehaviours.AddRange(scenes[i].ActiveBehaviours);
+						AddDocuments(scenes[i].ActiveBehaviours, frameDocuments);
 					}
 				}
 
-				CollectDocuments(frameBehaviours, frameDocuments);
-				frameBehaviours.Clear();
+				SortByOrder(frameDocuments);
 			}
 			else
 			{
@@ -289,6 +262,43 @@ namespace LELEngine.UIElements
 		#endregion
 
 		#region PrivateMethods
+
+		// The top-level documents among the behaviours, added after what the result holds: sorted out once for the list
+		// (BehaviourIndex), checked every time.
+		private static void AddDocuments(IReadOnlyList<Behaviour> behaviours, List<UIDocument> result)
+		{
+			if (behaviours == null)
+			{
+				return;
+			}
+
+			foreach (UIDocument document in global::LELEngine.Rendering.BehaviourIndex.Of(behaviours).Documents)
+			{
+				if (document.runtimePanel != null && document.rootVisualElement != null && document.isActiveAndEnabled)
+				{
+					result.Add(document);
+				}
+			}
+		}
+
+		// Stable insertion sort in place, lowest sorting order first (equal orders keep their scene order): a handful of
+		// documents, collected every frame for input and for every camera's UI pass, with nothing allocated.
+		private static void SortByOrder(List<UIDocument> result)
+		{
+			for (int i = 1; i < result.Count; i++)
+			{
+				UIDocument document = result[i];
+				float order = document.sortingOrder;
+				int place = i;
+				while (place > 0 && result[place - 1].sortingOrder.CompareTo(order) > 0)
+				{
+					result[place] = result[place - 1];
+					place--;
+				}
+
+				result[place] = document;
+			}
+		}
 
 		private static void OnAssetReloaded(object asset)
 		{

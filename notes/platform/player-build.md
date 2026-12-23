@@ -1,5 +1,11 @@
 ## Player build output
 
+- The build's scenes (`ProjectInfo.BuildScenes`, Project Settings > Build "Scenes in the build") change only by that
+  list's checkboxes, as Unity's Build Settings (the user, 2026-12-21: "dlaczego po otwarciu sceny się same dodają do
+  builda? bez sensu"): saving a scene added it until then (`SaveSceneTo`), scenes taken out of the build too, the
+  automation's `scene save` included. The start scene is built whatever the list says (`GameBuilder` puts it first);
+  a new project's default scene is still listed (`DefaultScene.CreateAsset`). Verified on a scratch project: a new
+  scene saved, an existing one saved again, the list unchanged.
 - `GameBuilder` ships only what the build uses (`BuildDependencies`): the build scenes, every file under a folder
   named Resources, and what those use, transitively: asset references anywhere in documents (read typeless with
   `DocumentReferences`, nested and polymorphic values, lists, dictionaries included), a model's imported materials

@@ -190,7 +190,9 @@ namespace LELEngine.Editor
 		private readonly MeshBakerWindow meshBakerWindow;
 		private readonly GameInputHost gameInput;
 		private readonly TestHooks testHooks;
-		private readonly bool layoutFileExisted;
+		/// <summary>The project's docking layout was there when it was read (else the default docking is built on the first frame).</summary>
+		private bool layoutFileExisted;
+
 		private bool layoutBuilt;
 		private string lastTitle;
 
@@ -272,8 +274,11 @@ namespace LELEngine.Editor
 
 		private const double EditorStateCheckInterval = 0.5;
 
-		/// <summary>The file of the windows' states; an automated run writes only one of its own (windowsfile=path).</summary>
-		private string WindowStatesFile => namedWindowStatesFile ?? Path.Combine(RecentProjects.EditorDataFolder, "windows.json");
+		/// <summary>
+		///     The file of the windows' states: the project's UserSettings/Windows.json (null: no project); an automated run
+		///     writes only one of its own (windowsfile=path).
+		/// </summary>
+		private string WindowStatesFile => namedWindowStatesFile ?? (Project != null ? UserSettings.PathOf(Project.RootPath, UserSettings.Windows) : null);
 
 		private bool WindowStatesWritable => !automated || namedWindowStatesFile != null;
 
@@ -286,6 +291,9 @@ namespace LELEngine.Editor
 
 		private readonly string namedWindowStatesFile;
 		private string savedWindowStates;
+
+		/// <summary>The project's window states as read when it opened or written last (null: none).</summary>
+		private WindowStates savedStates;
 		private double nextStateCheck;
 
 		/// <summary>The scene open last (saved with the window states, read when the project opens again).</summary>
@@ -1161,7 +1169,8 @@ namespace LELEngine.Editor
 				try
 				{
 					// The project's full import while the editor's window is still hidden, its bar a small window of its own shown
-					// at once (as at the editor's start, MainWindow.Create).
+					// at once (as at the editor's start, MainWindow.Create), with its own preferences (its cache server).
+					OpenProjectPreferences(chosen);
 					AssetPreimport.BeforeOpen(chosen);
 					OpenProject(chosen);
 				}
@@ -1210,10 +1219,58 @@ namespace LELEngine.Editor
 			AdvanceProjectLoad(!HasUI);
 		}
 
+		/// <summary>
+		///     The project's docking layout in the window (its UserSettings/Layout.ini): the one the window was made with for
+		///     the project it opened first, another project's in its place after File > Close Project (the default docking
+		///     where the project has none). layoutfile= keeps the run's own for every project.
+		/// </summary>
+		private void UseProjectLayout(ProjectInfo project)
+		{
+			ImGuiController controller = Window?.Controller;
+			if (controller == null || ImGuiController.LayoutFileOverride != null)
+			{
+				return;
+			}
+
+			string layout = UserSettings.PathOf(project.RootPath, UserSettings.Layout);
+			if (string.Equals(Path.GetFullPath(layout), Path.GetFullPath(controller.LayoutFile), StringComparison.OrdinalIgnoreCase))
+			{
+				return;
+			}
+
+			layoutFileExisted = controller.UseLayout(layout);
+			layoutBuilt = false;
+		}
+
+		/// <summary>
+		///     A project's user settings (made from the old shared files when it has none: <see cref="UserSettings.Seed" />) and
+		///     preferences, before anything of it asks them (its import asks the library cache server).
+		/// </summary>
+		private void OpenProjectPreferences(string root)
+		{
+			UserSettings.Seed(root, automated);
+			EditorPreferences.OpenProject(root);
+		}
+
+		/// <summary>The windows' toggles of the project's preferences, into the windows that exist for every project.</summary>
+		private void ReadWindowToggles()
+		{
+			animationWindow.ReadToggles();
+			animatorWindow.ReadToggles();
+			timelineWindow.ReadToggles();
+			meshBakerWindow.ReadToggles();
+		}
+
 		/// <summary>The steps of <see cref="OpenProject" />: each yields what the next one does (shown while it runs).</summary>
 		private IEnumerator<string> OpenProjectSteps(ProjectInfo project)
 		{
 			Project = project;
+			// The user's own state of the project, in its UserSettings (never committed): a project without one starts from what
+			// the editor kept for every project before. Its preferences (play sessions, the cache server, the windows'
+			// toggles) and docking layout first: what follows reads them.
+			OpenProjectPreferences(project.RootPath);
+			ReadWindowToggles();
+			UseProjectLayout(project);
 			// The project's shader binaries: its Library's (ShaderImport compiles them as the assets import), before anything
 			// of the project builds a program. Batch editors keep none.
 			if (HasUI)
@@ -1223,11 +1280,11 @@ namespace LELEngine.Editor
 
 			// Its recorded play sessions: the old ones go, the ones an editor never ended are marked (a worker thread).
 			Sessions.ProjectOpened(project);
-			// The user's own settings of the project (windows.json, not in the project): Edit > Reload Scripts On Play, the
-			// scene open last.
+			// Edit > Reload Scripts On Play, the scene open last (the user's, with the windows open: UserSettings/Windows.json).
 			WindowStates states = WindowStates.Load(WindowStatesFile);
-			lastScene = states != null && states.LastScenes.TryGetValue(project.RootPath, out string last) ? last : null;
-			reloadScriptsOnPlay = states == null || !states.ReloadScriptsOnPlay.TryGetValue(project.RootPath, out bool reload) || reload;
+			savedStates = states;
+			lastScene = states?.LastScene;
+			reloadScriptsOnPlay = states == null || states.ReloadScriptsOnPlay;
 			// Physics and lighting quality of the project; projects from before the file get it with the defaults.
 			project.LoadProjectSettings();
 			projectSettingsStamp = FileStamp.Of(project.ProjectSettingsFile);
@@ -1558,7 +1615,7 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>
-		///     The windows that show while the project loads: the built-in ones open as the user left them (windows.json; the
+		///     The windows that show while the project loads: the built-in ones open as the user left them (Windows.json; the
 		///     same flags <see cref="RestoreWindowStates" /> sets, which also gives the document windows their documents once the
 		///     project is there; without it or in automated runs they stay as they start), and stand-ins for the scripted windows
 		///     of the last session, whose types load with the scripts.
@@ -1726,6 +1783,10 @@ namespace LELEngine.Editor
 			LELEngine.Audio.AudioProject.Close();
 			LELEngine.Audio.AudioClip.ClearCache();
 			ProjectSettings.Use(null);
+			// The project's preferences (saved) go: the next project's servers and toggles are its own.
+			EditorPreferences.CloseProject();
+			savedStates = null;
+			savedWindowStates = null;
 			Project = null;
 		}
 
@@ -3327,12 +3388,9 @@ namespace LELEngine.Editor
 			sceneFileBase = File.ReadAllBytes(AssetDatabase.ToAbsolute(assetPath));
 			pendingMerge = null;
 			lastScene = assetPath;
-			if (!Project.BuildScenes.Contains(assetPath))
-			{
-				Project.BuildScenes.Add(assetPath);
-				Project.Save();
-			}
-
+			// The build's scenes are not touched (the user, 2026-12-21: every saved scene joined the build again, the ones
+			// taken out of it too): only the Build settings' list changes them, as Unity's Build Settings; the start scene
+			// is built whatever the list says (GameBuilder).
 			Debug.Log("[Editor] Saved " + assetPath);
 			// The editor scripts' hooks (what they make of the scene's contents).
 			SceneSavedHooks.Run(Scripts?.EditorAssembly, Scene, assetPath);
@@ -4313,9 +4371,10 @@ namespace LELEngine.Editor
 		// ---------------------------------------------------------------- window states
 
 		/// <summary>
-		///     Writes which built-in windows are open (closed ones too) next to the docking layout (layout.ini keeps where
-		///     each one is, also while closed): the panels, Project Settings and its tab, VFX Graph and the graph it shows
-		///     (per project), the UI Builder. The project's scripted windows are saved by <see cref="EditorExtensions" />.
+		///     Writes which built-in windows are open (closed ones too) next to the docking layout (Layout.ini keeps where
+		///     each one is, also while closed): the panels, Project Settings and its tab, VFX Graph and the graph it shows,
+		///     the UI Builder; into the project's UserSettings/Windows.json, with the scene open last. The project's scripted
+		///     windows are saved by <see cref="EditorExtensions" />.
 		/// </summary>
 		private void SaveWindowStates()
 		{
@@ -4324,10 +4383,10 @@ namespace LELEngine.Editor
 				return;
 			}
 
-			// Read first: the graphs other projects showed stay.
-			WindowStates states = WindowStates.Load(WindowStatesFile) ?? new WindowStates();
+			var states = new WindowStates();
 			FillWindowStates(states);
 			states.Save(WindowStatesFile);
+			savedStates = states;
 			savedWindowStates = CurrentWindowStates();
 		}
 
@@ -4368,36 +4427,14 @@ namespace LELEngine.Editor
 			states.Open["Input Manager"] = inputManagerWindow.Open;
 			states.Open["Test Runner"] = testRunnerWindow.Open;
 			states.Open["Mesh Baker"] = meshBakerWindow.Open;
-			string graph = vfxGraphWindow.Document?.AssetPath;
-			if (graph != null)
-			{
-				states.VfxGraphs[Project.RootPath] = graph;
-			}
-
-			string animator = animatorWindow.Document?.AssetPath;
-			if (animator != null)
-			{
-				states.Animators[Project.RootPath] = animator;
-			}
-
-			string clip = animationWindow.Document?.AssetPath;
-			if (clip != null)
-			{
-				states.AnimationClips[Project.RootPath] = clip;
-			}
-
-			string timeline = timelineWindow.Document?.AssetPath;
-			if (timeline != null)
-			{
-				states.Timelines[Project.RootPath] = timeline;
-			}
-
-			if (lastScene != null)
-			{
-				states.LastScenes[Project.RootPath] = lastScene;
-			}
-
-			states.ReloadScriptsOnPlay[Project.RootPath] = reloadScriptsOnPlay;
+			// What a window showed stays while it shows nothing (the file is written whole now: keep the last one's).
+			WindowStates saved = savedStates;
+			states.VfxGraph = vfxGraphWindow.Document?.AssetPath ?? saved?.VfxGraph;
+			states.Animator = animatorWindow.Document?.AssetPath ?? saved?.Animator;
+			states.AnimationClip = animationWindow.Document?.AssetPath ?? saved?.AnimationClip;
+			states.Timeline = timelineWindow.Document?.AssetPath ?? saved?.Timeline;
+			states.LastScene = lastScene ?? saved?.LastScene;
+			states.ReloadScriptsOnPlay = reloadScriptsOnPlay;
 
 			states.Open["UI Builder"] = uiBuilder != null && uiBuilder.IsOpen;
 			states.Open["Audio Studio"] = audioStudio != null && audioStudio.IsOpen;
@@ -4432,28 +4469,25 @@ namespace LELEngine.Editor
 
 			try
 			{
+				string Existing(string path) => !string.IsNullOrEmpty(path) && File.Exists(AssetDatabase.ToAbsolute(path)) ? path : null;
 				if (Saved("VFX Graph", false))
 				{
-					string graph = states.VfxGraphs.TryGetValue(Project.RootPath, out string path) && File.Exists(AssetDatabase.ToAbsolute(path)) ? path : null;
-					OpenVfxGraph(graph);
+					OpenVfxGraph(Existing(states.VfxGraph));
 				}
 
 				if (Saved("Animator", false))
 				{
-					string controller = states.Animators.TryGetValue(Project.RootPath, out string path) && File.Exists(AssetDatabase.ToAbsolute(path)) ? path : null;
-					OpenAnimator(controller);
+					OpenAnimator(Existing(states.Animator));
 				}
 
 				if (Saved("Animation", false))
 				{
-					string clip = states.AnimationClips.TryGetValue(Project.RootPath, out string path) && File.Exists(AssetDatabase.ToAbsolute(path)) ? path : null;
-					OpenAnimationWindow(clip);
+					OpenAnimationWindow(Existing(states.AnimationClip));
 				}
 
 				if (Saved("Timeline", false))
 				{
-					string timeline = states.Timelines.TryGetValue(Project.RootPath, out string path) && File.Exists(AssetDatabase.ToAbsolute(path)) ? path : null;
-					OpenTimeline(timeline);
+					OpenTimeline(Existing(states.Timeline));
 				}
 
 				if (Saved("UI Builder", false))
@@ -4472,7 +4506,10 @@ namespace LELEngine.Editor
 			}
 		}
 
-		/// <summary>The built-in windows' open state (windows.json in the editor's data folder).</summary>
+		/// <summary>
+		///     The built-in windows' open state and what they showed, the scene open last, Reload Scripts On Play: the project's
+		///     UserSettings/Windows.json (windows.json in the editor's data folder for every project before 2026-12-21).
+		/// </summary>
 		private sealed class WindowStates
 		{
 			public Dictionary<string, bool> Open { get; set; } = new Dictionary<string, bool>();
@@ -4481,37 +4518,32 @@ namespace LELEngine.Editor
 			/// <summary>The maximized window ("Scene"), null when none.</summary>
 			public string Maximized { get; set; }
 
-			/// <summary>Per project folder: the graph the VFX Graph window showed.</summary>
-			public Dictionary<string, string> VfxGraphs { get; set; } = new Dictionary<string, string>();
+			/// <summary>The graph the VFX Graph window showed.</summary>
+			public string VfxGraph { get; set; }
 
-			/// <summary>Per project folder: the controller the Animator window showed.</summary>
-			public Dictionary<string, string> Animators { get; set; } = new Dictionary<string, string>();
+			/// <summary>The controller the Animator window showed.</summary>
+			public string Animator { get; set; }
 
-			/// <summary>Per project folder: the clip the Animation window showed.</summary>
-			public Dictionary<string, string> Timelines { get; set; } = new Dictionary<string, string>();
+			/// <summary>The clip the Animation window showed.</summary>
+			public string AnimationClip { get; set; }
 
-			public Dictionary<string, string> AnimationClips { get; set; } = new Dictionary<string, string>();
+			/// <summary>The timeline the Timeline window showed.</summary>
+			public string Timeline { get; set; }
 
-			/// <summary>Per project folder: the scene open last (the user's, so not in Project.json).</summary>
-			public Dictionary<string, string> LastScenes { get; set; } = new Dictionary<string, string>();
+			/// <summary>The scene open last (the user's, so not in Project.json).</summary>
+			public string LastScene { get; set; }
 
-			/// <summary>Per project folder: Edit > Reload Scripts On Play.</summary>
-			public Dictionary<string, bool> ReloadScriptsOnPlay { get; set; } = new Dictionary<string, bool>();
+			/// <summary>Edit > Reload Scripts On Play.</summary>
+			public bool ReloadScriptsOnPlay { get; set; } = true;
 
 			public static WindowStates Load(string file)
 			{
 				try
 				{
-					WindowStates states = File.Exists(file) ? System.Text.Json.JsonSerializer.Deserialize<WindowStates>(File.ReadAllText(file)) : null;
+					WindowStates states = file != null && File.Exists(file) ? System.Text.Json.JsonSerializer.Deserialize<WindowStates>(File.ReadAllText(file)) : null;
 					if (states != null)
 					{
 						states.Open ??= new Dictionary<string, bool>();
-						states.VfxGraphs ??= new Dictionary<string, string>();
-						states.Animators ??= new Dictionary<string, string>();
-						states.AnimationClips ??= new Dictionary<string, string>();
-						states.Timelines ??= new Dictionary<string, string>();
-						states.LastScenes ??= new Dictionary<string, string>();
-						states.ReloadScriptsOnPlay ??= new Dictionary<string, bool>();
 					}
 
 					return states;
@@ -4526,8 +4558,12 @@ namespace LELEngine.Editor
 			{
 				try
 				{
-					Directory.CreateDirectory(Path.GetDirectoryName(file));
-					File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(this, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+					UserSettings.PrepareFolder(file);
+					File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(this, new System.Text.Json.JsonSerializerOptions
+					{
+						WriteIndented = true,
+						DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+					}));
 				}
 				catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
 				{
@@ -4656,6 +4692,20 @@ namespace LELEngine.Editor
 		public static string ProjectArgument(string[] args)
 		{
 			return GetValue(args, "project") ?? CommandLine.Parse(args).Get("projectpath");
+		}
+
+		/// <summary>The full path of the project folder the command line opens or creates (project=, -projectPath, newproject=), or null.</summary>
+		public static string ProjectFolderArgument(string[] args)
+		{
+			string root = ProjectArgument(args);
+			string made = root == null ? GetValue(args, "newproject") : null;
+			if (made != null)
+			{
+				string[] parts = made.Split(';');
+				root = Path.Combine(parts[0], parts.Length > 1 ? parts[1] : "NewProject");
+			}
+
+			return root == null ? null : Path.GetFullPath(root);
 		}
 
 		/// <summary>The command line opens (or creates) a project itself: the project chooser is skipped (automated runs).</summary>

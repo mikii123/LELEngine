@@ -53,6 +53,11 @@
 - Debug outputs land in `<project>/bin/Debug/net10.0/` (Release in `bin/Release/net10.0/`). Shader library files
   are copied to `bin/.../Shaders/Engine/...` at build time. Python is not installed; use PowerShell with
   `System.Drawing` for image work (BMP to PNG, cropping).
+- The RTX 3080 Ti machine (DESKTOP-MIKI) has the Vulkan SDK 1.4.370 (`C:\VulkanSDK\1.4.370.0`, winget
+  `KhronosGroup.VulkanSDK`, 2026-12-21): `LEL_VULKAN_VALIDATION=1` finds the Khronos layer, the Crash Diagnostic Layer
+  is there (`VK_INSTANCE_LAYERS=VK_LAYER_LUNARG_crash_diagnostic`). A diagnostic tool that is missing gets installed (or
+  proposed at once), not worked around (the user, 2026-12-21). Scripts that drive the editor poll for it (the CLI's
+  `status`, `wait idle`) and wait only as long as the effect takes, never fixed long sleeps (the user, 2026-12-21).
 - GPUs: the C:\NewFrontier machine has only an AMD Radeon 780M (OpenGL 4.6; the volumetrics and lights measurements of
   2026-11 are from it); the C:\Users\Miki\NewFrontier machine an Intel Core Ultra 7 155H's Arc iGPU (15.4 GB of RAM
   shared with it: mind the memory, `notes/device/vulkan-uploads-memory.md`); other notes measured on an NVIDIA RTX 3080 Ti,
@@ -82,7 +87,8 @@
   project (`project=`, `newproject=`, `-projectPath`): automated runs must pass one. File > Close Project hides the
   editor's window and shows the chooser (same GL context: engine caches stay valid). The editor window's place and
   maximized state are in `%APPDATA%\LELEngine\Editor\window.json`, not used by automated runs (`focus=0`,
-  `exitframe=`, `screenshot=`).
+  `exitframe=`, `screenshot=`). Everything of a project's editor state (layout, windows, hidden objects, the scene
+  camera, play sessions, the cache server) is in its `UserSettings/`, never committed (`notes/editor/user-settings.md`).
 - The editor compiles a project's scripts with the `dotnet` on PATH: for automated editor runs on a project with
   scripts, put `C:\Users\Admin\.dotnet` first on PATH too, otherwise every script build fails with NETSDK1045.
 - The GL context is core forward-compatible: legacy GLSL (`gl_FragColor`, `texture2D`, `attribute` / `varying`)
@@ -95,7 +101,8 @@
 
 - `notes/platform/brutal-framework.md`: the engine on BRUTAL instead of OpenTK (2026-11-22): windowing, input, math.
 - `notes/platform/player-startup.md`: the player's start, boot.json, the hidden window, the splash screen.
-- `notes/platform/player-build.md`: what `GameBuilder` ships (`BuildDependencies`), always included shaders, batch builds;
+- `notes/platform/player-build.md`: the build's scenes only by the Build settings' list (a saved scene no longer joins
+  it, 2026-12-21); what `GameBuilder` ships (`BuildDependencies`), always included shaders, batch builds;
   a build's memory (images' headers only in a run that draws nothing), JSON without types converted by the classes
   (2026-12-19).
 - `notes/platform/build-preprocess.md`: the editor scripts' build steps (`IPreprocessBuild`): run before a build, they
@@ -112,7 +119,8 @@
 - `notes/device/vulkan-ordering-caches.md`: Vulkan commands ordered by their resources' uses, layouts, pipeline and
   descriptor caches, speed against OpenGL; independent dispatches (no barrier between them, on both devices).
 - `notes/device/vulkan-queues-submissions.md`: the async compute queue, submissions, frames in flight, memory
-  aliasing, clears.
+  aliasing, clears; a split's frame memory, descriptor pools and uses carried to the next submission (2026-12-21: the
+  device lost after leaving play mode with Lumen, and how NVIDIA's checkpoints and device fault report found it).
 - `notes/device/vulkan-cpu-path.md`: a draw's CPU cost, the recording thread, push constants, pipeline libraries.
 - `notes/device/frame-structure.md`: async compute by default, the frame graph, frames in flight as a setting.
 - `notes/device/vulkan-uploads-memory.md`: uploads' staging memory (flushed past 128 MB), the editor's textures from
@@ -267,6 +275,12 @@
 - `notes/editor/menu-bar-status.md`: the main menu bar's status: its icon (spinning, check, cross) and colour.
 - `notes/editor/console-preferences-theme.md`: the Console and stack traces, Preferences, the theme, the hierarchy
   (selection, visibility, reordering, folding), layouts, Maximize On Play, the Scene toolbar.
+- `notes/editor/user-settings.md`: a project's user settings (2026-12-21, the user's ask: they mixed between projects):
+  `UserSettings/` in the project, never committed (its own `.gitignore`): layout, windows open, the hierarchy's folding
+  and hidden objects, the scene view's camera, play sessions and the cache server (`EditorPreferences.Project`), the
+  windows' toggles; what stays shared in `%APPDATA%`; a project's own servers through a project switch; another
+  project's layout in the same window (`ImGuiController.UseLayout`, the CLI's `open-project`); the migration from the
+  shared files (`UserSettings.Seed`).
 - `notes/editor/thumbnails.md`: thumbnails from `Library/ThumbnailCache`.
 
 ### automation, tests, profiling
@@ -285,3 +299,9 @@
   through the CLI; the display's side per frame (scan line, DWM), fixed steps, teleports, CPU and GPU memory, the
   game's own values (`FrameProbes`); what the display showed of the presents (2026-12-19: the DXGI swapchain's
   statistics, `GraphicsContext.TryGetPresentStatistics`: frames shown twice, frames never shown).
+- `notes/profiling/many-objects-cpu.md`: scenes of thousands of objects (2026-12-21): callbacks only to the classes
+  that have them (`Behaviour.Callbacks`, the scene's callback lists), the passes' kinds sorted once
+  (`BehaviourIndex`; no static scratch list keeps an index past play mode: `Forget`), local matrices put together at
+  once, the GPU scene's matrices on all cores, the keyword lookup; the passes over every renderer or component as facts read on all cores and decisions in order (the GPU
+  scene's gathering, `Partition`, the scene's list rebuild), last frame's matrices kept in the renderers; reading frame
+  times on a machine that is busy or hot; a CPU sampling recipe (`dotnet-trace`).

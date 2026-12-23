@@ -22,8 +22,22 @@ public sealed class Transform : Behaviour
 	public Vector3 right => (rotation * Vector3.UnitX).Normalized();
 
 	/// <summary>Local-to-parent matrix.</summary>
-	public LELEngine.Mathematics.Matrix4 LocalMatrix =>
-		LELEngine.Mathematics.Matrix4.CreateScale(m_LocalScale) * LELEngine.Mathematics.Matrix4.CreateFromQuaternion(m_LocalRotation) * LELEngine.Mathematics.Matrix4.CreateTranslation(m_LocalPosition);
+	public LELEngine.Mathematics.Matrix4 LocalMatrix
+	{
+		get
+		{
+			// Scale * rotation * translation put together at once: the rotation's rows times the scale, the position below.
+			// The two products it stands for add only zeros to these (the same numbers), at a fraction of the work: the
+			// world matrices of thousands of moving parts are built from it every frame.
+			LELEngine.Mathematics.Matrix4.CreateFromQuaternion(in m_LocalRotation, out LELEngine.Mathematics.Matrix4 m);
+			Vector3 s = m_LocalScale;
+			m.Row0 = new Vector4(m.Row0.X * s.X, m.Row0.Y * s.X, m.Row0.Z * s.X, 0f);
+			m.Row1 = new Vector4(m.Row1.X * s.Y, m.Row1.Y * s.Y, m.Row1.Z * s.Y, 0f);
+			m.Row2 = new Vector4(m.Row2.X * s.Z, m.Row2.Y * s.Z, m.Row2.Z * s.Z, 0f);
+			m.Row3 = new Vector4(m_LocalPosition.X, m_LocalPosition.Y, m_LocalPosition.Z, 1f);
+			return m;
+		}
+	}
 
 	/// <summary>Local-to-world matrix.</summary>
 	public LELEngine.Mathematics.Matrix4 LocalToWorld => parentTransform == null ? LocalMatrix : LocalMatrix * parentTransform.LocalToWorld;

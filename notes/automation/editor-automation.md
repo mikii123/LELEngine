@@ -325,3 +325,11 @@ batch editor placed 674 prefabs (an `instantiate` and two or three `set` each) i
   and its component used at once; a Scene screenshot; play and stop; no errors in the console. A game project's 987
   unit tests pass in a batch run (`-runTests`). Not checked: the GUI editor (its loop is not touched), Linux and
   macOS (no timer call there, the rest of the change is the same code).
+
+## open-project (2026-12-21)
+
+- `open-project <folder> [--save|--discard]`: the editor closes its project and opens another, as File > Close Project
+  and the chooser do (`EditorApplication.SwitchProject`: unsaved changes settled or refused first, a project on another
+  graphics API refused, the next project's preferences before its import); then `wait idle`. Made to check a project's
+  own user settings across a switch in one process (`notes/editor/user-settings.md`). After it the client finds the
+  editor by the new project's folder (or as the only one listening).

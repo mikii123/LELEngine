@@ -144,3 +144,47 @@
   check 0 different.
 - Command buffers recorded on threads of their own, pools reset per submission and push constants:
   `notes/device/vulkan-cpu-path.md`.
+
+## A split's memory and uses go with the command (2026-12-21, branch `fix/split-command-uses`)
+
+- The user's report: in Polywar RTS (the game's `PolywarRts`, Lumen with hardware ray tracing, Vulkan, the RTX 3080 Ti,
+  driver 621.40, two frames in flight) the editor crashed a second or three after leaving play mode (the benchmark, or
+  any scene), sometimes a few seconds after the editor started: `vkWaitForFences failed with ErrorDeviceLost`, in the
+  system log `nvlddmkm` 153 and "Display driver stopped responding and has successfully recovered" (a TDR). Not on the
+  Radeon 780M (an integrated GPU: the async guard starts off there).
+- Reproduced every time (the editor on the project, the CLI's `play` / `stop`, a scratch script polling the pipe): gone
+  with `LEL_ASYNC_COMPUTE=0`, with `LEL_FINISH_EACH_PASS=1`, under the Crash Diagnostic Layer (its markers changed the
+  timing: flickering artefacts instead), with only the RadianceCache or only the SurfaceCache on the compute queue still
+  there. The validation layer (Vulkan SDK 1.4.370: core and synchronization validation) said nothing.
+- Found with diagnostics kept out of the engine afterwards: NVIDIA's checkpoints (`VK_NV_device_diagnostic_checkpoints`, a
+  marker before every profiler section of the graphics queue only: markers on both queues hid it too) and
+  `VK_EXT_device_fault` (20-47 addresses of the kind "instruction pointer, unknown": warps spinning, not a page fault).
+  The graphics queue stood in the GI's light loops (Lumen's card lighting; with its loops cut out, the opaque pass): the
+  lights' header (`LightBuffer`'s "Light list header", `lelLightCount`) held garbage counts, though the scene has no local
+  lights and the CPU always wrote the same bytes. The header written only on a change, or through `SetData` (no staging
+  copy), and it ran; through `SetSubData` of the busy buffer (a staging copy from frame memory) it did not.
+- The cause, `VulkanDevice.SubmitStream` (a queue's recording sent in the middle of a command for a wait between the
+  queues): it sent the submission, then added that submission's frame memory (`Chunk`s, `Users++`) to the next one. But
+  `Submit` polls at its end, and a small submission on an idle GPU (common after leaving play mode) can be found finished
+  at once: `Complete` took its chunks back (`Users` 1 -> 0, `Used = 0`, into the free list, the submission's list
+  cleared) before the split held them, and `currentChunk = keep` went on allocating from the emptied chunk. The command's
+  staging copy then wrote into the header whatever later allocations had put at its offset. Now the chunks are held
+  (`Users++`, `splitChunks`) before the submission is sent, and added to the next after.
+- The same split, two more things that stayed with the submission sent while the command runs in the next: the descriptor
+  pools the cache gave up meanwhile (any image destroyed gives them up: `ForgetDescriptorSets`, reset when that
+  submission finished, while the command still binds a set of them): now carried to the next submission
+  (`splitPools`, taken out before the send); and the command's resources' `LastUse` (marked when its uses were noted,
+  before the wait): `VulkanCommandList.MoveNotedUses` marks them again (requirements, traced top levels, the bound
+  program's tracked resources and pipeline) so a resource disposed meanwhile is not destroyed, nor a dynamic buffer
+  written in place, while the command still reads it. Both only on a split; nothing changes elsewhere.
+- Verified (the game's editor, the default project settings, Lumen with async compute): 10 rounds of play / stop on
+  `Scenes/Menu.scene` and 2 rounds of 20 s of `Scenes/Benchmark.scene` without a loss (before: lost in the first or
+  second round in every run without this fix), no errors in the log. Not measured: frame times (the change runs only at splits, a
+  few a frame with Lumen, none without the compute queue); not checked: the AMD and Intel GPUs, OpenGL (untouched).
+- Seen on the way, not changed: `OrderAcrossQueues` notes each use with the queue's recording value as it is when that
+  use is applied; a later use of the same command that waits (a split) leaves the earlier ones noted under the
+  submission sent, so the other queue's next conflicting use waits for that one only (a fix: the command's waits found
+  for all its uses before any is noted; costs a loop per command on two-queue devices, not measured). The "Unset block"
+  stand-in (`DummyBuffer`) is shared by every unset uniform and storage block, those a program writes included (no
+  program wrote one in these runs). GPU-assisted validation lost the device while the editor started (ray queries,
+  this GPU), whatever the build.

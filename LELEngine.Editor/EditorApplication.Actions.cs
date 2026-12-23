@@ -195,6 +195,46 @@ namespace LELEngine.Editor
 			closeConfirmed = true;
 		}
 
+		/// <summary>
+		///     Closes the project and opens the one in <paramref name="root" /> in this editor, as File > Close Project and the
+		///     chooser do (automation's open-project): what the change would lose is settled first (refused: throws
+		///     <see cref="InvalidOperationException" /> before anything changes). A project on another graphics API than this
+		///     process's device is refused (the chooser opens it in an editor process of its own). Between frames.
+		/// </summary>
+		public void SwitchProject(string root, UnsavedChanges unsaved)
+		{
+			string folder = Path.GetFullPath(root);
+			if (!ProjectInfo.IsProjectFolder(folder))
+			{
+				throw new InvalidOperationException("Not a LELEngine project (no ProjectSettings/Project.json): " + folder);
+			}
+
+			if (ProjectGraphicsApi.NeedsNewProcess(ProjectGraphicsApi.Of(folder), commandLine))
+			{
+				throw new InvalidOperationException("The project runs on another graphics API than this editor's device: open it in an editor of its own.");
+			}
+
+			if (projectLoad != null)
+			{
+				throw new InvalidOperationException("A project is still loading: wait idle first.");
+			}
+
+			if (unsaved != UnsavedChanges.Discard)
+			{
+				SettleUnsaved(unsaved, true);
+			}
+
+			// As the chooser: the project closes, the next one's preferences come (its import asks its cache server).
+			CloseProject();
+			if (HasUI)
+			{
+				OpenProjectPreferences(folder);
+				AssetPreimport.BeforeOpen(folder);
+			}
+
+			OpenProject(folder);
+		}
+
 		#endregion
 
 		#region PrivateMethods

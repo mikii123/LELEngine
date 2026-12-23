@@ -178,14 +178,18 @@ namespace LELEngine.Editor
 					}
 				}
 
-				// Where they are kept, at the bottom.
+				// Where the section shown is kept, at the bottom: play sessions and the cache server are the project's own.
+				bool projectSection = shown == null && customSection == null && (section == Section.PlaySessions || section == Section.CacheServer);
+				string file = projectSection ? EditorPreferences.ProjectFile : EditorPreferences.File;
 				float height = ImGui.GetTextLineHeightWithSpacing() * 2f + ImGui.GetStyle().WindowPadding.Y;
 				ImGui.SetCursorPosY(Math.Max(ImGui.GetCursorPosY(), ImGui.GetWindowHeight() - height));
-				ImGui.TextDisabled("For every project");
-				ImGui.TextDisabled(EditorPreferences.File != null ? System.IO.Path.GetFileName(EditorPreferences.File) : "(not saved)");
+				ImGui.TextDisabled(projectSection ? "For this project" : "For every project");
+				ImGui.TextDisabled(file == null ? "(not saved)" : projectSection && !string.Equals(file, EditorPreferences.File, StringComparison.OrdinalIgnoreCase)
+					? UserSettings.FolderName + "/" + System.IO.Path.GetFileName(file)
+					: System.IO.Path.GetFileName(file));
 				if (ImGui.IsItemHovered())
 				{
-					EditorGui.SetTooltip(EditorPreferences.File ?? "An automated run: nothing is saved");
+					EditorGui.SetTooltip(file ?? (EditorPreferences.File == null ? "An automated run: nothing is saved" : "No project is open: nothing is saved"));
 				}
 			}
 
@@ -211,10 +215,10 @@ namespace LELEngine.Editor
 						DrawConsole(EditorPreferences.Current.Console);
 						break;
 					case Section.PlaySessions:
-						DrawPlaySessions(EditorPreferences.Current.PlaySessions);
+						DrawPlaySessions(EditorPreferences.Project.PlaySessions);
 						break;
 					case Section.CacheServer:
-						DrawCacheServer(EditorPreferences.Current.CacheServer);
+						DrawCacheServer(EditorPreferences.Project.CacheServer);
 						break;
 					default:
 						DrawExternalTools(EditorPreferences.Current.ExternalTools);
@@ -615,7 +619,7 @@ namespace LELEngine.Editor
 			}
 
 			// The cache server of the same portal project: its address with the last segment swapped, the same key.
-			CacheServerPreferences cache = EditorPreferences.Current.CacheServer;
+			CacheServerPreferences cache = EditorPreferences.Project.CacheServer;
 			string cacheUrl = cache.Url?.Trim().TrimEnd('/') ?? "";
 			if (cacheUrl.EndsWith("/library-cache", StringComparison.OrdinalIgnoreCase))
 			{
@@ -649,6 +653,10 @@ namespace LELEngine.Editor
 			if (EditorPreferences.File == null)
 			{
 				ImGui.TextDisabled("An automated run without preferencesfile=: nothing is recorded.");
+			}
+			else if (EditorPreferences.ProjectFile == null)
+			{
+				ImGui.TextDisabled("No project is open: nothing is recorded.");
 			}
 
 			ImGui.SeparatorText("This project's sessions");

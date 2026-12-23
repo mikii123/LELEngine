@@ -173,6 +173,10 @@ namespace LELEngine.Editor.Automation
 			"                                         sends local sessions to the server now (not twice unless --force)\n" +
 			"  wait <frames> | wait idle [seconds]    idle: scripts built, assets refreshed, loads done\n" +
 			"  exec <Namespace.Type.Method> [args]    a static method of the scripts / engine / editor (Task allowed)\n" +
+			"  open-project <folder> [--save|--discard]\n" +
+			"                                         closes the project and opens another in this editor (as File > Close\n" +
+			"                                         Project and the chooser; its own UserSettings: layout, windows, ...);\n" +
+			"                                         unsaved changes without --save / --discard: it fails; wait idle after\n" +
 			"  quit [--save|--discard]                ends the editor; unsaved changes without --save / --discard: it fails\n" +
 			"Commands run one at a time, in the order they come (from any number of clients), each once the one before\n" +
 			"has answered. None opens a window or asks; the ones acting on windows (click, input, key, type, context,\n" +
@@ -952,6 +956,14 @@ namespace LELEngine.Editor.Automation
 					}
 
 					text.Append(args[0]).Append(" done\n");
+					break;
+				}
+
+				case "open-project":
+				{
+					Need(args, 1, "open-project <folder> [--save|--discard]");
+					EditorAutomation.Editor.SwitchProject(args[0], Unsaved(options));
+					text.Append("Opening ").Append(EditorAutomation.Editor.Project?.RootPath ?? args[0]).Append('\n');
 					break;
 				}
 

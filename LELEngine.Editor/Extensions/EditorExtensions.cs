@@ -15,7 +15,8 @@ namespace LELEngine.Editor
 	///     (<see cref="Editor" />), windows (<see cref="EditorWindow" />) and main menu items
 	///     (<see cref="MenuItemAttribute" />). Everything that holds a type of the editor scripts is dropped before the
 	///     script context unloads; open windows are saved (type, dock id, serialized fields) and come back after the
-	///     reload, and across editor restarts (Library/EditorWindows.txt).
+	///     reload, and across editor restarts (the project's UserSettings/EditorWindows.txt; Library/EditorWindows.txt before
+	///     2026-12-21).
 	///     <para>
 	///         User code runs guarded: an exception is logged once per message, the ImGui stacks it left open are
 	///         closed, and the rest of the editor keeps drawing.
@@ -26,7 +27,6 @@ namespace LELEngine.Editor
 		#region PrivateFields
 
 		private static readonly string[] BuiltInMenus = { "File", "Edit", "Assets", "GameObject", "Window" };
-		private const string WindowsFile = "EditorWindows.txt";
 
 		// What the file holds (the open windows are written when it changes).
 		private string savedWindowsText;
@@ -371,7 +371,7 @@ namespace LELEngine.Editor
 		{
 			savedWindows.Clear();
 			savedWindowsText = null;
-			string file = Path.Combine(project.LibraryPath, WindowsFile);
+			string file = UserSettings.PathOf(project.RootPath, UserSettings.EditorWindows);
 			if (!File.Exists(file))
 			{
 				return;
@@ -448,8 +448,9 @@ namespace LELEngine.Editor
 		{
 			try
 			{
-				Directory.CreateDirectory(project.LibraryPath);
-				File.WriteAllText(Path.Combine(project.LibraryPath, WindowsFile), text);
+				string file = UserSettings.PathOf(project.RootPath, UserSettings.EditorWindows);
+				UserSettings.PrepareFolder(file);
+				File.WriteAllText(file, text);
 				savedWindowsText = text;
 			}
 			catch (Exception e)

@@ -755,14 +755,22 @@ namespace LELEngine.Shaders
 			for (int i = 0; i < declared.Count; i++)
 			{
 				ShaderProperty property = declared[i];
+				MaterialProperty own = KeywordProperty(i, property.Name);
 				long state;
 				if (property.IsMapKeyword)
 				{
-					state = GetTexture(property.Name) != null ? 1 : 0;
+					state = (own as TextureProperty)?.value != null ? 1 : 0;
 				}
 				else
 				{
-					float value = GetFloat(property.Name, property.DefaultValue.X);
+					// As GetFloat reads it.
+					float value = own switch
+					{
+						FloatProperty f => f.value,
+						IntProperty n => n.value,
+						VectorProperty v => v.value.X,
+						_ => property.DefaultValue.X
+					};
 					state = property.IsKeywordEnum ? property.OptionIndex(value) + 1 : value != 0f ? 1 : 0;
 				}
 
@@ -775,6 +783,79 @@ namespace LELEngine.Shaders
 			}
 
 			return key;
+		}
+
+		// A keyword property's own entry, where it was found last time while it is still there (one look instead of a search
+		// by name: Program is asked for several times a frame for every part of every renderer). Whatever changes the list,
+		// the entry at that place is checked first, so a change is always seen; one missing is searched for every time.
+		private MaterialProperty KeywordProperty(int slot, string name)
+		{
+			if (keywordAt == null || keywordAt.Length <= slot)
+			{
+				int[] grown = new int[Math.Max(4, slot + 1)];
+				for (int i = 0; i < grown.Length; i++)
+				{
+					grown[i] = keywordAt != null && i < keywordAt.Length ? keywordAt[i] : -1;
+				}
+
+				keywordAt = grown;
+			}
+
+			int at = keywordAt[slot];
+			if (at >= 0 && at < m_Properties.Count)
+			{
+				MaterialProperty there = m_Properties[at];
+				if (there != null && there.name == name)
+				{
+					return there;
+				}
+			}
+
+			for (int i = 0; i < m_Properties.Count; i++)
+			{
+				MaterialProperty property = m_Properties[i];
+				if (property != null && property.name == name)
+				{
+					keywordAt[slot] = i;
+					return property;
+				}
+			}
+
+			keywordAt[slot] = -1;
+			return null;
+		}
+
+		// Per keyword property: the index of its entry last found, -1 none.
+		[NonSerialized] private int[] keywordAt;
+
+		// What one build of a GPU scene's tables worked out for this material (Rendering.GpuScene.Facts), for every part
+		// drawn with it: asked for once a build instead of once a part. gpuBuild: the build (unique to it), 0 none.
+		[NonSerialized] internal int gpuBuild;
+		[NonSerialized] internal ShaderProgram gpuProgram;
+		[NonSerialized] internal ShaderProgram gpuInstanced;
+		[NonSerialized] internal bool gpuOnlyStandard;
+		[NonSerialized] internal bool gpuCastsShadows;
+		[NonSerialized] internal int gpuIndex;
+
+		// IsTransparent as of the stamp transparentStamp (IsTransparentIn): the passes over a frame's renderers ask it for
+		// every renderer, it is worked out once a pass (the queue goes through the keyword variant).
+		[NonSerialized] private int transparentStamp;
+		[NonSerialized] private bool transparentKept;
+		private static int stamps;
+
+		/// <summary>A new stamp for <see cref="IsTransparentIn" />: one for each pass over the renderers. Main thread.</summary>
+		internal static int NewStamp() => ++stamps;
+
+		/// <summary><see cref="IsTransparent" />, worked out once per stamp (<see cref="NewStamp" />). Main thread.</summary>
+		internal bool IsTransparentIn(int stamp)
+		{
+			if (transparentStamp != stamp)
+			{
+				transparentStamp = stamp;
+				transparentKept = IsTransparent;
+			}
+
+			return transparentKept;
 		}
 
 		private List<string> GetKeywords(ShaderProgram shader)

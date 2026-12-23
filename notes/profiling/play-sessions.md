@@ -40,7 +40,9 @@
   sample, `Update` / `Step` sample the input, `TogglePause`, `Step`, `ReloadSceneAround` note; `CloseProject` and
   `Dispose` end it with their reason, `Dispose` waits up to 3 s for the writers. `AppDomain.UnhandledException` /
   `ProcessExit` end and flush too.
-- Preferences > Play Sessions (`PlaySessionPreferences` in preferences.json): Record (on), Hitch reports (on: the
+- Preferences > Play Sessions (`PlaySessionPreferences`; since 2026-12-21 the project's own, in its
+  `UserSettings/Preferences.json`, a session's upload keeping its project's server: `notes/editor/user-settings.md`;
+  preferences.json for every project before): Record (on), Hitch reports (on: the
   recorder switches `FrameProfiler` on for the session alone, with `FrameProfiler.WritesReports` off so the reports go
   into the session and not into the console line by line; LEL_HITCH from outside is left alone; `Configure("0")` now
   closes the open frame and ends the stall thread), Keep for (days, 1..90 on the slider, 365 in the file), Size limit (MB,

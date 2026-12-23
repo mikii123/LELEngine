@@ -140,7 +140,7 @@ namespace LELEngine.Editor
 		{
 			base.OnLoad();
 			contextMs = SinceProcessStart();
-			string layout = ImGuiController.LayoutFileOverride ?? Path.Combine(RecentProjects.EditorDataFolder, "layout.ini");
+			string layout = StartLayout();
 			bool layoutExisted = File.Exists(layout);
 			imgui = new ImGuiController(this, layout);
 			// Windows taken out of the dock space become windows of the system (not for a hidden run: nothing shows there;
@@ -172,6 +172,30 @@ namespace LELEngine.Editor
 		[System.Runtime.InteropServices.DllImport("user32.dll")]
 		private static extern void DisableProcessWindowsGhosting();
 
+		/// <summary>
+		///     The docking layout the window starts with: layoutfile=, else the project's own (UserSettings/Layout.ini, which a
+		///     project opened for the first time since 2026-12-21 starts from the layout every project shared before:
+		///     <see cref="UserSettings.Seed" />). Another project opened later in this window brings its own
+		///     (<see cref="ImGuiController.UseLayout" />).
+		/// </summary>
+		private string StartLayout()
+		{
+			if (ImGuiController.LayoutFileOverride != null)
+			{
+				return ImGuiController.LayoutFileOverride;
+			}
+
+			string root = EditorApplication.ProjectFolderArgument(args);
+			if (root == null)
+			{
+				// No project named (cannot happen: the window always opens one); the shared layout of old, never written.
+				return Path.Combine(RecentProjects.EditorDataFolder, "layout.ini");
+			}
+
+			UserSettings.Seed(root, EditorApplication.IsAutomatedRun(args));
+			return UserSettings.PathOf(root, UserSettings.Layout);
+		}
+
 		private static double SinceProcessStart()
 		{
 			return (DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds;
@@ -181,7 +205,7 @@ namespace LELEngine.Editor
 		{
 			MakeCurrent();
 			base.OnLoad();
-			string layout = Path.Combine(RecentProjects.EditorDataFolder, "layout.ini");
+			string layout = StartLayout();
 			imgui = new ImGuiController(this, layout);
 			EditorStyle.Apply();
 			editor = new EditorApplication(this, File.Exists(layout) ? layout : null, args, false);

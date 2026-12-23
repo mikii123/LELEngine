@@ -64,7 +64,7 @@ namespace LELEngine.Editor
 		///     Maximize / Minimize, the button at the right end of the toolbar (a video player's full screen icons): the Scene
 		///     window fills the editor below the menu bar and the other windows are not drawn. The maximized window is
 		///     a window of its own (not docked, not saved in the layout), so restoring gives the layout back as it was. Kept
-		///     with the editor's windows (windows.json); Play restores it and brings the Game window forward.
+		///     with the editor's windows (the project's UserSettings/Windows.json); Play restores it and brings the Game window forward.
 		/// </summary>
 		public bool Maximized { get; set; }
 
@@ -534,9 +534,10 @@ namespace LELEngine.Editor
 		{
 			try
 			{
-				Directory.CreateDirectory(project.LibraryPath);
+				string file = StateFile(project);
+				UserSettings.PrepareFolder(file);
 				string json = StateText();
-				File.WriteAllText(StateFile(project), json);
+				File.WriteAllText(file, json);
 				savedState = json;
 			}
 			catch (Exception e)
@@ -1708,13 +1709,14 @@ namespace LELEngine.Editor
 
 		/// <summary>
 		///     editorstatefile=path: the view's state (camera, tool) is read from and written to that file instead of the
-		///     project's Library/EditorState.json (automated runs that place the camera leave the user's alone).
+		///     project's UserSettings/SceneView.json (automated runs that place the camera leave the user's alone).
 		/// </summary>
 		public static string StateFileOverride;
 
+		/// <summary>The view's state: the project's UserSettings/SceneView.json (Library/EditorState.json before 2026-12-21: gone with the Library).</summary>
 		private static string StateFile(ProjectInfo project)
 		{
-			return StateFileOverride ?? Path.Combine(project.LibraryPath, "EditorState.json");
+			return StateFileOverride ?? UserSettings.PathOf(project.RootPath, UserSettings.SceneView);
 		}
 
 		private static string F(float value)

@@ -41,4 +41,5 @@
   (11.6), the run once each. Not measured: TestGame / New Frontier A/B (every renderer there is in the GI: the same
   casters). The editor lost the device (`vkQueueSubmit2` ErrorDeviceLost) at the first Game view render after the
   benchmark's Stop in the run with the change; the same scene had lost it on the user's NVIDIA card after a Stop with
-  Lumen and without this change, five earlier Stops here did not: not looked into yet.
+  Lumen and without this change, five earlier Stops here did not. Not this change: a submission split between the
+  queues freed memory its commands still used (fixed in e99d4e6, `notes/device/vulkan-queues-submissions.md`).

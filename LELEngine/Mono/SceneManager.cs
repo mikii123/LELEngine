@@ -201,6 +201,7 @@ namespace LELEngine
 		private static readonly List<object> releaseCandidates = new List<object>();
 		private static readonly List<MeshRenderer> combinedRenderers = new List<MeshRenderer>();
 		private static readonly List<Behaviour> combinedBehaviours = new List<Behaviour>();
+		private static bool combined;
 		private static Scene dontDestroyScene;
 		private static double fixedAccumulator;
 
@@ -435,13 +436,16 @@ namespace LELEngine
 		/// </summary>
 		public static void GetRenderLists(out IReadOnlyList<MeshRenderer> renderers, out IReadOnlyList<Behaviour> behaviours)
 		{
-			if (loadedSnapshot.Length == 1)
+			if (loadedSnapshot.Length <= 1)
 			{
-				renderers = loadedSnapshot[0].Renderers;
-				behaviours = loadedSnapshot[0].ActiveBehaviours;
+				renderers = loadedSnapshot.Length == 1 ? loadedSnapshot[0].Renderers : Array.Empty<MeshRenderer>();
+				behaviours = loadedSnapshot.Length == 1 ? loadedSnapshot[0].ActiveBehaviours : Array.Empty<Behaviour>();
+				// One scene again, or none: the combined lists are let go with their index.
+				ReleaseCombined();
 				return;
 			}
 
+			combined = true;
 			combinedRenderers.Clear();
 			combinedBehaviours.Clear();
 			foreach (Scene scene in loadedSnapshot)
@@ -511,13 +515,13 @@ namespace LELEngine
 
 			loaded.Clear();
 			loadedSnapshot = Array.Empty<Scene>();
+			Scene.ListsGeneration++;
 			dontDestroyScene = null;
 			sceneAssets.Clear();
 			releaseCandidates.Clear();
 			// Filled while several scenes were loaded (additive, DontDestroyOnLoad): kept, they held the last play
 			// mode's components (and the game scripts behind them) after the editor left it.
-			combinedRenderers.Clear();
-			combinedBehaviours.Clear();
+			ReleaseCombined();
 			fixedAccumulator = 0;
 			SetActive(null);
 		}
@@ -675,6 +679,22 @@ namespace LELEngine
 		#endregion
 
 		#region PrivateMethods
+
+		// The combined render lists emptied, and their index (BehaviourIndex, kept per list) forgotten: a static list's
+		// index kept the behaviours it last sorted out (the cameras, documents, custom renderers of a play mode with
+		// several scenes) and the scripts' old assembly behind them past a script reload.
+		private static void ReleaseCombined()
+		{
+			if (!combined)
+			{
+				return;
+			}
+
+			combined = false;
+			combinedRenderers.Clear();
+			combinedBehaviours.Clear();
+			Rendering.BehaviourIndex.Forget(combinedBehaviours);
+		}
 
 		private static long Deadline()
 		{
@@ -933,6 +953,7 @@ namespace LELEngine
 			scene.Unload();
 			loaded.Remove(scene);
 			loadedSnapshot = loaded.ToArray();
+			Scene.ListsGeneration++;
 			if (sceneAssets.TryGetValue(scene, out IReadOnlyList<object> assets))
 			{
 				releaseCandidates.AddRange(assets);
@@ -966,6 +987,7 @@ namespace LELEngine
 		{
 			loaded.Add(scene);
 			loadedSnapshot = loaded.ToArray();
+			Scene.ListsGeneration++;
 		}
 
 		private static void SetActive(Scene scene)

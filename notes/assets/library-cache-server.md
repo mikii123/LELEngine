@@ -25,8 +25,10 @@
   (fields views build). A forced Reimport (preimport `force`, `BakeNow(force)`) never fetches. The preimport's summary
   adds "N results taken from the library cache server (MB)"; texture loads log "Took the bake of X from the library
   cache server", models "Took the import of X ...".
-- Client (`LELEngine.Editor/Project/LibraryCacheServer.cs`, one instance): settings from `EditorPreferences.CacheServer`
-  (Enabled, Url, AccessKey in `X-Api-Key`, Download, Upload; the key is kept in preferences.json as typed), rebuilt when
+- Client (`LELEngine.Editor/Project/LibraryCacheServer.cs`, one instance): settings from the open project's
+  `EditorPreferences.Project.CacheServer` (since 2026-12-21 the project's `UserSettings/Preferences.json`, never
+  committed: `notes/editor/user-settings.md`; a result offered keeps its project's server)
+  (Enabled, Url, AccessKey in `X-Api-Key`, Download, Upload; the key is kept in that file as typed), rebuilt when
   the preferences change. Fetch on the importing thread (sync `HttpClient.Send`, 5 s connect, 20 s headers, 60 s per
   read), streamed to a temp file while hashed, kept only if `X-Content-SHA256` and the length match, then moved into
   place. Offers queue (deduped) for one background thread: HEAD first (a result the server has is not sent), then one

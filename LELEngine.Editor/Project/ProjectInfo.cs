@@ -12,10 +12,12 @@ namespace LELEngine.Editor
 	///     Project/
 	///       Assets/            everything the game uses (scenes, scripts, meshes, materials, shaders, textures) + .meta
 	///       ProjectSettings/   Project.json (name, scenes in the build, start scene, build options; editor only;
-	///                          the user's own ones, scene open last and script reload on play,
-	///                          are in %APPDATA%/LELEngine/Editor/windows.json),
+	///                          the user's own ones, scene open last and script reload on play, are in UserSettings),
 	///                          ProjectSettings.asset (physics, lighting quality; goes into builds)
-	///       Library/           editor caches (build output of the scripts, editor state); safe to delete
+	///       UserSettings/      the user's own editor state of the project (layout, windows open, the hierarchy's folding
+	///                          and hidden objects, the scene view's camera, play sessions, the cache server); never
+	///                          committed (its own .gitignore), see <see cref="UserSettings" />
+	///       Library/           editor caches (build output of the scripts); safe to delete
 	///       Project.csproj     generated: open it (or Project.sln) in any IDE to edit the scripts
 	///     </code>
 	/// </summary>
@@ -149,7 +151,7 @@ namespace LELEngine.Editor
 			string gitignore = Path.Combine(root, ".gitignore");
 			if (!File.Exists(gitignore))
 			{
-				File.WriteAllText(gitignore, "Library/\nBuild/\nPersistentData/\nbin/\nobj/\n.vs/\n.idea/\n*.user\n");
+				File.WriteAllText(gitignore, "Library/\nUserSettings/\nBuild/\nPersistentData/\nbin/\nobj/\n.vs/\n.idea/\n*.user\n");
 			}
 
 			project.Save();

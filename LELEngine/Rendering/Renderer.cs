@@ -155,8 +155,9 @@ namespace LELEngine.Rendering
 		/// <summary>
 		///     Objects this renderer leaves out (null: none): true for an object nothing of it draws, in any camera of the
 		///     stack, its shadows and GI included (mesh renderers, trails, custom renderers, visual effects, volumetric
-		///     objects). Asked for every drawable object each frame, so keep it cheap. Other renderers of the same scene
-		///     (another view, cameras rendering into textures) draw them as usual.
+		///     objects). Asked for every drawable object each frame, so keep it cheap; with thousands of mesh renderers it
+		///     is asked on several threads at once (only reading). Other renderers of the same scene (another view,
+		///     cameras rendering into textures) draw them as usual.
 		/// </summary>
 		public Func<GameObject, bool> HiddenObjects { get; set; }
 
@@ -806,26 +807,67 @@ namespace LELEngine.Rendering
 			stackOpaqueRenderers.Clear();
 			bool several = stack.Count > 1;
 
+			// What each renderer's lists depend on, read on all cores (PartitionFacts); the lists are made in order below
+			// from these arrays.
+			int count = renderers.Count;
+			if (partitionFlags.Length < count)
+			{
+				int length = Math.Max(count, partitionFlags.Length * 2);
+				partitionFlags = new byte[length];
+				partitionBits = new int[length];
+				partitionMaterials = new Material[length];
+			}
+
+			int runs = (count + PartitionRun - 1) / PartitionRun;
+			if (count < PartitionAllCoresFrom)
+			{
+				for (int run = 0; run < runs; run++)
+				{
+					PartitionFacts(renderers, run, union, hidden);
+				}
+			}
+			else
+			{
+				System.Threading.Tasks.Parallel.For(0, runs, run => PartitionFacts(renderers, run, union, hidden));
+			}
+
+			int stamp = Material.NewStamp();
+
 			// The GI's own list: with LOD groups, and from the first renderer a static batch draws (see below).
 			bool ownGI = lods;
-			foreach (MeshRenderer renderer in renderers)
+			for (int r = 0; r < count; r++)
 			{
-				int bit = 1 << (renderer.gameObject.layer & 31);
+				int facts = partitionFlags[r];
 				// Out of every list (cameras, shadows, GI): no camera sees its layer, the host hides its object (the
 				// editor's scene visibility), or a script switched its drawing off (MeshRenderer.forceRenderingOff).
-				if ((union & bit) == 0 || renderer.forceRenderingOff || hidden != null && hidden(renderer.gameObject))
+				if ((facts & FactLeftOut) != 0)
 				{
 					continue;
 				}
 
-				bool opaque = renderer.HasOpaqueParts;
+				MeshRenderer renderer = renderers[r];
+				int bit = partitionBits[r];
+				bool opaque;
+				bool transparent;
+				if ((facts & FactSeveralParts) != 0)
+				{
+					opaque = renderer.HasOpaqueParts;
+					transparent = renderer.HasTransparentParts;
+				}
+				else
+				{
+					Material material = partitionMaterials[r];
+					transparent = material != null && material.IsTransparentIn(stamp);
+					opaque = !transparent;
+				}
+
 				// Overlays (MeshRenderer.AddOverlay) draw in the transparent pass, over the renderer's own parts.
-				bool transparent = renderer.HasTransparentParts || renderer.HasOverlays;
+				transparent |= (facts & FactOverlays) != 0;
 
 				// A part of a static batch (a game build's static batching): the batch's renderer draws its mesh for the
 				// cameras and the shadow maps, the GI keeps the part itself (the batch's renderer is not in the GI), so the
 				// lighting is the same with batches and without.
-				bool batched = renderer.batch != null && renderer.Batch != null;
+				bool batched = (facts & FactBatched) != 0;
 				if (batched && !ownGI)
 				{
 					// Until now the GI's renderers were the lighting camera's opaque ones: from here on its list is its own.
@@ -873,12 +915,69 @@ namespace LELEngine.Rendering
 				}
 			}
 
+			Array.Clear(partitionMaterials, 0, count);
+
 			// What the frame's statistics count (LastFrame): the cameras and the renderers in their lists.
 			frameCameras = stack.Count;
 			for (int i = 0; i < stack.Count; i++)
 			{
 				frameOpaque += cameraLists[i].Opaque.Count;
 				frameTransparent += cameraLists[i].Transparent.Count;
+			}
+		}
+
+		// Partition's facts of a renderer (partitionFlags).
+		private const byte FactLeftOut = 1;
+		private const byte FactSeveralParts = 2;
+		private const byte FactOverlays = 4;
+		private const byte FactBatched = 8;
+
+		// Renderers are read in runs of this many, a run on a core (on this thread alone below PartitionAllCoresFrom).
+		private const int PartitionRun = 256;
+		private const int PartitionAllCoresFrom = 2048;
+
+		// Per renderer of the frame's list: its facts, its layer's bit, the material of its one part (with one).
+		private byte[] partitionFlags = new byte[256];
+		private int[] partitionBits = new int[256];
+		private Material[] partitionMaterials = new Material[256];
+
+		// One run of renderers' facts: only the renderers' and their objects' fields are read (no material's queue, which
+		// goes through its keyword variant), only their own places written.
+		private void PartitionFacts(IReadOnlyList<MeshRenderer> renderers, int run, int union, Func<GameObject, bool> hidden)
+		{
+			int end = Math.Min(renderers.Count, (run + 1) * PartitionRun);
+			for (int r = run * PartitionRun; r < end; r++)
+			{
+				MeshRenderer renderer = renderers[r];
+				int bit = 1 << (renderer.gameObject.layer & 31);
+				partitionBits[r] = bit;
+				if ((union & bit) == 0 || renderer.forceRenderingOff || hidden != null && hidden(renderer.gameObject))
+				{
+					partitionFlags[r] = FactLeftOut;
+					continue;
+				}
+
+				byte facts = 0;
+				if (renderer.PartCount == 1)
+				{
+					partitionMaterials[r] = renderer.GetMaterial(0);
+				}
+				else
+				{
+					facts |= FactSeveralParts;
+				}
+
+				if (renderer.HasOverlays)
+				{
+					facts |= FactOverlays;
+				}
+
+				if (renderer.batch != null && renderer.Batch != null)
+				{
+					facts |= FactBatched;
+				}
+
+				partitionFlags[r] = facts;
 			}
 		}
 
@@ -932,16 +1031,17 @@ namespace LELEngine.Rendering
 		/// </summary>
 		private void RenderTargetCameras(Camera screenCamera, IReadOnlyList<MeshRenderer> renderers, IReadOnlyList<Behaviour> behaviours, RenderQueue queue)
 		{
-			if (targetRenderers.Count == 0 && !AnyTargetCamera(behaviours))
+			IReadOnlyList<Camera> cameras = behaviours != null ? BehaviourIndex.Of(behaviours).Cameras : null;
+			if (targetRenderers.Count == 0 && !AnyTargetCamera(cameras))
 			{
 				return;
 			}
 
-			if (behaviours != null)
+			if (cameras != null)
 			{
-				foreach (Behaviour behaviour in behaviours)
+				foreach (Camera camera in cameras)
 				{
-					if (!(behaviour is Camera camera) || camera == screenCamera || camera.targetTexture == null || camera.IsDestroyed || !camera.isActiveAndEnabled)
+					if (camera == screenCamera || camera.targetTexture == null || camera.IsDestroyed || !camera.isActiveAndEnabled)
 					{
 						continue;
 					}
@@ -1024,16 +1124,16 @@ namespace LELEngine.Rendering
 			}
 		}
 
-		private static bool AnyTargetCamera(IReadOnlyList<Behaviour> behaviours)
+		private static bool AnyTargetCamera(IReadOnlyList<Camera> cameras)
 		{
-			if (behaviours == null)
+			if (cameras == null)
 			{
 				return false;
 			}
 
-			foreach (Behaviour behaviour in behaviours)
+			foreach (Camera camera in cameras)
 			{
-				if (behaviour is Camera camera && camera.targetTexture != null)
+				if (camera.targetTexture != null)
 				{
 					return true;
 				}
@@ -1169,6 +1269,7 @@ namespace LELEngine.Rendering
 			}
 			passes.Clear();
 			GpuScene.Dispose();
+			Motion.Release();
 			VFX.VfxRuntime.ReleaseRenderer(this);
 
 			Frame.Release();

@@ -68,7 +68,7 @@ namespace LELEngine.Editor.UIBuilder
 			native.MakeCurrent();
 			// The editor's window swaps with vsync; a second vsync wait per frame would halve the frame rate.
 			native.Context.SwapInterval = 0;
-			string layout = Path.Combine(RecentProjects.EditorDataFolder, "builder-layout.ini");
+			string layout = UserSettings.WindowLayout(editor.Project, UserSettings.UIBuilderLayout);
 			imgui = new ImGuiController(native, layout);
 			EditorStyle.Apply();
 			Builder = new UIBuilder(editor, this);
