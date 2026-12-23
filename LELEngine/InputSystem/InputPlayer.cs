@@ -336,9 +336,21 @@ namespace LELEngine.InputSystem
 
 		public void RemoveController(Controller controller)
 		{
-			if (controllers.Remove(controller) && controller.Owner == this)
+			if (!controllers.Remove(controller))
+			{
+				return;
+			}
+
+			if (controller.Owner == this)
 			{
 				controller.Owner = null;
+			}
+
+			// The next update picks the most recently used of the controllers left (a disconnected gamepad stayed the last
+			// active one until another controller was used after it: prompts kept showing its buttons).
+			if (LastActiveController == controller)
+			{
+				LastActiveController = null;
 			}
 		}
 

@@ -36,3 +36,7 @@
   or id and allocated a closure and a delegate at every `GetButton("...")` / `GetAxis("...")`, for every action of
   every player each frame (`InputPlayer.Update`), and for each of the 16 joystick slots each frame. Same results, same
   order of matching (exact name first, then ignoring case).
+- 2026-12-23 (nightly review): a controller taken from a player (`RemoveController`: a gamepad disconnected or given to
+  another player, a virtual gamepad removed) is no longer its `LastActiveController`; the next update picks the most
+  recently used of the player's controllers left. Before, a disconnected gamepad stayed the last active one until a
+  key or the mouse was used after it, so `GetBindingName` kept naming gamepad buttons.
