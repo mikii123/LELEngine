@@ -608,6 +608,9 @@ namespace LELEngine.UIElements
 				if (ia.visibility != ib.visibility)
 				{
 					effect |= StyleEffect.Transform;
+					// GenerateMesh skips hidden elements. A repaint while hidden can leave
+					// even an unchanged child without geometry when its parent is revealed.
+					if (ib.visibility == Visibility.Visible) effect |= StyleEffect.Repaint;
 				}
 			}
 

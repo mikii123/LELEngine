@@ -62,7 +62,6 @@ namespace LELEngine.UIElements
 		private static readonly List<UIDocument> frameDocuments = new List<UIDocument>();
 		private static readonly Scene[] singleScene = new Scene[1];
 		private static Vector2 lastMousePosition = new Vector2(float.NaN, float.NaN);
-		private static bool subscribed;
 
 		#endregion
 
@@ -246,12 +245,6 @@ namespace LELEngine.UIElements
 			{
 				documents.Add(document);
 			}
-
-			if (!subscribed)
-			{
-				subscribed = true;
-				UIAssets.AssetReloaded += OnAssetReloaded;
-			}
 		}
 
 		internal static void Unregister(UIDocument document)
@@ -300,7 +293,9 @@ namespace LELEngine.UIElements
 			}
 		}
 
-		private static void OnAssetReloaded(object asset)
+		// A root and several of its templates can be edited together. Rebuild once,
+		// after every changed file has been parsed, so controls see a consistent tree.
+		internal static void ReloadDocuments(IReadOnlyList<object> assets)
 		{
 			foreach (UIDocument document in documents.ToArray())
 			{
@@ -309,9 +304,20 @@ namespace LELEngine.UIElements
 					document.runtimePanel.InvalidateStyles();
 				}
 
-				if (asset is VisualTreeAsset tree && ReferenceEquals(document.visualTreeAsset, tree))
+				foreach (object asset in assets)
 				{
-					document.RebuildTree();
+					if (asset is VisualTreeAsset tree && document.UsesTemplate(tree))
+					{
+						try
+						{
+							document.RebuildTree();
+						}
+						catch (Exception e)
+						{
+							Debug.LogException(e);
+						}
+						break;
+					}
 				}
 			}
 		}

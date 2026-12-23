@@ -265,7 +265,7 @@ namespace LELEngine.UIElements
 		/// </summary>
 		public static bool ReloadChanged()
 		{
-			bool changed = false;
+			List<object> changed = null;
 			lock (styleSheets)
 			{
 				foreach (KeyValuePair<string, StyleSheet> pair in new List<KeyValuePair<string, StyleSheet>>(styleSheets))
@@ -286,8 +286,7 @@ namespace LELEngine.UIElements
 					{
 						pair.Value.Reparse(File.ReadAllText(absolute));
 						SetFileTime(pair.Key, time);
-						changed = true;
-						AssetReloaded?.Invoke(pair.Value);
+						(changed ??= new List<object>()).Add(pair.Value);
 					}
 					catch (Exception e)
 					{
@@ -316,8 +315,7 @@ namespace LELEngine.UIElements
 					{
 						pair.Value.Reparse(File.ReadAllText(absolute));
 						SetFileTime(pair.Key, time);
-						changed = true;
-						AssetReloaded?.Invoke(pair.Value);
+						(changed ??= new List<object>()).Add(pair.Value);
 					}
 					catch (Exception e)
 					{
@@ -326,12 +324,19 @@ namespace LELEngine.UIElements
 				}
 			}
 
-			return changed;
+			if (changed == null) return false;
+			UIRuntime.ReloadDocuments(changed);
+			foreach (object asset in changed)
+			{
+				AssetReloaded?.Invoke(asset);
+			}
+			return true;
 		}
 
 		/// <summary>Tells the documents that a cached asset was changed in memory (the UI Builder's live edits).</summary>
 		public static void NotifyReloaded(object asset)
 		{
+			UIRuntime.ReloadDocuments(new[] { asset });
 			AssetReloaded?.Invoke(asset);
 		}
 

@@ -152,3 +152,11 @@ texture read back), see the port's `PORTING.md` "UI".
   empty text one line high; `TextGenerator`'s empty path aligns its one caret position like a line of text
   (`AlignX` / `AlignY`, shared with the regular path). Checked in a batch editor: a focused empty 20 px field, caret
   centred to within a pixel; typed text and a masked password unchanged.
+
+## Geometry after a visibility change
+
+`UIRenderer.GenerateMesh` skips a hidden element and releases its previous mesh on repaint.
+When inherited visibility becomes visible, `StyleDiff.Compute` must request a repaint alongside
+the transform update. Unchanged children can otherwise reappear without text or images.
+Checked in a batch panel with a label repainted under a hidden parent. Revealing the parent
+alone left the label without a mesh before the fix and rebuilt it afterwards.

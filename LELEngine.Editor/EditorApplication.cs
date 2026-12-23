@@ -214,6 +214,7 @@ namespace LELEngine.Editor
 
 		private FileSystemWatcher assetWatcher;
 		private volatile bool assetsChanged;
+		private bool uiReloadPending;
 		private double assetsChangedAt;
 
 		// Which files the watcher saw written since the last import: the import looks at those, not at the whole project.
@@ -575,6 +576,13 @@ namespace LELEngine.Editor
 			}
 
 			Scripts?.Update(!ImportsPaused);
+			// A tests-only build leaves the current UI alive. A game build consumes the
+			// pending UI changes during the domain swap, before the scene is restored.
+			if (uiReloadPending && !ImportsPaused && Scripts is { IsIdle: true, HasErrors: false })
+			{
+				ReloadUI();
+				NotifySceneChanged();
+			}
 			if (playAfterCompile && (Scripts == null || !Scripts.IsCompiling))
 			{
 				playAfterCompile = false;
@@ -1734,6 +1742,7 @@ namespace LELEngine.Editor
 			assetWatcher?.Dispose();
 			assetWatcher = null;
 			assetsChanged = false;
+			uiReloadPending = false;
 			changedAssets.Clear();
 			settingsWatcher?.Dispose();
 			settingsWatcher = null;
@@ -2871,6 +2880,7 @@ namespace LELEngine.Editor
 			if (scene == null)
 			{
 				reload();
+				if (uiReloadPending) ReloadUI();
 				return;
 			}
 
@@ -2906,6 +2916,9 @@ namespace LELEngine.Editor
 
 			reload();
 
+			// A build may finish before the asset watcher's debounce. Read the cached
+			// templates before any new component runs its constructor or OnEnable.
+			if (uiReloadPending || !ImportsPaused && assetsChanged) ReloadUI();
 			Scene reloaded = fromFile ? RebuildFromFile(path, snapshot, mineBase) : null;
 			reloaded ??= SceneSerializer.LoadFromBytes(snapshot);
 			reloaded.Path = path;
@@ -4124,8 +4137,10 @@ namespace LELEngine.Editor
 			ImportChangedAssets(changes);
 			progress.Report(-1f);
 			AssetsVersion++;
-			// Hot reload of .uss / .uxml files: the documents using them rebuild.
-			UIElements.UIAssets.ReloadChanged();
+			// Never bind a new layout to old handlers while a matching game build
+			// is in flight, failed, or waiting for the end of play mode.
+			if (Scripts == null || Scripts.IsIdle && !Scripts.HasErrors) ReloadUI();
+			else uiReloadPending = true;
 			// ScriptableObject assets changed outside the editor: the loaded instances read their files again.
 			ScriptableObjectAssets.ReloadChanged();
 			// Shaders (their includes too), materials, images, physics materials, VFX graphs, clips and controllers changed
@@ -4143,6 +4158,12 @@ namespace LELEngine.Editor
 
 			NotifySceneChanged();
 			CheckSceneOnDisk();
+		}
+
+		private void ReloadUI()
+		{
+			uiReloadPending = false;
+			UIElements.UIAssets.ReloadChanged();
 		}
 
 		/// <summary>
