@@ -421,6 +421,22 @@ public sealed class CameraShake : Behaviour
 		return instance.Owner != null ? instance.Owner.registered : active.Count > 0;
 	}
 
+	/// <summary>
+	///     Every scene is gone (<see cref="SceneManager.UnloadAll" />: play mode entered or left, a script reload, the game
+	///     quitting): the world's shakes kept for the next camera end too. A constant shake started with PlayAt or
+	///     PlayEverywhere and never stopped otherwise played on into the next play session, and held its profile (and the
+	///     game's scripts behind it) past a script reload.
+	/// </summary>
+	internal static void EndWorld()
+	{
+		foreach (CameraShakeInstance instance in world)
+		{
+			instance.End();
+		}
+
+		world.Clear();
+	}
+
 	#endregion
 
 	#region PrivateMethods
