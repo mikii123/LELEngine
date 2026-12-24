@@ -652,7 +652,7 @@ namespace LELEngine.Editor
 
 		/// <summary>
 		///     Scene view gizmos of the selected object's custom editors (<see cref="Editor.OnSceneGUI" />), each only while
-		///     its component is expanded in the inspector (a folded component draws nothing).
+		///     its component is enabled and expanded in the inspector (a folded or disabled component draws nothing).
 		/// </summary>
 		public void DrawSceneGUI(GameObject selected)
 		{
@@ -663,7 +663,8 @@ namespace LELEngine.Editor
 
 			foreach (Behaviour component in selected.Components.ToArray())
 			{
-				if (!editor.IsExpandedInInspector(component))
+				// The gizmo rule (CLAUDE.md): the selection's own components, each only while enabled and expanded.
+				if (component.IsDestroyed || !component.enabled || !editor.IsExpandedInInspector(component))
 				{
 					continue;
 				}

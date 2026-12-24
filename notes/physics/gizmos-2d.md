@@ -65,3 +65,6 @@
   bodies): the real handle positions (`AddHandles` through reflection) in play mode, a step of 0.03 outwards must be outside
   `collider.OverlapPoint`, inwards inside (edges: `ClosestPoint`), and rays must find the same local point: 1706 points and
   3412 rays, none wrong. The first version's formula on the asteroids as a control: 60 of 60 wrong.
+- Fixed 2026-12-24 (nightly review): `EditorExtensions.DrawSceneGUI` checked only that a component is expanded, so an
+  editor script's `OnSceneGUI` still drew (and edited) a disabled or destroyed component's gizmo; it now skips those as
+  the built-in drawers do.
