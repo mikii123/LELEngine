@@ -17,6 +17,13 @@
   `VolumeLighting.glsl`, SH sampler on unit 17 `OpaqueProbeSHTextureUnit` so no 2D sampler shares its unit). Shadow
   casters and GI contributors are the lighting camera's layers. VFX: `VfxInstance.Layer` (set by `VisualEffect`),
   depth for collisions captured from the lighting camera only.
+- `Camera.OpaqueConeRays` (2026-12-24, runtime only, on by default): off, the opaque surfaces of a camera without the
+  screen-space GI keep voxel cones where `RayTracingSettings.MaterialConeRays` would trace rays
+  (`Lighting.RayQueryProgram`). For an overlay that takes over objects already on screen in the middle of play: it
+  draws them with the lighting camera's own programs and pipelines (depth state is dynamic, not in the pipeline's
+  key), so its first frame waits for none. With rays two materials' pipelines took 1,691 and 1,555 ms at that frame
+  (Radeon 780M, `MaterialConeRays` Always, shaders new to the driver), without none was made. Transparent surfaces
+  trace as in every camera. A `ViewPreparation` for such a camera takes no `overlay: true`.
 
 ## Filtering shared opaque buckets (2026-12-24)
 

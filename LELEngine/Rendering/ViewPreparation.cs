@@ -31,7 +31,7 @@ namespace LELEngine.Rendering
 		private readonly HashSet<(ShaderProgram, bool)> opaquePrograms = new();
 
 		/// <param name="renderer">The renderer that will draw the meshes.</param>
-		/// <param name="overlay">A secondary camera of a stack traces its own cones per fragment.</param>
+		/// <param name="overlay">For a secondary camera of a stack, which traces its own cones per fragment (not one without <see cref="Camera.OpaqueConeRays" />).</param>
 		public ViewPreparation(Renderer renderer, bool overlay = false)
 		{
 			this.renderer = GraphicsDevice.CurrentApi == GraphicsApi.Vulkan && GraphicsThread.HasContext ? renderer : null;

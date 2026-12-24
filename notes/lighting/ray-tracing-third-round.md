@@ -71,7 +71,8 @@
   for it under the layer, `LEL_VULKAN_DISABLE=positionfetch` refuses it). The new users read the hit triangle from the
   structure with nothing of the pool: `SceneRayHitPlane` (VCT's cones), `VfxSceneRay` (effects).
 - VCT on rays: the materials' per-fragment cones trace rays (above; `RayTracingSettings.MaterialConeRays`, `Off` /
-  `DiscreteGpus` (default) / `Always`, `Lighting.MaterialConeRays`; `Lighting.SetConeTraceUniforms` binds the scene for
+  `DiscreteGpus` (default) / `Always`, `Lighting.MaterialConeRays`; an overlay camera can opt its opaque surfaces out,
+  `Camera.OpaqueConeRays` in `notes/rendering/layers-camera-stack.md`; `Lighting.SetConeTraceUniforms` binds the scene for
   a ray query variant, also one drawn only for its shadows). An SDF cone's distance at a sample is the distance to the
   plane of the triangle the axis ray met (`SceneRayHitPlane`: along the axis times the slant; a wall the cone runs
   towards is near all along, as the field has it; `Lighting.ConeHitPlane`, TestGame `rtconeplane=0` for the old
