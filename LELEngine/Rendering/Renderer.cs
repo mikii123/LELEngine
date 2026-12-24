@@ -838,7 +838,7 @@ namespace LELEngine.Rendering
 				System.Threading.Tasks.Parallel.For(0, runs, run => PartitionFacts(renderers, run, union, hidden));
 			}
 
-			int stamp = Material.NewStamp();
+			long stamp = Material.NewStamp();
 
 			// The GI's own list: with LOD groups, and from the first renderer a static batch draws (see below).
 			bool ownGI = lods;
@@ -858,8 +858,14 @@ namespace LELEngine.Rendering
 				bool transparent;
 				if ((facts & FactSeveralParts) != 0)
 				{
-					opaque = renderer.HasOpaqueParts;
-					transparent = renderer.HasTransparentParts;
+					opaque = transparent = false;
+					for (int part = 0; part < renderer.PartCount && !(opaque && transparent); part++)
+					{
+						Material slot = renderer.GetMaterial(part);
+						bool blended = slot != null && slot.IsTransparentIn(stamp);
+						opaque |= !blended;
+						transparent |= blended;
+					}
 				}
 				else
 				{

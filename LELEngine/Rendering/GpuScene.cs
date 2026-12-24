@@ -276,7 +276,7 @@ namespace LELEngine.Rendering
 			int candidateCount = Gather(renderers);
 			// What follows reads the gathered array, in order, on this thread: the meshes' uploads (GeometryPool), the
 			// materials' facts and the buckets.
-			int stamp = Material.NewStamp();
+			long stamp = Material.NewStamp();
 			for (int c = 0; c < candidateCount; c++)
 			{
 				ref Candidate candidate = ref candidates[c];
@@ -304,7 +304,7 @@ namespace LELEngine.Rendering
 
 				if (material != null)
 				{
-					Facts(material);
+					Facts(material, stamp);
 				}
 
 				ShaderProgram program = material?.gpuProgram;
@@ -799,7 +799,7 @@ namespace LELEngine.Rendering
 
 		// The material's program, its instanced variant, whether it has only the standard values, whether it casts
 		// shadows and its place in this build's material table: worked out at its first part in the build.
-		private void Facts(Material material)
+		private void Facts(Material material, long stamp)
 		{
 			if (material.gpuBuild == build)
 			{
@@ -807,7 +807,7 @@ namespace LELEngine.Rendering
 			}
 
 			material.gpuBuild = build;
-			ShaderProgram program = material.Program;
+			ShaderProgram program = material.VariantIn(stamp).Program;
 			material.gpuProgram = program;
 			material.gpuInstanced = program?.GetInstancedVariant();
 			material.gpuOnlyStandard = material.HasOnlyStandardUniforms();

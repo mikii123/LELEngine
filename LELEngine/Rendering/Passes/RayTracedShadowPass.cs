@@ -47,6 +47,7 @@ namespace LELEngine.Rendering.Passes
 		#region PrivateFields
 
 		private readonly SceneTopLevel scene = new SceneTopLevel("Shadow casters top level");
+		private readonly List<int> casterIndices = new List<int>();
 		private ComputeShader trace;
 		private ComputeShader filter;
 
@@ -183,11 +184,15 @@ namespace LELEngine.Rendering.Passes
 		private void BuildScene(RenderContext context)
 		{
 			IReadOnlyList<MeshRenderer> renderers = context.Renderers;
+			// Keep the selection across the bottom-level build, in draw order, without retaining scene objects.
+			casterIndices.Clear();
+			long stamp = Material.NewStamp();
 			for (int i = 0; i < renderers.Count; i++)
 			{
 				MeshRenderer renderer = renderers[i];
-				if (Casts(renderer))
+				if (Casts(renderer, stamp))
 				{
+					casterIndices.Add(i);
 					MeshAccelerationStructures.Get(renderer.Mesh);
 				}
 			}
@@ -203,15 +208,9 @@ namespace LELEngine.Rendering.Passes
 
 			MeshAccelerationStructures.BuildPending();
 			scene.Begin();
-			for (int i = 0; i < renderers.Count; i++)
+			foreach (int index in casterIndices)
 			{
-				MeshRenderer renderer = renderers[i];
-				if (!Casts(renderer))
-				{
-					continue;
-				}
-
-				AddCaster(renderer);
+				AddCaster(renderers[index]);
 			}
 
 			if (sources != null)
@@ -226,7 +225,7 @@ namespace LELEngine.Rendering.Passes
 		}
 
 		// A renderer the shadow rays meet: it casts shadows, has triangles, and its opaque materials draw its mesh as it is.
-		internal static bool Casts(MeshRenderer renderer)
+		internal static bool Casts(MeshRenderer renderer, long stamp)
 		{
 			if (!renderer.CastShadows || renderer.Mesh == null || renderer.Mesh.TriangleCount == 0 || renderer.IsDestroyed || !renderer.isActiveAndEnabled)
 			{
@@ -237,12 +236,18 @@ namespace LELEngine.Rendering.Passes
 			for (int s = 0; s < renderer.SubMeshCount; s++)
 			{
 				Material material = renderer.GetMaterial(s);
-				if (material == null || material.IsTransparent || !material.RenderState.CastShadows)
+				if (material == null)
 				{
 					continue;
 				}
 
-				if (material.RenderState.CustomGeometryPrepass)
+				Material.PassVariant variant = material.VariantIn(stamp);
+				if (variant.IsTransparent || !variant.RenderState.CastShadows)
+				{
+					continue;
+				}
+
+				if (variant.RenderState.CustomGeometryPrepass)
 				{
 					return false;
 				}

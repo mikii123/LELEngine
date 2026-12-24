@@ -522,7 +522,7 @@ public sealed class MeshRenderer : Behaviour
 	/// </summary>
 	public bool RenderOwnShadowCasters(LELEngine.Mathematics.Matrix4 view, LELEngine.Mathematics.Matrix4 projection)
 	{
-		if (mesh == null || !HasOwnShadowCasters)
+		if (mesh == null || !HasOwnShadowCastersIn(Material.NewStamp()))
 		{
 			return false;
 		}
@@ -540,20 +540,17 @@ public sealed class MeshRenderer : Behaviour
 	}
 
 	/// <summary>Some sub-mesh's shader casts its shadows itself (ShadowCaster Custom).</summary>
-	internal bool HasOwnShadowCasters
+	internal bool HasOwnShadowCastersIn(long stamp)
 	{
-		get
+		for (int i = 0; i < PartCount; i++)
 		{
-			for (int i = 0; i < PartCount; i++)
+			if (IsOwnShadowCaster(i, stamp))
 			{
-				if (IsOwnShadowCaster(i))
-				{
-					return true;
-				}
+				return true;
 			}
-
-			return false;
 		}
+
+		return false;
 	}
 
 	/// <summary>One sub-mesh with an externally provided program (only the model matrix is set).</summary>
@@ -653,10 +650,16 @@ public sealed class MeshRenderer : Behaviour
 	}
 
 	// The sub-mesh's shader casts its shadows itself, with a variant that links (otherwise the engine's program draws it).
-	private bool IsOwnShadowCaster(int subMesh)
+	private bool IsOwnShadowCaster(int subMesh, long stamp = 0)
 	{
 		Material m = GetMaterial(subMesh);
-		return m != null && m.RenderState.CustomShadowCaster && GetPassProgram(subMesh, ShaderPass.ShadowCaster) != null;
+		if (m == null)
+		{
+			return false;
+		}
+
+		ShaderRenderState state = stamp == 0 ? m.RenderState : m.VariantIn(stamp).RenderState;
+		return state.CustomShadowCaster && GetPassProgram(subMesh, ShaderPass.ShadowCaster) != null;
 	}
 
 	#endregion

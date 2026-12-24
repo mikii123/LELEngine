@@ -87,13 +87,14 @@ namespace LELEngine.Shaders
 		/// </summary>
 		public int renderQueue
 		{
-			get
-			{
-				ShaderRenderState state = RenderState;
-				int queue = m_RenderQueue >= 0 ? m_RenderQueue : state.Queue;
-				return (state.GrabPass || state.SceneDepth) && !MaterialQueue.IsTransparent(queue) ? MaterialQueue.GeometryLast + 1 : queue;
-			}
+			get => QueueFor(RenderState);
 			set => m_RenderQueue = value;
+		}
+
+		private int QueueFor(ShaderRenderState state)
+		{
+			int queue = m_RenderQueue >= 0 ? m_RenderQueue : state.Queue;
+			return (state.GrabPass || state.SceneDepth) && !MaterialQueue.IsTransparent(queue) ? MaterialQueue.GeometryLast + 1 : queue;
 		}
 
 		/// <summary>The queue is overridden on this material (not the shader's).</summary>
@@ -837,26 +838,40 @@ namespace LELEngine.Shaders
 		[NonSerialized] internal bool gpuCastsShadows;
 		[NonSerialized] internal int gpuIndex;
 
-		// IsTransparent as of the stamp transparentStamp (IsTransparentIn): the passes over a frame's renderers ask it for
-		// every renderer, it is worked out once a pass (the queue goes through the keyword variant).
-		[NonSerialized] private int transparentStamp;
-		[NonSerialized] private bool transparentKept;
-		private static int stamps;
-
-		/// <summary>A new stamp for <see cref="IsTransparentIn" />: one for each pass over the renderers. Main thread.</summary>
-		internal static int NewStamp() => ++stamps;
-
-		/// <summary><see cref="IsTransparent" />, worked out once per stamp (<see cref="NewStamp" />). Main thread.</summary>
-		internal bool IsTransparentIn(int stamp)
+		// A pass can visit thousands of sub-meshes sharing a few materials. Resolve the keyword variant once
+		// per material during that traversal. A new stamp sees changes even between two views in the same frame.
+		internal readonly struct PassVariant
 		{
-			if (transparentStamp != stamp)
+			public readonly ShaderProgram Program;
+			public readonly bool IsTransparent;
+			public ShaderRenderState RenderState => Program?.RenderState ?? ShaderRenderState.Default;
+
+			public PassVariant(Material material)
 			{
-				transparentStamp = stamp;
-				transparentKept = IsTransparent;
+				Program = material.Program;
+				IsTransparent = MaterialQueue.IsTransparent(material.QueueFor(Program?.RenderState ?? ShaderRenderState.Default));
+			}
+		}
+
+		[NonSerialized] private long variantStamp;
+		[NonSerialized] private PassVariant passVariant;
+		private static long stamps;
+
+		/// <summary>One stamp per uninterrupted main-thread traversal of materials. Never reuse across callbacks.</summary>
+		internal static long NewStamp() => ++stamps;
+
+		internal PassVariant VariantIn(long stamp)
+		{
+			if (variantStamp != stamp)
+			{
+				passVariant = new PassVariant(this);
+				variantStamp = stamp;
 			}
 
-			return transparentKept;
+			return passVariant;
 		}
+
+		internal bool IsTransparentIn(long stamp) => VariantIn(stamp).IsTransparent;
 
 		private List<string> GetKeywords(ShaderProgram shader)
 		{

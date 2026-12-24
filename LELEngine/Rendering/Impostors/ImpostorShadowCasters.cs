@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using LELEngine.Rendering.Passes;
+using LELEngine.Shaders;
 
 namespace LELEngine.Rendering.Impostors
 {
@@ -45,6 +46,7 @@ namespace LELEngine.Rendering.Impostors
 
 			// A bake covers the whole group. Only substitute a single selected impostor with its own
 			// level 0, never an unrelated lower LOD, a culled group or a standalone billboard.
+			long stamp = Material.NewStamp();
 			IReadOnlyList<LODGroup> groups = LODGroup.ActiveGroups;
 			for (int g = 0; g < groups.Count; g++)
 			{
@@ -71,7 +73,7 @@ namespace LELEngine.Rendering.Impostors
 				for (int i = 0; i < first.Count; i++)
 				{
 					MeshRenderer source = first[i];
-					if (hidden.Contains(source) && RayTracedShadowPass.Casts(source))
+					if (hidden.Contains(source) && RayTracedShadowPass.Casts(source, stamp))
 					{
 						Sources.Add(source);
 						traced = true;
@@ -94,7 +96,7 @@ namespace LELEngine.Rendering.Impostors
 			for (int i = 0; i < context.Renderers.Count; i++)
 			{
 				MeshRenderer renderer = context.Renderers[i];
-				if (renderer.CastShadows && !replaced.Contains(renderer) && renderer.HasOwnShadowCasters)
+				if (renderer.CastShadows && !replaced.Contains(renderer) && renderer.HasOwnShadowCastersIn(stamp))
 				{
 					Remaining.Add(renderer);
 				}
