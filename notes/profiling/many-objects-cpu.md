@@ -86,3 +86,8 @@
   x.nettrace --format speedscope`; the main thread is the profile with `Program.Main`; the leaf frames are
   `CPU_TIME` / `UNMANAGED_CODE_TIME` (take the deepest managed frame); `Thread.PollGC` time is the sampler stopping
   the threads, not GC.
+- Fixed 2026-12-24 (nightly review): `Behaviour.Callbacks` took a public method that hides the callback (`new void
+  Update()` in a class below one that overrides it, C#'s CS0114 case) as the class's answer, so the scene stopped
+  calling the override above it, which the virtual call had run before the callback lists. `Overrides` now walks the
+  classes up to `Behaviour` and finds the override the call reaches, skipping the hiding methods (a hiding method itself
+  is still never called, as before).
