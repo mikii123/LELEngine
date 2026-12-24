@@ -110,7 +110,7 @@ namespace LELEngine.UIElements
 	/// </summary>
 	[ExecuteAlways]
 	[InspectorColor(InspectorColorKind.UI)]
-	public sealed class UIDocument : Behaviour
+	public sealed class UIDocument : Behaviour, IKeepEnabledOnSceneTransfer
 	{
 		#region PublicFields
 

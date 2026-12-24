@@ -310,8 +310,17 @@ namespace LELEngine.Navigation.Builder
 	}
 
 	/// <summary>An obstacle footprint in a surface's local space (vertical cylinder or box rotated about the vertical axis).</summary>
+	[Serializable]
 	public struct CarveShape
 	{
+		internal bool SameFootprint(in CarveShape other)
+		{
+			return IsCylinder == other.IsCylinder && IsPolygon == other.IsPolygon
+				&& Center == other.Center && HalfExtents == other.HalfExtents && Radius == other.Radius
+				&& AxisX == other.AxisX && AxisZ == other.AxisZ
+				&& (!IsPolygon || Polygon.AsSpan().SequenceEqual(other.Polygon));
+		}
+
 		public bool IsCylinder;
 
 		/// <summary>A convex polygon (<see cref="Polygon" />, local x and z, either winding) through the height <see cref="Center" />.Y ± <see cref="HalfExtents" />.Y.</summary>

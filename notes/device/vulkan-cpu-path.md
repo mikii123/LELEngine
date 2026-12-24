@@ -133,3 +133,23 @@
   draws (in the load's frames: milliseconds warm, seconds cold) unless libraries are asked for, which AMD's driver
   fails; compiling the passes' known states ahead on threads is the next step; the GPU-driven stress scene's +0.1-0.2 ms.
   Code that records into `VulkanDevice.MainCommands` takes it once per command: it ends the recording thread's segment.
+
+## Preparing a future view (2026-12-24)
+
+A cached program binary and a native graphics pipeline have different keys. The first draw can still
+block for over a second even after the program was built. Call `ViewPreparation.Add` on a loaded scene,
+a mesh renderer list or a custom material, then `Step` on the context thread each frame until it returns
+true. Use the overlay option for a secondary camera that traces material cones. This is opt-in. The
+request covers the forward meshes, depth and shadow variants, coverage voxelization and transparent
+layers, including volume programs. Custom meshes created later need their materials supplied explicitly.
+The nominal 1 ms submission budget is cooperative. A source read or a cache operation can take longer.
+
+Only the render thread mutates the program's pipeline dictionary. Preparation and drawing share
+`PipelineKey.ForDraw`. The worker runs after the program build and owns its entry until completion.
+An early draw waits for that entry, a failure retries on the normal path. Dropping a view request stops
+new submissions. Programs keep completed pipelines and defer native destruction until outstanding
+preparations finish. Device shutdown drains the workers. Their concurrent scheduler admits one compiler
+per three logical processors, clamped to 1–6, because a native compiler can itself use several threads.
+OpenGL has no separate native pipeline to prepare. The opt-in Vulkan pipeline library path keeps its
+own link mechanism. Test cold with distinct LEL_VULKAN_SHADER_NOTE values and log first draws separately
+from worker events. A Vulkan validation run exercised cancellation, reuse and shutdown.

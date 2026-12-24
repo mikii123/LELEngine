@@ -85,6 +85,11 @@ namespace LELEngine.Rendering.Passes
 			for (int i = 0; i < buckets.Count; i++)
 			{
 				OpaqueBucket bucket = buckets[i];
+				if (!bucket.OnLayers(context.CullingMask))
+				{
+					continue;
+				}
+
 				// The shader's ray query variant (its instanced one) while this view traces its voxel cones per fragment.
 				ShaderProgram program = Lighting.RayQueryProgram(bucket.Program, false);
 				program.Use();

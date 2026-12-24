@@ -1,9 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading.Tasks;
+using LELEngine.Graphics;
+using LELEngine.Rendering;
+using LELEngine.Shaders;
 
 namespace LELEngine
 {
+	/// <summary>
+	///     A started component whose registration is independent of its scene can stay enabled during
+	///     <see cref="SceneLoadOperation.TransferRoot"/>. Components with per-scene state, such as
+	///     physics bodies, still receive OnDisable in the source and OnEnable in the destination.
+	/// </summary>
+	public interface IKeepEnabledOnSceneTransfer { }
+
 	/// <summary>How a loaded scene joins the scenes already loaded.</summary>
 	public enum LoadSceneMode
 	{
@@ -76,6 +87,15 @@ namespace LELEngine
 		/// <summary>Raised on the main thread when the operation is done: activated, failed or cancelled.</summary>
 		public event Action<SceneLoadOperation> Completed;
 
+		/// <summary>
+		///     The load has committed to activation. Both scenes still exist and the destination has
+		///     not run Awake. Move live roots with <see cref="TransferRoot"/> here. Never raised on cancellation.
+		/// </summary>
+		public event Action<SceneLoadOperation> Activating;
+
+		/// <summary>True only during the <see cref="Activating"/> callback.</summary>
+		public bool IsActivating { get; private set; }
+
 		#endregion
 
 		#region InternalFields
@@ -107,9 +127,14 @@ namespace LELEngine
 		private readonly object gate = new object();
 		private volatile float readProgress;
 		private readonly bool background;
+		private readonly bool prepareInstanced;
+		private Task<Navigation.SceneNavigation.Prepared> navigationTask;
+		private readonly List<ShaderProgram> extraPrograms = new();
+		private int submitted;
 		private List<object> assets = new List<object>();
 		private List<ScriptableObject> held;
 		private int prepared;
+		private Texture.PendingUpload upload;
 		private string readSummary = "";
 		private long readTicks;
 		private long prepareTicks;
@@ -127,11 +152,38 @@ namespace LELEngine
 			Mode = mode;
 			AllowActivation = allowActivation;
 			this.background = background;
+			prepareInstanced = background && SceneManager.IsGpuDriven() && GraphicsCapabilities.ParallelShaderCompile;
 		}
 
 		#endregion
 
 		#region PublicMethods
+
+		/// <summary>
+		///     Moves a live root and its descendants into this scene before its lifecycle starts.
+		///     The optional destination root is discarded before Awake. Only valid during <see cref="Activating"/>.
+		/// </summary>
+		public void TransferRoot(GameObject root, GameObject replace = null)
+		{
+			if (!IsActivating || Scene.LifecycleStarted)
+			{
+				throw new InvalidOperationException("TransferRoot must run during scene activation.");
+			}
+
+			if (root == null || root.scene == null || root.scene == Scene || root.transform.parent != null
+				|| (replace != null && (replace.scene != Scene || replace.transform.parent != null)))
+			{
+				throw new ArgumentException("Expected a source root and optionally a root of the destination scene.");
+			}
+
+			if (replace != null)
+			{
+				GameObject.DestroyImmediate(replace);
+			}
+
+			bool playing = root.scene.IsPlaying && SceneManager.Lifecycle == SceneLifecycle.Play;
+			root.scene.MoveRootTo(root, Scene, playing);
+		}
 
 		/// <summary>Allows the activation (the scene activates once it is loaded).</summary>
 		public void Activate()
@@ -193,9 +245,37 @@ namespace LELEngine
 						Scene = Serialization.SceneSerializer.Load(AbsolutePath, progress => readProgress = progress);
 					}
 
+					// Link baked tiles alongside shader compilation and GPU uploads. A cancelled load can
+					// discard the result safely: the worker only reads the bake and owns both private worlds.
+					if (background && Mode == LoadSceneMode.Single && Scene.Settings?.Navigation?.NavMesh is { NavMeshes.Count: > 0 } navigation)
+					{
+						var meshes = navigation.NavMeshes.ToArray();
+						string path = Path;
+						navigationTask = Task.Run(() =>
+						{
+							long navStart = FrameProfiler.Timestamp;
+							var result = new Navigation.SceneNavigation.Prepared(meshes);
+							FrameProfiler.EventSince(navStart, "navigation", "prelinked baked surfaces", path);
+							return result;
+						});
+					}
+
 					var recorded = new List<object>(scope.Assets);
 					int fonts = background ? UIElements.UIAssets.WarmUp(recorded) : 0;
 					assets = recorded;
+					// Expand the sources on the loading thread, which has no graphics context. The same
+					// variants will be submitted in parallel before PrepareAsset needs their results.
+					if (prepareInstanced)
+					{
+						foreach (object asset in assets)
+						{
+							if (asset is ShaderProgram shader && shader.StartInstancedVariant() is ShaderProgram instanced)
+							{
+								extraPrograms.Add(instanced);
+							}
+						}
+					}
+
 					readSummary = scope.Summary() + (fonts > 0 ? $", glyphs of {fonts} font{(fonts == 1 ? "" : "s")}" : "");
 					next = LoadState.Preparing;
 				}
@@ -235,8 +315,32 @@ namespace LELEngine
 				SceneManager.StartShaderBuilds(assets);
 			}
 
+			while (submitted < extraPrograms.Count)
+			{
+				extraPrograms[submitted++].StartBuild();
+				if (Stopwatch.GetTimestamp() >= deadline)
+				{
+					prepareTicks += Stopwatch.GetTimestamp() - start;
+					return false;
+				}
+			}
+
 			while (prepared < assets.Count)
 			{
+				// Yield to the next frame instead of waiting for a compiler inside EnsureBuilt.
+				// Synchronous loads and headless hosts retain their normal completion path.
+				if (deadline != long.MaxValue && GraphicsThread.HasContext && assets[prepared] is ShaderProgram shader
+					&& (!shader.IsBuildReady || (prepareInstanced && shader.StartInstancedVariant() is { IsBuildReady: false })))
+				{
+					break;
+				}
+
+				if (deadline != long.MaxValue && GraphicsThread.HasContext && GraphicsDevice.CurrentApi == GraphicsApi.Vulkan
+					&& assets[prepared] is Texture texture && !upload.Step(texture, deadline))
+				{
+					break;
+				}
+
 				SceneManager.PrepareAsset(assets[prepared], gpuDriven);
 				prepared++;
 				if (Stopwatch.GetTimestamp() >= deadline)
@@ -246,15 +350,56 @@ namespace LELEngine
 			}
 
 			prepareTicks += Stopwatch.GetTimestamp() - start;
-			if (prepared < assets.Count)
+			if (prepared < assets.Count || navigationTask is { IsCompleted: false })
 			{
 				return false;
+			}
+
+			if (navigationTask != null)
+			{
+				if (navigationTask.IsCompletedSuccessfully)
+				{
+					Scene.PreparedNavigation = navigationTask.Result;
+				}
+				else if (navigationTask.Exception != null)
+				{
+					// Normal scene registration remains available if speculative linking failed.
+					Debug.LogException(navigationTask.Exception.GetBaseException());
+				}
+
+				navigationTask = null;
 			}
 
 			// The scene's ScriptableObjects are enabled before any of its components wake up.
 			AssetLoadScope.RunDeferred(held);
 			state = LoadState.Loaded;
 			return true;
+		}
+
+		internal void TransferRoots()
+		{
+			if (Activating == null)
+			{
+				return;
+			}
+
+			long start = FrameProfiler.Timestamp;
+			IsActivating = true;
+			try
+			{
+				Activating(this);
+			}
+			catch (Exception exception)
+			{
+				Debug.LogException(exception);
+			}
+			finally
+			{
+				IsActivating = false;
+				Activating = null;
+			}
+
+			FrameProfiler.EventSince(start, "scene load", "transferred roots", Path);
 		}
 
 		internal void MarkActivated(long activationTicks)
@@ -294,6 +439,9 @@ namespace LELEngine
 		internal void MarkCancelled()
 		{
 			state = LoadState.Cancelled;
+			upload.Dispose();
+			navigationTask = null;
+			Activating = null;
 			Scene = null;
 			Summary = "cancelled";
 			Completed?.Invoke(this);

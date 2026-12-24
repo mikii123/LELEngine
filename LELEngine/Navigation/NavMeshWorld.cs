@@ -67,6 +67,7 @@ namespace LELEngine.Navigation
 		public int Salt = 1;
 		public NavMeshTileData Data;
 		public NavMeshLayerData LayerData;
+		public NavMeshInitialCarve InitialCarve;
 		public Vector3[] WorldVerts;
 		public Vector3[] PolyMin;
 		public Vector3[] PolyMax;
@@ -311,7 +312,7 @@ namespace LELEngine.Navigation
 		#region PrivateFields
 
 		private const float EdgeGridCell = 4f;
-		private readonly Dictionary<long, List<EdgeRef>> edgeGrid = new Dictionary<long, List<EdgeRef>>();
+		private Dictionary<long, List<EdgeRef>> edgeGrid = new Dictionary<long, List<EdgeRef>>();
 		private readonly List<EdgeRef> candidates = new List<EdgeRef>();
 		private readonly HashSet<NavTile> touched = new HashSet<NavTile>();
 		private int nextSalt = 1;
@@ -327,7 +328,45 @@ namespace LELEngine.Navigation
 
 		#region PublicMethods
 
-		public NavSurface AddSurface(NavMeshSurface component, NavMeshData data, int agentTypeId, Matrix4 localToWorld)
+		// Transfer a complete prelinked world. All references inside it keep their slot and tile indices,
+		// but must have a fresh salt so old agents cannot resolve stale handles.
+		internal void TakePrepared(NavMeshWorld prepared)
+		{
+			foreach (NavSurface old in Surfaces)
+			{
+				if (old != null)
+				{
+					old.Tiles = Array.Empty<NavTile>();
+				}
+			}
+
+			candidates.Clear();
+			touched.Clear();
+			Surfaces.Clear();
+			Surfaces.AddRange(prepared.Surfaces);
+			(edgeGrid, prepared.edgeGrid) = (prepared.edgeGrid, edgeGrid);
+			int salt = nextSalt;
+			nextSalt = nextSalt + 1 >= 0xffff ? 1 : nextSalt + 1;
+			foreach (NavSurface surface in Surfaces)
+			{
+				surface.Salt = salt;
+				foreach (NavTile tile in surface.Tiles)
+				{
+					tile.Salt = salt;
+					for (int i = 0; i < tile.Links.Count; i++)
+					{
+						NavLink link = tile.Links[i];
+						PolyRef target = link.Ref;
+						link.Ref = PolyRef.Encode(salt, target.Surface, target.Tile, target.Poly);
+						tile.Links[i] = link;
+					}
+				}
+			}
+
+			Version++;
+		}
+
+		public NavSurface AddSurface(NavMeshSurface component, NavMeshData data, int agentTypeId, Matrix4 localToWorld, bool initialCuts = false)
 		{
 			int slot = Surfaces.IndexOf(null);
 			if (slot < 0)
@@ -355,6 +394,17 @@ namespace LELEngine.Navigation
 				surface.Tiles[i] = tile;
 				int cell = surface.CellIndex(tileData.X, tileData.Y);
 				(surface.Cells[cell] ??= new List<int>()).Add(i);
+			}
+
+			foreach (NavMeshInitialCarve carve in data.InitialCarves)
+			{
+				NavTile tile = surface.Tiles[carve.TileIndex];
+				tile.InitialCarve = carve;
+				if (initialCuts)
+				{
+					tile.Data = carve.Tile ?? EmptyTile(tile.Data);
+					tile.Carved = true;
+				}
 			}
 
 			nextSalt = nextSalt + 1 >= 0xffff ? 1 : nextSalt + 1;
@@ -413,7 +463,7 @@ namespace LELEngine.Navigation
 		public void ReplaceTile(NavTile tile, NavMeshTileData data, bool carved)
 		{
 			UnlinkTile(tile);
-			tile.Data = data ?? new NavMeshTileData { X = tile.Data.X, Y = tile.Data.Y, Layer = tile.Data.Layer, BoundsMin = tile.Data.BoundsMin, BoundsMax = tile.Data.BoundsMax };
+			tile.Data = data ?? EmptyTile(tile.Data);
 			tile.Carved = carved;
 			tile.Salt = nextSalt;
 			nextSalt = nextSalt + 1 >= 0xffff ? 1 : nextSalt + 1;
@@ -498,6 +548,11 @@ namespace LELEngine.Navigation
 		#endregion
 
 		#region PrivateMethods
+
+		private static NavMeshTileData EmptyTile(NavMeshTileData source)
+		{
+			return new NavMeshTileData { X = source.X, Y = source.Y, Layer = source.Layer, BoundsMin = source.BoundsMin, BoundsMax = source.BoundsMax };
+		}
 
 		private static void SetTransform(NavSurface surface, Matrix4 localToWorld)
 		{

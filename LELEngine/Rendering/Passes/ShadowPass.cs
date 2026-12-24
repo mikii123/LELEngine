@@ -45,6 +45,7 @@ namespace LELEngine.Rendering.Passes
 		private readonly Vector3i[] viewports = new Vector3i[Lighting.ShadowCascadeData.MaxTiles];
 		private Framebuffer shadowTarget;
 		private ShaderProgram instancedDepth;
+		internal ShaderProgram InstancedDepth => instancedDepth;
 
 		// The tile being drawn: what it draws one by one is culled by its view.
 		private readonly ViewCulling tileCulling = new ViewCulling();
@@ -268,6 +269,11 @@ namespace LELEngine.Rendering.Passes
 			for (int i = gpu.FirstOwnPassBucket; i < buckets.Count; i++)
 			{
 				OpaqueBucket bucket = buckets[i];
+				if (!bucket.OnLayers(context.CullingMask))
+				{
+					continue;
+				}
+
 				ShaderProgram variant = bucket.CustomShadowCaster ? bucket.Program.GetPassVariant(ShaderPass.ShadowCaster) : null;
 				bool own = variant != null && variant.IsLinked;
 				if (!own)

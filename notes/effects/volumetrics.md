@@ -174,3 +174,15 @@
   the 780M with cold programs, 25 ms warm). `VolumetricRuntime.CompleteClouds`, set by the player for its first frame,
   finishes every cloud (its file waited for, at most 5 s) before that frame draws, behind the splash screen. Scenes loaded
   later still fill in over frames (a longer activation would be a hitch). Seen: frame 1 of a built game's menu has its fog.
+
+## Preparing cached volumes before activation
+
+On Vulkan, `ViewPreparation.Add(scene)` queues enabled volumes from an inactive scene. Each Step gives
+one volume a turn, rotating through pending files. `VolumetricData.PrepareUpload` polls the existing worker
+read and uploads up to 1 MiB of whole slices (at least one slice). It reads the incoming sun without
+registering any objects. Parked clouds and missing files use the usual activation path.
+
+The first live update checks the shape, lighting settings and sun again, gathers the current scene's lights
+and finishes any remaining slices, mipmaps, occupancy and lighting. Rebuilding or changing the settings
+invalidates a staged upload. `ReleaseResources` also disposes unfinished textures when a prepared scene
+is cancelled before Awake.

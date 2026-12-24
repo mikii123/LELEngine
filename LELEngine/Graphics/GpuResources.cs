@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using LELEngine.Mathematics;
 
 namespace LELEngine.Graphics
@@ -481,6 +482,10 @@ namespace LELEngine.Graphics
 
 		/// <summary>Waits for the build, then reads its results (<see cref="IsLinked" />, <see cref="Log" />, <see cref="Uniforms" />). Idempotent.</summary>
 		public abstract void Finish();
+
+		/// <summary>Starts the pipeline for a future triangle draw, without issuing any commands. On devices
+		/// without separate graphics pipelines the program itself is enough.</summary>
+		internal virtual Task PreparePipeline(VertexInputLayout layout, RenderState state, TextureFormat[] colors, TextureFormat depth, int samples) => Task.CompletedTask;
 
 		/// <summary>Valid after <see cref="Finish" />.</summary>
 		public bool IsLinked { get; protected set; }

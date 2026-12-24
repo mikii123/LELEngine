@@ -69,6 +69,11 @@ namespace LELEngine.Rendering
 		public bool ReceiveShadows { get; internal set; }
 		public bool ReceiveGI { get; internal set; }
 
+		// The tables are shared by all cameras in a stack. A disjoint bucket cannot produce a single
+		// draw on this view, even before the GPU tests each instance's layer and bounds.
+		internal uint Layers;
+		internal bool OnLayers(int mask) => (Layers & unchecked((uint)mask)) != 0;
+
 		/// <summary>
 		///     The G-buffer maps of the material's variant (<see cref="Passes.GeometryPrepass.MapsOf" />; 0: none): the
 		///     geometry prepass draws such a bucket on its own with them, the others together.
@@ -332,7 +337,9 @@ namespace LELEngine.Rendering
 					continue;
 				}
 
-				Bucket(instanced, material.gpuOnlyStandard ? null : material, candidate.ReceiveShadows, candidate.ReceiveGI).Members.Add(c);
+				OpaqueBucket bucket = Bucket(instanced, material.gpuOnlyStandard ? null : material, candidate.ReceiveShadows, candidate.ReceiveGI);
+				bucket.Members.Add(c);
+				bucket.Layers |= candidate.LayerBit;
 			}
 
 			// The buckets with G-buffer maps go after the instances drawn one by one (in their order), and the buckets
@@ -582,6 +589,7 @@ namespace LELEngine.Rendering
 			}
 
 			OpaqueBucket bucket = bucketPool[activeBuckets.Count];
+			bucket.Layers = 0;
 			bucket.Program = program;
 			bucket.Material = uniformSource;
 			bucket.ReceiveShadows = receiveShadows;

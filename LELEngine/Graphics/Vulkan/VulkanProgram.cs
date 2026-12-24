@@ -1290,6 +1290,46 @@ namespace LELEngine.Graphics.Vulkan
 
 		#region Pipelines
 
+		// Only the render thread touches the dictionary. A worker owns the new entry until its task
+		// completes. Multiple materials with the same variant and state share that work.
+		internal override Task PreparePipeline(VertexInputLayout layout, RenderState state, TextureFormat[] colors, TextureFormat depth, int samples)
+		{
+			if (IsDisposed || IsCompute || device.HasPipelineLibraries)
+			{
+				return Task.CompletedTask;
+			}
+
+			PipelineKey key = PipelineKey.ForDraw(layout, state, colors, colors.Length, depth, 0, samples, device.HasConservativeRasterization);
+			if (pipelines.TryGetValue(key, out PipelineEntry known))
+			{
+				return known.Preparation ?? Task.CompletedTask;
+			}
+
+			var entry = new PipelineEntry();
+			entry.Preparation = build.ContinueWith(_ =>
+			{
+				if (!IsUsable)
+				{
+					return;
+				}
+
+				long started = FrameProfiler.Timestamp;
+				try
+				{
+					CreatePipeline(key, layout, state, colors, colors.Length, depth, entry);
+					FrameProfiler.EventSince(started, "pipeline", Name, "graphics pipeline prepared on a worker");
+				}
+				catch (Exception error)
+				{
+					// The first draw can still build it normally, with the usual error handling.
+					Console.WriteLine("[Vulkan] Could not prepare " + Name + ": " + error.Message);
+				}
+			}, device.PreparationScheduler);
+			pipelines.Add(key, entry);
+			device.TrackPipelinePreparation(entry.Preparation);
+			return entry.Preparation;
+		}
+
 		/// <summary>
 		///     The pipeline for a state, a vertex layout, a kind of primitive and a pass's formats; made the first time
 		///     they come together: linked from the program's and the device's libraries where the device has them
@@ -1297,29 +1337,49 @@ namespace LELEngine.Graphics.Vulkan
 		/// </summary>
 		internal PipelineEntry GetPipeline(in PipelineKey pipelineKey, VertexInputLayout layout, in RenderState state, TextureFormat[] colorFormats, int colorCount, TextureFormat depthFormat)
 		{
-			if (!pipelines.TryGetValue(pipelineKey, out PipelineEntry entry))
+			if (pipelines.TryGetValue(pipelineKey, out PipelineEntry entry))
 			{
-				long started = FrameProfiler.Timestamp;
-				if (shaderLibraries != null)
+				if (entry.Preparation == null)
 				{
-					entry = LinkPipeline(pipelineKey, layout, state, colorFormats, colorCount, depthFormat);
-					FrameProfiler.EventSince(started, "pipeline", Name, "graphics pipeline linked from libraries at its first draw");
-				}
-				else
-				{
-					entry = CreatePipeline(pipelineKey, layout, state, colorFormats, colorCount, depthFormat);
-					FrameProfiler.EventSince(started, "pipeline", Name, "graphics pipeline made at its first draw");
+					return entry;
 				}
 
-				pipelines.Add(pipelineKey, entry);
+				if (!entry.Preparation.IsCompletedSuccessfully)
+				{
+					long waiting = FrameProfiler.Timestamp;
+					entry.Preparation.GetAwaiter().GetResult();
+					FrameProfiler.EventSince(waiting, "pipeline", Name, "wait for pipeline preparation");
+				}
+
+				entry.Preparation = null;
+				if (!entry.Pipeline.IsNull())
+				{
+					return entry;
+				}
+
+				pipelines.Remove(pipelineKey);
 			}
+
+			long started = FrameProfiler.Timestamp;
+			if (shaderLibraries != null)
+			{
+				entry = LinkPipeline(pipelineKey, layout, state, colorFormats, colorCount, depthFormat);
+				FrameProfiler.EventSince(started, "pipeline", Name, "graphics pipeline linked from libraries at its first draw");
+			}
+			else
+			{
+				entry = CreatePipeline(pipelineKey, layout, state, colorFormats, colorCount, depthFormat);
+				FrameProfiler.EventSince(started, "pipeline", Name, "graphics pipeline made at its first draw");
+			}
+
+			pipelines.Add(pipelineKey, entry);
 
 			return entry;
 		}
 
-		private PipelineEntry CreatePipeline(in PipelineKey pipelineKey, VertexInputLayout layout, in RenderState state, TextureFormat[] colorFormats, int colorCount, TextureFormat depthFormat)
+		private PipelineEntry CreatePipeline(in PipelineKey pipelineKey, VertexInputLayout layout, in RenderState state, TextureFormat[] colorFormats, int colorCount, TextureFormat depthFormat, PipelineEntry entry = null)
 		{
-			PipelineEntry entry = new PipelineEntry { DefaultsBinding = -1 };
+			entry ??= new PipelineEntry();
 			fixed (byte* main = "main\0"u8)
 			{
 				VkPipelineShaderStageCreateInfo* shaderStages = stackalloc VkPipelineShaderStageCreateInfo[stages.Length];
@@ -1569,8 +1629,17 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			IsDisposed = true;
-			// The build may still run: what it makes is freed when it is done.
-			build.ContinueWith(_ =>
+			// A cancelled preload may never draw. Keep the modules and layout alive through its final pipeline.
+			Task finished = build;
+			foreach (PipelineEntry entry in pipelines.Values)
+			{
+				if (entry.Preparation != null && !entry.Preparation.IsCompleted)
+				{
+					finished = Task.WhenAll(finished, entry.Preparation);
+				}
+			}
+
+			finished.ContinueWith(_ =>
 			{
 				long serial = Math.Max(LastUse, device.RecordingSerial);
 				ReleaseLibraries(serial);
@@ -1693,6 +1762,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			private nint pipeline;
 
+			public Task Preparation;
 			public int DefaultsBinding;
 
 			/// <summary>The pipeline draws bind: a linked one is replaced by its optimized link once a thread has made it.</summary>
@@ -1724,6 +1794,31 @@ namespace LELEngine.Graphics.Vulkan
 
 		/// <summary>Samples of a pass without attachments (1 otherwise).</summary>
 		public byte Samples;
+
+		// Prepared draws and real draws must agree on every part of the key.
+		internal static PipelineKey ForDraw(VertexInputLayout layout, in RenderState state, TextureFormat[] colorFormats, int colorCount,
+			TextureFormat depthFormat, int topologyClass, int samples, bool conservative)
+		{
+			PipelineKey key = default;
+			key.LayoutId = layout.Id;
+			key.ColorCount = (byte)colorCount;
+			key.DepthFormat = (byte)depthFormat;
+			key.TopologyClass = (byte)topologyClass;
+			key.Wireframe = state.Wireframe;
+			key.Samples = (byte)samples;
+			for (int i = 0; i < colorCount; i++)
+			{
+				key.Colors |= (ulong)(byte)colorFormats[i] << (i * 8);
+			}
+
+			key.State = (ulong)state.ColorMask | (state.ConservativeRasterization && conservative ? 1UL << 32 : 0);
+			if (state.Blend)
+			{
+				key.State |= 16 | (ulong)state.SourceColor << 8 | (ulong)state.DestinationColor << 12 | (ulong)state.SourceAlpha << 16 | (ulong)state.DestinationAlpha << 20
+					| (ulong)state.ColorOperation << 24 | (ulong)state.AlphaOperation << 28;
+			}
+			return key;
+		}
 
 		public bool Equals(PipelineKey other)
 		{

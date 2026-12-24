@@ -37,6 +37,7 @@ namespace LELEngine.Shaders
 
 		// The variant of this program compiled with RayQueryDefine (GetRayQueryVariant), made on first use.
 		private ShaderProgram rayQueryVariant;
+		private bool rayQueryFailureReported;
 
 		// The defines a generated program was compiled with (FromSources, StartFromSources; a file's are its defines).
 		private string[] generatedDefines;
@@ -55,6 +56,24 @@ namespace LELEngine.Shaders
 		///     program that is not from a file, on a device without ray queries, or when the variant does not link.
 		/// </summary>
 		public ShaderProgram GetRayQueryVariant()
+		{
+			ShaderProgram made = StartRayQueryVariant();
+			if (made == null || made.IsLinked)
+			{
+				return made;
+			}
+
+			if (!rayQueryFailureReported)
+			{
+				rayQueryFailureReported = true;
+				Console.WriteLine("[Shader] The ray query variant of " + Name + " does not link; it draws without it:\n" + made.BuildLog);
+			}
+
+			return null;
+		}
+
+		/// <summary>Starts the same variant a draw will use, leaving the driver free to compile in parallel.</summary>
+		internal ShaderProgram StartRayQueryVariant()
 		{
 			if (SourcePath == null || !GraphicsCapabilities.RayQueries)
 			{
@@ -81,13 +100,9 @@ namespace LELEngine.Shaders
 
 				// Outside the lock, as the other variants: on the compile thread this builds it whole.
 				made.StartBuild();
-				if (!made.IsLinked)
-				{
-					Console.WriteLine("[Shader] The ray query variant of " + Name + " does not link; it draws without it:\n" + made.BuildLog);
-				}
 			}
 
-			return made.IsLinked ? made : null;
+			return made;
 		}
 
 		#endregion

@@ -862,26 +862,9 @@ namespace LELEngine.Graphics.Vulkan
 			int topologyClass = topology == PrimitiveTopology.Points ? 2 : topology == PrimitiveTopology.Lines || topology == PrimitiveTopology.LineStrip ? 1 : 0;
 			if (stateChanged || pipelineProgram != current || pipelineLayout != layout || pipelineGeneration != passGeneration || pipelineTopologyClass != topologyClass)
 			{
-				PipelineKey key = default;
-				key.LayoutId = layout.Id;
-				key.ColorCount = (byte)passColorCount;
-				key.DepthFormat = (byte)(passDepthTexture != null ? passDepthTexture.Format : TextureFormat.None);
-				key.TopologyClass = (byte)topologyClass;
-				key.Wireframe = state.Wireframe;
-				key.Samples = (byte)passSamples;
-				for (int i = 0; i < passColorCount; i++)
-				{
-					key.Colors |= (ulong)(byte)passColorFormats[i] << (i * 8);
-				}
-
-				key.State = (ulong)state.ColorMask | (state.ConservativeRasterization && device.HasConservativeRasterization ? 1UL << 32 : 0);
-				if (state.Blend)
-				{
-					key.State |= 16 | (ulong)state.SourceColor << 8 | (ulong)state.DestinationColor << 12 | (ulong)state.SourceAlpha << 16 | (ulong)state.DestinationAlpha << 20
-						| (ulong)state.ColorOperation << 24 | (ulong)state.AlphaOperation << 28;
-				}
-
-				pipelineEntry = current.GetPipeline(key, layout, state, passColorFormats, passColorCount, passDepthTexture != null ? passDepthTexture.Format : TextureFormat.None);
+				TextureFormat depthFormat = passDepthTexture != null ? passDepthTexture.Format : TextureFormat.None;
+				PipelineKey key = PipelineKey.ForDraw(layout, state, passColorFormats, passColorCount, depthFormat, topologyClass, passSamples, device.HasConservativeRasterization);
+				pipelineEntry = current.GetPipeline(key, layout, state, passColorFormats, passColorCount, depthFormat);
 				pipelineProgram = current;
 				pipelineLayout = layout;
 				pipelineGeneration = passGeneration;

@@ -546,6 +546,13 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			if (device != null)
 			{
+				foreach (var preparation in pipelinePreparations)
+				{
+					preparation.GetAwaiter().GetResult();
+				}
+
+				pipelineWorkers.Complete();
+
 				Vk->vkDeviceWaitIdle.Invoke(Handle);
 				// The recording threads end first (after what they were given): nothing they record into may go before.
 				ReleaseRecorders();

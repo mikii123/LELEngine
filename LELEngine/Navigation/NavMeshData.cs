@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using LELEngine.Mathematics;
+using LELEngine.Navigation.Builder;
 
 namespace LELEngine.Navigation
 {
@@ -141,6 +143,9 @@ namespace LELEngine.Navigation
 		/// <summary>Compressed heightfield layers, one per polygon tile (same order), for dynamic carving.</summary>
 		public NavMeshLayerData[] Layers = Array.Empty<NavMeshLayerData>();
 
+		/// <summary>Optional alternate polygons for layers touched by the scene's initial carving obstacles.</summary>
+		public NavMeshInitialCarve[] InitialCarves = Array.Empty<NavMeshInitialCarve>();
+
 		#endregion
 
 		#region PublicMethods
@@ -174,7 +179,7 @@ namespace LELEngine.Navigation
 				{
 					foreach (NavMeshTileData tile in Tiles)
 					{
-						size += tile.Vertices.Length * 12L + tile.PolyVerts.Length * 4L + tile.PolyNeighbors.Length * 4L + tile.PolyAreas.Length;
+						size += tile.DataSize;
 					}
 				}
 
@@ -186,11 +191,64 @@ namespace LELEngine.Navigation
 					}
 				}
 
+				foreach (NavMeshInitialCarve carve in InitialCarves)
+				{
+					size += carve.Tile?.DataSize ?? 0;
+					foreach (CarveShape shape in carve.Shapes)
+					{
+						// Two flags, 17 float components and the optional 2D vertices.
+						size += 2 + 17 * sizeof(float) + (shape.Polygon?.Length ?? 0) * 8L;
+					}
+				}
+
 				return size;
 			}
 		}
 
 		#endregion
+	}
+
+	/// <summary>
+	///     A second bake of one layer with the given obstacles. The original tile stays walkable when they leave.
+	///     A null Tile means that the obstacles covered the entire layer.
+	/// </summary>
+	[Serializable]
+	public sealed class NavMeshInitialCarve
+	{
+		public int TileIndex;
+		public CarveShape[] Shapes;
+		public NavMeshTileData Tile;
+
+		internal bool Matches(List<CarveShape> current)
+		{
+			if (Shapes == null || Shapes.Length != current.Count)
+			{
+				return false;
+			}
+
+			// Registration order can change when objects are re-enabled. Compare the exact local inputs,
+			// consuming one match at a time in the job's temporary list, including duplicate shapes.
+			for (int i = 0; i < Shapes.Length; i++)
+			{
+				int j = i;
+				while (j < current.Count && !Shapes[i].SameFootprint(current[j]))
+				{
+					j++;
+				}
+
+				if (j == current.Count)
+				{
+					return false;
+				}
+
+				if (j != i)
+				{
+					(current[i], current[j]) = (current[j], current[i]);
+				}
+			}
+
+			return true;
+		}
 	}
 
 	/// <summary>Polygons of one tile layer in the surface's local space.</summary>
@@ -219,6 +277,8 @@ namespace LELEngine.Navigation
 
 		/// <summary>Public area index per polygon.</summary>
 		public byte[] PolyAreas = Array.Empty<byte>();
+
+		internal long DataSize => Vertices.Length * 12L + PolyVerts.Length * 4L + PolyNeighbors.Length * 4L + PolyAreas.Length;
 
 		#endregion
 	}

@@ -102,3 +102,10 @@
   7.09 -> 5.19). Moving objects (lumen `animate=1`): the top level refitted every frame, `GlobalSDF.rayTracing` 0.03
   ms; the GI 7.95 -> 4.76 ms. Bottom levels: TestGame's meshes 0.02-2.75 MB, a third to a half of it left after
   compaction.
+
+## Background scene preparation
+
+A Vulkan `ViewPreparation` for a loaded scene queues distinct meshes used by traced GI or shadow casters.
+Each Step requests bottom levels within its time budget and about one eighth of `TrianglesPerFrame`
+(whole meshes). The current renderer builds and compacts them in the usual passes. Instances enter the
+top level only after activation. Cancelling a load releases geometry through the usual pool lifetime.

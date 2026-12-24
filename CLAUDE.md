@@ -191,8 +191,8 @@
 
 - `notes/physics/navigation.md`: scene navigation: agent types, bakes from 2D colliders, bake obstacles, bounds volumes;
   Bounds Shape Outline (the ground the convex outline round what the scene holds, widened by Padding) and the baked
-  outline kept per navmesh (`SceneNavMesh.Reach`); carving obstacles wrapped by bakes uncut and carved before a playing
-  scene's first frame (`NavMeshCarver.Settle`), the obstacle's Colliders shape; the carver never writes an obstacle's
+  outline kept per navmesh (`SceneNavMesh.Reach`), reversible initial cuts (`NavMeshData.InitialCarves`), background
+  linking, validation before the first frame (`NavMeshCarver.Settle`) and the Colliders shape. The carver never writes an obstacle's
   transform (it drifted the local values at every job, 2026-12-16); a bake writes only into the scene's own folder (a
   copied scene bakes its own, not its original's: 2026-12-18).
 - `notes/physics/navigation-areas.md`: navigation areas (names, costs), cylinder modifier volumes.
@@ -208,6 +208,7 @@
 
 - `notes/runtime/scene-loading.md`: `SceneManager`, `LoadScene` / `LoadSceneAsync`; several loaded scenes (the UI's
   input once for all, `SetParent` across scenes, the Hierarchy listing them in play mode).
+  `SceneLoadOperation.Activating` lets a load transfer live roots before the new scene starts.
 - `notes/runtime/first-use-at-load.md`: first use at load, not in play: prefabs read through, effects compiled, fields
   kept; ReadyToRun.
 - `notes/runtime/resources-load-async.md`: `Resources.LoadAsync`, `ResourceRequest`.

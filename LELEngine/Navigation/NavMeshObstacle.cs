@@ -283,9 +283,9 @@ namespace LELEngine.Navigation
 	}
 
 	/// <summary>
-	///     Dynamic carving: tracks the carving obstacles, rebuilds the tiles their footprints touch from the stored
-	///     heightfield layers on a worker thread and swaps the polygons in on the main thread. Tiles no obstacle
-	///     touches any more get their baked polygons back without a rebuild.
+	///     Tracks carving obstacles. Both the uncut surface and the scene's initial cuts have baked polygons.
+	///     Other layouts rebuild only the affected tiles from the stored layers on a worker thread.
+	///     The main thread swaps in the polygons.
 	/// </summary>
 	internal sealed class NavMeshCarver
 	{
@@ -315,7 +315,6 @@ namespace LELEngine.Navigation
 
 		private struct ObstacleShape
 		{
-			public NavMeshObstacle Obstacle;
 			public Vector3 WorldCenter;
 			public Vector2 AxisX;
 			public Vector2 AxisZ;
@@ -380,6 +379,15 @@ namespace LELEngine.Navigation
 		/// <summary>A surface was (re)added: tiles under carving obstacles must be carved.</summary>
 		public void MarkSurface(NavSurface surface)
 		{
+			// Check even the cuts whose obstacle never registered (disabled, mined out or moved away).
+			foreach (NavMeshInitialCarve cut in surface.Data.InitialCarves)
+			{
+				if (surface.Tiles[cut.TileIndex].Carved)
+				{
+					dirty.Add(surface.Tiles[cut.TileIndex]);
+				}
+			}
+
 			foreach (NavMeshObstacle obstacle in obstacles)
 			{
 				if (!obstacle.Carved)
@@ -453,14 +461,15 @@ namespace LELEngine.Navigation
 		/// <summary>
 		///     Carves now, blocking, what is due (a playing scene's start: its obstacles are carved before its first frame, so
 		///     paths, samples and placements see the holes at once). An obstacle that has not moved since it was registered
-		///     counts as standing still whatever <see cref="NavMeshObstacle.carveOnlyStationary" /> says. Every tile waiting
-		///     is rebuilt (in parallel) and swapped in.
+		///     counts as standing still whatever <see cref="NavMeshObstacle.carveOnlyStationary" /> says. Only tiles whose
+		///     current shapes differ from both baked states need a rebuild.
 		/// </summary>
-		/// <returns>The tiles looked at (rebuilt, or given their baked data back).</returns>
-		public int Settle()
+		public (int checkedTiles, int reused, int rebuilt) Settle()
 		{
 			Step(0f, true);
 			int tiles = dirty.Count;
+			int reused = 0;
+			int rebuilt = 0;
 			while (job != null || dirty.Count > 0)
 			{
 				if (job != null)
@@ -479,13 +488,13 @@ namespace LELEngine.Navigation
 
 				if (dirty.Count > 0)
 				{
-					// Every tile waiting in one job (one snapshot of the shapes). Tiles no shape touches get their baked data back
-					// without a job: StartJob may start none.
-					StartJob(int.MaxValue);
+					// One snapshot for all pending tiles. A fully baked scene starts no job.
+					rebuilt += StartJob(int.MaxValue, out int hits);
+					reused += hits;
 				}
 			}
 
-			return tiles;
+			return (tiles, reused, rebuilt);
 		}
 
 		private void Step(float dt, bool settling)
@@ -561,7 +570,7 @@ namespace LELEngine.Navigation
 
 			if (job == null && dirty.Count > 0 && !settling)
 			{
-				StartJob();
+				StartJob(NavMesh.CarveTilesPerJob, out _);
 			}
 		}
 
@@ -726,14 +735,95 @@ namespace LELEngine.Navigation
 			}
 		}
 
-		private void StartJob()
+		// Read components only on the baking thread. The parallel work sees the same surface-local inputs
+		// as a runtime rebuild and never registers obstacles or changes the live navigation world.
+		internal static void BakeInitialCarves(Scene scene, NavMeshData data, Quaternion rotation)
 		{
-			StartJob(NavMesh.CarveTilesPerJob);
+			var shapes = new List<ObstacleShape>();
+			foreach (NavMeshObstacle obstacle in scene.FindObjectsOfType<NavMeshObstacle>())
+			{
+				if (!obstacle.carving || !obstacle.enabled || !obstacle.gameObject.activeInHierarchy
+					|| (obstacle.gameObject.hideFlags & HideFlags.DontSave) != 0)
+				{
+					continue;
+				}
+
+				ObstacleShape shape = default;
+				if (obstacle.shape == NavMeshObstacleShape.Colliders)
+				{
+					shape.WorldCenter = obstacle.transform.position;
+					List<Vector2[]> footprint = obstacle.ReadFootprint();
+					NavMeshObstacle.GetFootprintBounds(shape.WorldCenter, footprint, out shape.BoundsMin, out shape.BoundsMax);
+					shape.Footprint = footprint.ToArray();
+				}
+				else
+				{
+					obstacle.GetWorldShape(out shape.WorldCenter, out shape.AxisX, out shape.AxisZ, out shape.HalfExtents, out shape.Radius);
+					obstacle.GetWorldBounds(out shape.BoundsMin, out shape.BoundsMax);
+					shape.IsCylinder = obstacle.shape == NavMeshObstacleShape.Capsule;
+				}
+
+				shapes.Add(shape);
+			}
+
+			if (shapes.Count == 0)
+			{
+				data.InitialCarves = Array.Empty<NavMeshInitialCarve>();
+				return;
+			}
+
+			Matrix4 matrix = Matrix4.CreateFromQuaternion(rotation);
+			var surface = new NavSurface { Data = data, LocalToWorld = matrix, WorldToLocal = matrix.Inverted() };
+			var carves = new List<NavMeshInitialCarve>();
+			for (int i = 0; i < data.Layers.Length; i++)
+			{
+				List<CarveShape> local = ShapesFor(surface, data.Layers[i], shapes);
+				if (local.Count > 0)
+				{
+					carves.Add(new NavMeshInitialCarve { TileIndex = i, Shapes = local.ToArray() });
+				}
+			}
+
+			Parallel.For(0, carves.Count, i =>
+			{
+				NavMeshInitialCarve carve = carves[i];
+				carve.Tile = NavMeshBuilder.RebuildTile(data, data.Layers[carve.TileIndex], carve.Shapes);
+			});
+			data.InitialCarves = carves.ToArray();
 		}
 
-		private void StartJob(int tilesAtMost)
+		private static List<CarveShape> ShapesFor(NavSurface surface, NavMeshLayerData layer, List<ObstacleShape> shapes)
 		{
-			// Snapshot the carving shapes in world space; the worker transforms them into each surface's space.
+			var local = new List<CarveShape>();
+			Vector3 tileMin = Vector3.TransformPosition(layer.BoundsMin, surface.LocalToWorld);
+			Vector3 tileMax = Vector3.TransformPosition(layer.BoundsMax, surface.LocalToWorld);
+			// Up by the agent height too: a shape above the floor still blocks the agents standing on it.
+			Vector3 wmin = Vector3.ComponentMin(tileMin, tileMax) - new Vector3(1f);
+			Vector3 wmax = Vector3.ComponentMax(tileMin, tileMax) + new Vector3(1f, 1f + surface.Data.Settings.AgentHeight, 1f);
+			foreach (ObstacleShape shape in shapes)
+			{
+				if (!NavMath.OverlapBounds(wmin, wmax, shape.BoundsMin, shape.BoundsMax))
+				{
+					continue;
+				}
+
+				if (shape.Footprint != null)
+				{
+					AddFootprint(shape, surface, local);
+				}
+				else
+				{
+					local.Add(ToLocal(shape, surface));
+				}
+			}
+
+			return local;
+		}
+
+		private int StartJob(int tilesAtMost, out int reused)
+		{
+			reused = 0;
+			// Snapshot the carving shapes in world space and project them into each surface's space.
 			var shapes = new List<ObstacleShape>();
 			foreach (NavMeshObstacle obstacle in obstacles)
 			{
@@ -745,7 +835,7 @@ namespace LELEngine.Navigation
 				if (obstacle.shape == NavMeshObstacleShape.Colliders)
 				{
 					// The footprint read when it began to carve.
-					shapes.Add(new ObstacleShape { Obstacle = obstacle, WorldCenter = obstacle.FootprintOrigin, BoundsMin = obstacle.CarvedMin, BoundsMax = obstacle.CarvedMax, Footprint = obstacle.CarvedFootprint.ToArray() });
+					shapes.Add(new ObstacleShape { WorldCenter = obstacle.FootprintOrigin, BoundsMin = obstacle.CarvedMin, BoundsMax = obstacle.CarvedMax, Footprint = obstacle.CarvedFootprint.ToArray() });
 					continue;
 				}
 
@@ -753,7 +843,7 @@ namespace LELEngine.Navigation
 				// through world space and left float noise in the local values, more far from the origin, at every job).
 				shapes.Add(new ObstacleShape
 				{
-					Obstacle = obstacle, WorldCenter = obstacle.CarvedCenter, AxisX = obstacle.CarvedAxisX, AxisZ = obstacle.CarvedAxisZ, HalfExtents = obstacle.CarvedHalfExtents,
+					WorldCenter = obstacle.CarvedCenter, AxisX = obstacle.CarvedAxisX, AxisZ = obstacle.CarvedAxisZ, HalfExtents = obstacle.CarvedHalfExtents,
 					Radius = obstacle.CarvedRadius, IsCylinder = obstacle.shape == NavMeshObstacleShape.Capsule, BoundsMin = obstacle.CarvedMin, BoundsMax = obstacle.CarvedMax
 				});
 			}
@@ -784,29 +874,7 @@ namespace LELEngine.Navigation
 					continue;
 				}
 
-				var local = new List<CarveShape>();
-				Vector3 tileMin = Vector3.TransformPosition(tile.LayerData.BoundsMin, surface.LocalToWorld);
-				Vector3 tileMax = Vector3.TransformPosition(tile.LayerData.BoundsMax, surface.LocalToWorld);
-				// Up by the agent height too: a shape above the floor still blocks the agents standing on it.
-				Vector3 wmin = Vector3.ComponentMin(tileMin, tileMax) - new Vector3(1f);
-				Vector3 wmax = Vector3.ComponentMax(tileMin, tileMax) + new Vector3(1f, 1f + surface.Data.Settings.AgentHeight, 1f);
-				foreach (ObstacleShape shape in shapes)
-				{
-					if (!NavMath.OverlapBounds(wmin, wmax, shape.BoundsMin, shape.BoundsMax))
-					{
-						continue;
-					}
-
-					if (shape.Footprint != null)
-					{
-						AddFootprint(shape, surface, local);
-					}
-					else
-					{
-						local.Add(ToLocal(shape, surface));
-					}
-				}
-
+				List<CarveShape> local = ShapesFor(surface, tile.LayerData, shapes);
 				if (local.Count == 0)
 				{
 					if (tile.Carved)
@@ -817,12 +885,24 @@ namespace LELEngine.Navigation
 					continue;
 				}
 
+				if (tile.InitialCarve != null && tile.InitialCarve.Matches(local))
+				{
+					NavMeshTileData cut = tile.InitialCarve.Tile;
+					if (!tile.Carved || (cut == null ? tile.PolyCount != 0 : tile.Data != cut))
+					{
+						world.ReplaceTile(tile, cut, true);
+					}
+
+					reused++;
+					continue;
+				}
+
 				work.Add((tile, local));
 			}
 
 			if (work.Count == 0)
 			{
-				return;
+				return 0;
 			}
 
 			jobWorldVersion = world.Version;
@@ -837,6 +917,7 @@ namespace LELEngine.Navigation
 				});
 				return new List<(NavTile, NavMeshTileData, bool)>(results);
 			});
+			return work.Count;
 		}
 
 		// A colliders' footprint in the surface's space: a convex polygon each, through the depth round the plane.

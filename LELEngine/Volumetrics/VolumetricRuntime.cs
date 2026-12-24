@@ -158,6 +158,8 @@ namespace LELEngine.Volumetrics
 		// Bit 0 / 1: the programs of the standard / high quality preset were made (StartPrograms).
 		private static int programsStarted;
 		private static GpuTexture detailTexture;
+		private static ComputeShader detailProgram;
+		private static ComputeShader DetailProgram => detailProgram ??= new ComputeShader("Engine/Volumetrics/VolumetricDetail.shader");
 		private static long frameStamp;
 		private static int drawnThisFrame;
 
@@ -223,7 +225,10 @@ namespace LELEngine.Volumetrics
 			}
 
 			// The preset's eight variants (which lights shine on the cloud right now picks one).
-			MarchProgram(highQuality, false, false, false);
+			for (int variant = 0; variant < 8; variant++)
+			{
+				MarchProgram(highQuality, (variant & 1) != 0, (variant & 2) != 0, (variant & 4) != 0);
+			}
 			FrameProfiler.EventSince(started, "volumetrics", highQuality ? "programs (high quality march)" : "programs", "every program of the clouds made, their builds started (a first cloud enabled)");
 		}
 
@@ -632,12 +637,70 @@ namespace LELEngine.Volumetrics
 
 		#region PrivateMethods
 
+		// Only programs. No cloud registration, generation, dispatch or history in a pending scene.
+		// Split the source reads across Steps even on an entirely cold driver cache.
+		internal static void QueuePreparation(ViewPreparation view, VolumetricObjectBase volume, bool firstVolume, bool firstPreset)
+		{
+			if (firstVolume && programsStarted == 0)
+			{
+				view.Defer(() => view.Track(DetailProgram.Program));
+				view.Defer(() => view.Track(Generate.Program));
+				view.Defer(() => view.Track(GeneratePoints.Program));
+				view.Defer(() => view.Track(Light.Program));
+				view.Defer(() => view.Track(LightTransport.Program));
+				view.Defer(() => view.Track(LightTransportBaked.Program));
+				view.Defer(() => view.Track(OccupancyShader.Program));
+				view.Defer(() => view.Track(GIShader.Program));
+				view.Defer(VolumetricMedia.StartPrograms);
+			}
+
+			view.Defer(() => PrepareDraws(view, volume));
+			if (firstPreset && (programsStarted & (1 << (volume.HighQuality ? 1 : 0))) == 0)
+			{
+				for (int i = 0; i < 8; i++)
+				{
+					int variant = i;
+					view.Defer(() => view.Track(MarchProgram(volume.HighQuality, (variant & 1) != 0, (variant & 2) != 0, (variant & 4) != 0)));
+				}
+			}
+		}
+
+		private static void PrepareDraws(ViewPreparation view, VolumetricObjectBase volume)
+		{
+			EnsureDrawPrograms();
+			if (volume.Resolution != VolumetricResolution.Full)
+			{
+				view.Submit(depthDownsample, VertexInputLayout.Empty, RenderState.Fullscreen, new[] { TextureFormat.R32F });
+			}
+
+			TextureFormat[] march = { TextureFormat.RGBA16F, TextureFormat.R32F };
+			view.Submit(MarchProgram(volume.HighQuality, false, false, false), VertexInputLayout.Empty, RenderState.Fullscreen, march);
+			if (volume.SceneLights || volume.Lights.Count > 0)
+			{
+				view.Submit(MarchProgram(volume.HighQuality, true, false, false), VertexInputLayout.Empty, RenderState.Fullscreen, march);
+			}
+
+			if (volume.TemporalFilter)
+			{
+				view.Submit(temporal, VertexInputLayout.Empty, RenderState.Fullscreen, new[] { TextureFormat.RGBA16F, TextureFormat.RG16F });
+			}
+
+			RenderState state = RenderState.Fullscreen;
+			state.SetBlend(BlendFactor.One, BlendFactor.OneMinusSrcAlpha, BlendFactor.Zero, BlendFactor.One);
+			view.SubmitScene(composite, VertexInputLayout.Empty, state);
+		}
+
 		private static void EnsurePrograms()
+		{
+			EnsureDrawPrograms();
+			detailTexture ??= MakeDetail();
+		}
+
+		private static void EnsureDrawPrograms()
 		{
 			depthDownsample ??= new ShaderProgram("Engine/Volumetrics/VolumetricDepth.shader");
 			temporal ??= new ShaderProgram("Engine/Volumetrics/VolumetricTemporal.shader");
 			composite ??= new ShaderProgram("Engine/Volumetrics/VolumetricComposite.shader");
-			detailTexture ??= MakeDetail();
 		}
 
 		/// <summary>
@@ -653,21 +716,11 @@ namespace LELEngine.Volumetrics
 			if (marchPrograms[index] == null)
 			{
 				var defines = new List<string>(4);
-				for (int variant = 0; variant < 8; variant++)
-				{
-					int i = preset | (variant << 1);
-					if (marchPrograms[i] != null)
-					{
-						continue;
-					}
-
-					defines.Clear();
-					if (hq) defines.Add("VOL_HQ");
-					if ((variant & 1) != 0) defines.Add("VOL_LIGHTS");
-					if ((variant & 2) != 0) defines.Add("VOL_BAKED_LIGHTS");
-					if ((variant & 4) != 0) defines.Add("VOL_DYNAMIC_LIGHTS");
-					marchPrograms[i] = new ShaderProgram("Engine/Volumetrics/VolumetricMarch.shader", defines.ToArray());
-				}
+				if (hq) defines.Add("VOL_HQ");
+				if (lights) defines.Add("VOL_LIGHTS");
+				if (baked) defines.Add("VOL_BAKED_LIGHTS");
+				if (dynamic) defines.Add("VOL_DYNAMIC_LIGHTS");
+				marchPrograms[index] = new ShaderProgram("Engine/Volumetrics/VolumetricMarch.shader", defines.ToArray());
 			}
 
 			return marchPrograms[index];
@@ -723,7 +776,7 @@ namespace LELEngine.Volumetrics
 				TextureUsage.Sampled | TextureUsage.Storage, "Volumetric detail"));
 			texture.Sampler = Samplers.TrilinearRepeat;
 
-			var shader = new ComputeShader("Engine/Volumetrics/VolumetricDetail.shader");
+			ComputeShader shader = DetailProgram;
 			shader.Use();
 			shader.Program.SetInt("volResolution", DetailResolution);
 			CommandList commands = Gfx.Commands;
@@ -731,6 +784,7 @@ namespace LELEngine.Volumetrics
 			shader.Dispatch(DetailResolution / 8, DetailResolution / 8, DetailResolution);
 			commands.GenerateMipmaps(texture);
 			shader.Delete();
+			detailProgram = null;
 			return texture;
 		}
 

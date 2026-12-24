@@ -17,3 +17,12 @@
   `VolumeLighting.glsl`, SH sampler on unit 17 `OpaqueProbeSHTextureUnit` so no 2D sampler shares its unit). Shadow
   casters and GI contributors are the lighting camera's layers. VFX: `VfxInstance.Layer` (set by `VisualEffect`),
   depth for collisions captured from the lighting camera only.
+
+## Filtering shared opaque buckets (2026-12-24)
+
+`GpuScene` stores the union of the member layer bits in each `OpaqueBucket`, clearing it on reuse.
+The opaque pass, the G-buffer's individual bucket draws and custom shadow draws skip disjoint buckets
+before selecting programs or binding anything. Even an indirect draw of zero instances could otherwise
+create a new graphics pipeline on the host. Indices and offsets stay unchanged. Mixed buckets still need
+the GPU's individual layer and frustum tests. Verified mixed layers 11 and 31, all and empty masks, and
+reuse on layer 0 in a Vulkan batch run. See `notes/device/vulkan-cpu-path.md` for preloading a view.
