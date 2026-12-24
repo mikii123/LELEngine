@@ -31,3 +31,8 @@
   file -> the warning, the `.unreadable` copy, runs from 1. New Frontier's settings menu (editor play, Full Screen picked
   by pointer events) wrote `Screen.FullScreen: 1` to `NewFrontier/PersistentData`. Not run: a full screen start (it takes
   the display), a remapped control saved to the new path.
+- Fixed 2026-12-24 (nightly review): a file that is there but cannot be read for a moment (locked by an antivirus or a
+  second instance, no access) took the unreadable file's path: empty values, and the copy aside failed on the same
+  lock, so the next `Save` (a `Screen` setter saves at once) replaced every value with the few set since. Now such a
+  file (`IOException`, `UnauthorizedAccessException`), or an unreadable one that could not be copied aside, is never
+  written over in that run: `Save` logs that the run's changes are not saved. Bad JSON copied aside behaves as before.
