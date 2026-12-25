@@ -47,3 +47,7 @@
   the scene dirty, the popup, the editor's own saves not merging, a field renamed in the file then in the script
   (clean: 5 kept, was 1 before; dirty: kept with the unsaved change), a change on disk during play merged after Stop.
   Not verified: the prefab-mode wait, batch-mode conflicts.
+- Fixed 2026-12-25 (nightly review): when the open scene's file could not be read at the moment of the reload (its
+  writer still held it open past the watcher's half second), `ReloadSceneIfChangedOnDisk` gave up and waited for the
+  next write, but `CheckSceneOnDisk` had taken the new file's stamp already: with no further write the change was lost
+  and the editor's next save went over it. The read is tried again every half second while the file is there.

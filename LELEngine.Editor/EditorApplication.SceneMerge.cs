@@ -44,6 +44,9 @@ namespace LELEngine.Editor
 		/// <summary>A merge with conflicts the user settles in the "Scene changed on disk" popup.</summary>
 		private PendingSceneMerge pendingMerge;
 
+		/// <summary>When (a Stopwatch timestamp) the open scene's file, locked by its writer at the last try, is read again.</summary>
+		private long sceneReadRetryAt;
+
 		#endregion
 
 		#region PrivateMethods
@@ -80,7 +83,7 @@ namespace LELEngine.Editor
 		/// </summary>
 		private void ReloadSceneIfChangedOnDisk()
 		{
-			if (!sceneChangedOnDisk || IsPlaying || Stage != null || pendingMerge != null || (Scripts != null && !Scripts.IsIdle))
+			if (!sceneChangedOnDisk || System.Diagnostics.Stopwatch.GetTimestamp() < sceneReadRetryAt || IsPlaying || Stage != null || pendingMerge != null || (Scripts != null && !Scripts.IsIdle))
 			{
 				return;
 			}
@@ -100,7 +103,15 @@ namespace LELEngine.Editor
 			}
 			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
 			{
-				// Being written (or deleted): the next write is noticed again.
+				// Still held by its writer: read again in a moment. The change's stamp was taken already, so waiting for the
+				// next write lost it when none came (the editor kept the old scene and later saved over the new file).
+				// Deleted: nothing to read.
+				if (e is not FileNotFoundException && e is not DirectoryNotFoundException && File.Exists(file))
+				{
+					sceneChangedOnDisk = true;
+					sceneReadRetryAt = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency / 2;
+				}
+
 				return;
 			}
 
