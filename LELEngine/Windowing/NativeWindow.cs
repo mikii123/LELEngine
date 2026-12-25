@@ -360,6 +360,13 @@ namespace LELEngine.Windowing
 			get => windowState;
 			set
 			{
+				// No monitor (a remote session disconnected): the window stays as it is, as it is never made fullscreen.
+				// Going on threw past the state already set, which then said fullscreen for a window that was not.
+				if (value == WindowState.Fullscreen && windowState != WindowState.Fullscreen && Glfw.PrimaryMonitor.IsNull())
+				{
+					return;
+				}
+
 				// Set before any callback runs, so that a resize handler already reads the new state.
 				WindowState previous = windowState;
 				windowState = value;
