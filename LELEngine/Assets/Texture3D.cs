@@ -65,6 +65,8 @@ namespace LELEngine
 			SetSize(newWidth, newHeight);
 			depth = newDepth;
 			pixels = rgba;
+			// A baked volume (a build's) uploads its KTX levels first: they would come back instead of these pixels.
+			ClearKtx();
 			Release();
 		}
 
