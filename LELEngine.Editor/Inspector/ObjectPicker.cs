@@ -67,12 +67,14 @@ namespace LELEngine.Editor
 				return false;
 			}
 
-			string file = AssetDatabase.ToAbsolute(assetPath);
+			// Built only when needed (the stamp check, new work): every visible row asks every frame.
+			string file = null;
 			Thumbnail thumbnail;
 			if (thumbnails.TryGetValue(assetPath, out thumbnail) && ImGui.GetTime() >= thumbnail.NextCheck)
 			{
 				// Files changed on disk: a thumbnail is no loaded asset, so the asset reload does not see it.
 				thumbnail.NextCheck = ImGui.GetTime() + StampCheckSeconds;
+				file = AssetDatabase.ToAbsolute(assetPath);
 				if (AssetFileStamps.StampOf(file) != thumbnail.Stamp)
 				{
 					Invalidate(assetPath);
@@ -87,6 +89,7 @@ namespace LELEngine.Editor
 					return false;
 				}
 
+				file ??= AssetDatabase.ToAbsolute(assetPath);
 				thumbnail = new Thumbnail { Stamp = AssetFileStamps.StampOf(file), NextCheck = ImGui.GetTime() + StampCheckSeconds };
 				thumbnails[assetPath] = thumbnail;
 				Volatile.Write(ref working, 1);
@@ -126,13 +129,13 @@ namespace LELEngine.Editor
 					return gpu != null;
 				case Cubemap cubemap:
 				{
-					Texture2D preview = Preview(cubemap.AssetPath ?? cubemap.name, () => cubemap.CreatePreview());
+					Texture2D preview = Preview(cubemap, cubemap.AssetPath ?? cubemap.name, static c => c.CreatePreview());
 					gpu = preview?.Gpu;
 					return gpu != null;
 				}
 				case Texture3D volume:
 				{
-					Texture2D preview = Preview(volume.AssetPath ?? volume.name, () => volume.GetSlice(volume.depth / 2));
+					Texture2D preview = Preview(volume, volume.AssetPath ?? volume.name, static v => v.GetSlice(v.depth / 2));
 					gpu = preview?.Gpu;
 					uv0 = new NVector2(0f, 1f);
 					uv1 = new NVector2(1f, 0f);
@@ -326,7 +329,9 @@ namespace LELEngine.Editor
 			return new ImageData(width, height, pixels);
 		}
 
-		private static Texture2D Preview(string key, Func<Texture2D> create)
+		// The texture is passed in (static lambdas): a capturing one was a closure and a delegate at every draw.
+		private static Texture2D Preview<T>(T texture, string key, Func<T, Texture2D> create)
+			where T : Texture
 		{
 			if (key == null)
 			{
@@ -336,7 +341,7 @@ namespace LELEngine.Editor
 			Texture2D preview;
 			if (!previews.TryGetValue(key, out preview))
 			{
-				preview = create();
+				preview = create(texture);
 				previews[key] = preview;
 			}
 
