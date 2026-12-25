@@ -171,7 +171,9 @@ namespace LELEngine.Rendering
 		private readonly List<Camera> staleTargets = new List<Camera>();
 		private bool isTargetRenderer;
 
-		/// <summary>The cameras of the frame being rendered: the base camera, then its overlays.</summary>
+		private BackgroundBuffer background;
+
+		/// <summary>The optional background, the base camera, then its overlays.</summary>
 		private readonly List<Camera> stack = new List<Camera>();
 
 		/// <summary>The renderers of each camera of <see cref="stack" /> (same index), on its layers.</summary>
@@ -455,11 +457,13 @@ namespace LELEngine.Rendering
 			}
 
 			camera.GetRenderStack(stack);
+			bool separate = stack[0] != camera;
+			ICameraComposite composite = separate ? stack[0].Composite : null;
 			int lightingIndex = Math.Max(0, stack.IndexOf(camera.GetStackLightingCamera()));
 			float aspect = Width / (float)Height;
 			foreach (Camera view in stack)
 			{
-				view.UpdateMatrices(aspect);
+				view.UpdateMatrices(aspect, separate && view == stack[0] ? camera.FoV : view.FoV);
 			}
 
 			// Frame dumps of a window read an offscreen copy: the window's own pixels are undefined where another
@@ -480,14 +484,28 @@ namespace LELEngine.Rendering
 
 			using (FrameProfiler.Begin("Partition (renderer lists)"))
 			{
-				Partition(renderers, lods, lightingIndex);
+				Partition(renderers, lods, lightingIndex, separate);
+			}
+
+			if (composite != null)
+			{
+				Background.EnsureSize(Width, Height, composite, cameraLists[0].Opaque.Count != 0);
+			}
+			else if (background?.Target != null && (separate || !Camera.RendersInStack(camera.BackgroundCamera)))
+			{
+				background.ReleaseTargets();
 			}
 
 			// Every camera's context, made before the frame executes: the passes declare what they make with them.
 			contexts.Clear();
 			for (int i = 0; i < stack.Count; i++)
 			{
-				contexts.Add(CreateContext(i, lightingIndex, behaviours, queue));
+				contexts.Add(CreateContext(i, lightingIndex, behaviours, queue, composite != null && i == 0));
+			}
+
+			if (separate)
+			{
+				contexts[1].Background = contexts[0];
 			}
 
 			RenderContext lightingContext = contexts[lightingIndex];
@@ -523,7 +541,7 @@ namespace LELEngine.Rendering
 			CommandList commands = Gfx.Commands;
 			commands.State.SetDepth(true, true);
 			commands.State.ColorMask = ColorWriteMask.All;
-			SceneTarget.BeginCleared(Settings.ClearColor);
+			contexts[0].SceneTarget.BeginCleared(Settings.ClearColor);
 
 			// What every pass of the frame makes and uses: the frame's transient textures.
 			using (FrameProfiler.Begin("Frame graph"))
@@ -542,7 +560,13 @@ namespace LELEngine.Rendering
 			for (int i = 0; i < stack.Count; i++)
 			{
 				RenderContext context = contexts[i];
-				if (i > 0 && stack[i].ClearDepth)
+				if (context.Background != null && composite != null)
+				{
+					Profiler.Begin("Background composite");
+					background.Composite(context, composite);
+					Profiler.End();
+				}
+				else if (i > 0 && (context.Background != null || stack[i].ClearDepth))
 				{
 					commands.State.SetDepth(true, true);
 					SceneTarget.Begin(LoadOperation.Load, default, LoadOperation.Clear);
@@ -650,8 +674,15 @@ namespace LELEngine.Rendering
 		/// <summary>The passes of one camera of the stack in list order: every camera's, the lighting camera's, the base camera's.</summary>
 		private int RunCamera(RenderContext context, int index, int executed)
 		{
+			bool resolve = context.SceneTarget.Samples > 1;
 			foreach (RenderPass pass in passes)
 			{
+				if (resolve && pass is TransparentPass)
+				{
+					ResolveBackground(context);
+					resolve = false;
+				}
+
 				if (!pass.Enabled)
 				{
 					continue;
@@ -671,7 +702,21 @@ namespace LELEngine.Rendering
 				}
 			}
 
+			if (resolve)
+			{
+				ResolveBackground(context);
+			}
+
 			return executed;
+		}
+
+		internal BackgroundBuffer Background => background ??= new BackgroundBuffer();
+
+		private void ResolveBackground(RenderContext context)
+		{
+			Profiler.Begin("Background MSAA");
+			background.Resolve(context);
+			Profiler.End();
 		}
 
 		private int Execute(RenderPass pass, RenderContext context, string profileName, int executed)
@@ -744,10 +789,11 @@ namespace LELEngine.Rendering
 			return name;
 		}
 
-		private RenderContext CreateContext(int index, int lightingIndex, IReadOnlyList<Behaviour> behaviours, RenderQueue queue)
+		private RenderContext CreateContext(int index, int lightingIndex, IReadOnlyList<Behaviour> behaviours, RenderQueue queue, bool backdrop)
 		{
 			Camera camera = stack[index];
 			CameraLists lists = cameraLists[index];
+			Framebuffer target = backdrop ? background.Geometry : SceneTarget;
 			var context = new RenderContext
 			{
 				Renderer = this,
@@ -763,18 +809,18 @@ namespace LELEngine.Rendering
 				ViewProjection = camera.ViewProjectionMatrix,
 				CameraPosition = camera.transform.position,
 				CameraForward = camera.transform.forward,
-				Width = RenderWidth,
-				Height = RenderHeight,
-				OutputWidth = Width,
-				OutputHeight = Height,
-				SuperSampling = SuperSamplingScale,
+				Width = target.Width,
+				Height = target.Height,
+				OutputWidth = backdrop ? target.Width : Width,
+				OutputHeight = backdrop ? target.Height : Height,
+				SuperSampling = backdrop ? 1f : SuperSamplingScale,
 				Renderers = lists.Opaque,
 				GIRenderers = index == lightingIndex && lists.HasGI ? lists.GI : lists.Opaque,
 				TransparentRenderers = lists.Transparent,
 				Behaviours = behaviours,
 				HiddenObjects = HiddenObjects,
 				RenderQueue = queue,
-				SceneTarget = SceneTarget,
+				SceneTarget = target,
 				OutputTarget = OutputTarget,
 				DepthOnlyProgram = DepthOnlyProgram,
 				TransparentShadowProgram = TransparentShadowProgram,
@@ -793,18 +839,26 @@ namespace LELEngine.Rendering
 		///     levels not drawn are left out of every list, and the lighting camera gets its GI list (the groups' level 0
 		///     instead of the drawn level).
 		/// </summary>
-		private void Partition(IReadOnlyList<MeshRenderer> renderers, bool lods, int lightingIndex)
+		private void Partition(IReadOnlyList<MeshRenderer> renderers, bool lods, int lightingIndex, bool separate)
 		{
 			while (cameraLists.Count < stack.Count)
 			{
 				cameraLists.Add(new CameraLists());
 			}
 
+			int backgroundMask = separate ? stack[0].CullingMask.value & stack[1].CullingMask.value : 0;
 			int union = 0;
 			for (int i = 0; i < stack.Count; i++)
 			{
 				cameraLists[i].Clear();
-				cameraLists[i].Mask = stack[i].CullingMask;
+				// Split the base view's visible layers. Additional overlays keep their own masks.
+				int mask = stack[i].CullingMask;
+				if (separate && i < 2)
+				{
+					mask = i == 0 ? backgroundMask : mask & ~backgroundMask;
+				}
+
+				cameraLists[i].Mask = mask;
 				cameraLists[i].HasGI = lods && i == lightingIndex;
 				union |= cameraLists[i].Mask;
 			}
@@ -1287,6 +1341,7 @@ namespace LELEngine.Rendering
 			VFX.VfxRuntime.ReleaseRenderer(this);
 
 			Frame.Release();
+			background?.Dispose();
 			SceneTarget?.Delete();
 			dumpTarget?.Delete();
 			DepthOnlyProgram?.Delete();

@@ -516,6 +516,7 @@ namespace LELEngine.Graphics.OpenGL
 		public override void CopyTexture(GpuTexture source, int sourceMip, int sourceX, int sourceY, int sourceZ, GpuTexture destination, int destinationMip, int destinationX,
 			int destinationY, int destinationZ, int width, int height, int depth)
 		{
+			if (source.Samples != destination.Samples) throw new ArgumentException("A texture copy requires equal sample counts.");
 			EndRenderPass();
 			FlushBarriers();
 			GLTexture from = (GLTexture)source;
@@ -527,6 +528,7 @@ namespace LELEngine.Graphics.OpenGL
 		public override void Blit(GpuTexture source, int sourceMip, int sourceLayer, int sourceX0, int sourceY0, int sourceX1, int sourceY1, GpuTexture destination,
 			int destinationMip, int destinationLayer, int destinationX0, int destinationY0, int destinationX1, int destinationY1, SamplerFilter filter)
 		{
+			if (source.Samples > 1 || destination.Samples > 1) throw new ArgumentException("Blits require resolved textures.");
 			EndRenderPass();
 			FlushBarriers();
 			GLTexture from = (GLTexture)source;
@@ -635,6 +637,7 @@ namespace LELEngine.Graphics.OpenGL
 
 		public override void CopyTextureToBuffer(GpuTexture source, int mip, int x, int y, int z, int width, int height, int depth, GpuBuffer destination, long destinationOffset)
 		{
+			if (source.Samples > 1) throw new ArgumentException("Resolve the multisampled attachment before readback.");
 			EndRenderPass();
 			GLBuffer buffer = (GLBuffer)destination;
 			long size = source.Format.LevelSize(width, height, depth);

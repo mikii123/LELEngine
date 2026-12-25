@@ -1,5 +1,11 @@
 ## Graphics device: the engine's own API, OpenGL and Vulkan under it (2026-11-23, branch `brutal-port`)
 
+- Multisampled 2D attachments use `TextureDescriptor.Samples`, one mip level and matching colour/depth
+  counts. Zero or one means the previous single sample. OpenGL uses fixed sample locations, Vulkan
+  derives the rasterisation count from the attachments. Shader resolves read them as `sampler2DMS`.
+  Copies require equal counts. Resolve before a blit or CPU readback. The HDR format pair and a use
+  in a camera stack are described in `notes/rendering/layers-camera-stack.md`.
+
 - The user's ask, after a first design laid OpenGL's commands over Vulkan: Vulkan "not as an emulator; if anything the
   other way round, OpenGL should be the emulated one". So the engine renders through an API of its own, shaped like
   Vulkan (`LELEngine/Graphics`, namespace `LELEngine.Graphics`), and each graphics API is a device under it:

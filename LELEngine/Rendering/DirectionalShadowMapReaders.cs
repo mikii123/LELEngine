@@ -82,7 +82,15 @@ namespace LELEngine.Rendering
 		// What of the frame reads the maps for the opaque casters' shadows (null: nothing).
 		private static string FullReader(RenderContext context)
 		{
-			if (!context.IsBaseCamera || (context.Camera != null && StackHasOthers(context.Camera)))
+			// A background of unlit or non-receiving geometry should not bring back every cascade.
+			if (context.Background != null)
+			{
+				if (StackHasOthers(context.Camera, 2) || Receives(context.Background.Renderers) || Receives(context.Background.TransparentRenderers))
+				{
+					return "the background or other cameras of the stack";
+				}
+			}
+			else if (!context.IsBaseCamera || (context.Camera != null && StackHasOthers(context.Camera)))
 			{
 				return "the other cameras of the stack";
 			}
@@ -237,10 +245,23 @@ namespace LELEngine.Rendering
 			return program != null && program.ReadsShadowMapsOnly;
 		}
 
-		private static bool StackHasOthers(Camera camera)
+		private static bool Receives(IReadOnlyList<MeshRenderer> meshes)
+		{
+			for (int i = 0; i < meshes.Count; i++)
+			{
+				if (meshes[i].ReceiveShadows)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		private static bool StackHasOthers(Camera camera, int expected = 1)
 		{
 			camera.GetRenderStack(stack);
-			bool others = stack.Count > 1;
+			bool others = stack.Count > expected;
 			stack.Clear();
 			return others;
 		}

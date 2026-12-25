@@ -322,6 +322,8 @@ namespace LELEngine.Graphics.OpenGL
 			ScratchUnit = Math.Max(caps.MaxSampledTextures, gl.GetInteger((GetPName)0x8B4D) - 1);
 			// GL_MAX_FRAMEBUFFER_SAMPLES, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT.
 			caps.MaxPassSamples = Math.Max(1, gl.GetInteger((GetPName)0x9318));
+			caps.HdrSampleCounts = gl.AttachmentSamples(GLFormat.Of(TextureFormat.RGBA16F).Internal)
+				& gl.AttachmentSamples(GLFormat.Of(TextureFormat.Depth32F).Internal);
 			caps.UniformBufferOffsetAlignment = Math.Max(1, gl.GetInteger((GetPName)0x8A34));
 			caps.DrawParametersExtension = HasExtension("GL_ARB_shader_draw_parameters");
 			caps.DrawParameters = caps.DrawParametersExtension || IsAtLeast(4, 6);

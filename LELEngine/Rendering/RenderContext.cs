@@ -39,6 +39,9 @@ namespace LELEngine.Rendering
 
 		/// <summary>The first camera of the stack: it cleared the image, the sky is drawn with it.</summary>
 		public bool IsBaseCamera = true;
+
+		/// <summary>The earlier view to composite under this camera, with its own colour and depth.</summary>
+		internal RenderContext Background;
 		public Matrix4 View;
 		public Matrix4 Projection;
 		public Matrix4 ViewProjection;

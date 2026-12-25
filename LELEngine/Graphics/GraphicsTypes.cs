@@ -108,6 +108,9 @@ namespace LELEngine.Graphics
 		/// <summary>Mip levels; 0 makes the whole chain down to one texel.</summary>
 		public int MipLevels;
 
+		/// <summary>Coverage samples of a single-level 2D attachment. Zero and one mean ordinary storage.</summary>
+		public int Samples;
+
 		public TextureUsage Usage;
 
 		/// <summary>How shaders sample it when a binding names no sampler (null: linear, clamped).</summary>
@@ -304,6 +307,7 @@ namespace LELEngine.Graphics
 		Matrix3,
 		Matrix4,
 		Sampler2D,
+		Sampler2DMS,
 		Sampler3D,
 		SamplerCube,
 		Sampler2DArray,

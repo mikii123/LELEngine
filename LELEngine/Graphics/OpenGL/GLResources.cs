@@ -159,12 +159,17 @@ namespace LELEngine.Graphics.OpenGL
 					Target = TextureTarget.Texture2DArray;
 					break;
 				default:
-					Target = TextureTarget.Texture2D;
+					Target = Samples > 1 ? TextureTarget.Texture2DMultisample : TextureTarget.Texture2D;
 					break;
 			}
 
 			Handle = gl.GenTexture();
 			GLDevice.Current.BindForEdit(this);
+			if (Samples > 1)
+			{
+				gl.TexStorage2DMultisample(Samples, GL.Internal, Width, Height);
+				return; // Multisample images have fixed sample positions and no filtering parameters.
+			}
 			if (Kind == TextureKind.Texture3D || Kind == TextureKind.Texture2DArray)
 			{
 				gl.TexStorage3D((TextureTarget3d)Target, MipLevels, (SizedInternalFormat)GL.Internal, Width, Height, Depth);
@@ -205,6 +210,7 @@ namespace LELEngine.Graphics.OpenGL
 
 		public override void SetData(int mip, int x, int y, int z, int width, int height, int depth, void* data, long size)
 		{
+			if (Samples > 1) throw new InvalidOperationException("Cannot upload texels to a multisampled attachment.");
 			if (backbuffer)
 			{
 				throw new InvalidOperationException("A window's back buffer takes no texel uploads: blit or draw into it.");
@@ -269,6 +275,7 @@ namespace LELEngine.Graphics.OpenGL
 
 		public override void GetData(int mip, int x, int y, int z, int width, int height, int depth, void* destination, long size)
 		{
+			if (Samples > 1) throw new InvalidOperationException("Resolve the multisampled attachment before readback.");
 			long expected = Format.LevelSize(width, height, depth);
 			if (size < expected)
 			{

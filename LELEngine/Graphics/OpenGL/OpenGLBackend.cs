@@ -197,6 +197,22 @@ namespace LELEngine.Graphics.OpenGL
 			Native.glTexImage3D((uint)target, level, (int)internalFormat, width, height, depth, border, (uint)format, (uint)type, pixels);
 		}
 
+		public int AttachmentSamples(int format)
+		{
+			// GL_SAMPLES returns supported counts for this target and format, highest first.
+			int* counts = stackalloc int[16];
+			new Span<int>(counts, 16).Clear();
+			Native.glGetInternalformativ((uint)TextureTarget.Texture2DMultisample, (uint)format, 0x80A9, 16, counts);
+			int bits = 1;
+			for (int i = 0; i < 16; i++) bits |= counts[i];
+			return bits;
+		}
+
+		public void TexStorage2DMultisample(int samples, int format, int width, int height)
+		{
+			Native.glTexStorage2DMultisample((uint)TextureTarget.Texture2DMultisample, samples, (uint)format, width, height, true);
+		}
+
 		public void TexStorage2D(TextureTarget2d target, int levels, SizedInternalFormat internalFormat, int width, int height)
 		{
 			Native.glTexStorage2D((uint)target, levels, (uint)internalFormat, width, height);

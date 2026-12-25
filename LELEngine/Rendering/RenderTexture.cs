@@ -16,6 +16,7 @@ namespace LELEngine.Rendering
 		public int Width { get; private set; }
 		public int Height { get; private set; }
 		public RenderTextureFormat Format { get; }
+		public int Samples { get; }
 		public bool IsDepth => Format == RenderTextureFormat.Depth24 || Format == RenderTextureFormat.Depth32F;
 
 		#endregion
@@ -40,9 +41,10 @@ namespace LELEngine.Rendering
 		/// <param name="storage">Shaders also read or write it as an image (<see cref="CommandList.SetImage" />).</param>
 		/// <param name="asyncCompute">Asynchronous compute work reads or writes it too (<see cref="TextureUsage.AsyncCompute" />).</param>
 		public RenderTexture(int width, int height, RenderTextureFormat format, bool linearFilter = true, SamplerAddress wrap = SamplerAddress.ClampToEdge, bool storage = false,
-			bool asyncCompute = false)
+			bool asyncCompute = false, int samples = 1)
 		{
 			Format = format;
+			Samples = Math.Max(1, samples);
 			this.linearFilter = linearFilter;
 			this.wrap = wrap;
 			this.storage = storage;
@@ -62,6 +64,7 @@ namespace LELEngine.Rendering
 			this.storage = storage;
 			borrowed = true;
 			Gpu = texture;
+			Samples = texture.Samples;
 			Width = texture.Width;
 			Height = texture.Height;
 			Gpu.Sampler = CreateSampler();
@@ -85,7 +88,9 @@ namespace LELEngine.Rendering
 			Height = Math.Max(1, height);
 			Gpu?.Dispose();
 			TextureUsage usage = TextureUsage.Sampled | TextureUsage.Attachment | (storage ? TextureUsage.Storage : 0) | (asyncCompute ? TextureUsage.AsyncCompute : 0);
-			Gpu = GraphicsDevice.Current.CreateTexture(TextureDescriptor.Texture2D(TextureFormatOf(Format), Width, Height, 1, usage));
+			TextureDescriptor descriptor = TextureDescriptor.Texture2D(TextureFormatOf(Format), Width, Height, 1, usage);
+			descriptor.Samples = Samples;
+			Gpu = GraphicsDevice.Current.CreateTexture(descriptor);
 			Gpu.Sampler = CreateSampler();
 		}
 

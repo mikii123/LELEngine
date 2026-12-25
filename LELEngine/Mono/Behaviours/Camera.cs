@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using LELEngine;
+using LELEngine.Rendering;
 using LELEngine.Shaders;
 using LELEngine.Mathematics;
 
@@ -53,6 +54,20 @@ public sealed class Camera : Behaviour
 	/// <summary>The layers this camera draws (renderers, visual effects).</summary>
 	public LayerMask CullingMask = LayerMask.Everything;
 
+	/// <summary>Optional first view, taking a subset of this camera's layers and the sky into its own target.</summary>
+	[ShowIf(nameof(RenderType), CameraRenderType.Base)]
+	[Tooltip("An Overlay camera for the sky and distant layers. Its mask selects layers from this camera, drawn only once. It uses this camera's field of view.")]
+	public Camera BackgroundCamera;
+
+	internal ICameraComposite Composite
+	{
+		get
+		{
+			ICameraComposite effect = GetComponent<ICameraComposite>();
+			return effect is Behaviour { isActiveAndEnabled: true } && effect.Program != null ? effect : null;
+		}
+	}
+
 	/// <summary>Overlay: clears the depth before drawing, so its objects draw over everything the cameras before it drew.</summary>
 	[HideInInspector] public bool ClearDepth = true;
 
@@ -70,9 +85,10 @@ public sealed class Camera : Behaviour
 	///     where the settings say so (<see cref="LELEngine.RayTracingSettings.MaterialConeRays" />). Off: they are voxel cones
 	///     there, drawn with the very programs and pipelines the lighting camera draws them with. For an overlay that takes
 	///     over objects already on screen in the middle of play: its first frame has no pipeline of its own to wait for.
-	///     Runtime only, set by code.
 	/// </summary>
-	[System.NonSerialized] public bool OpaqueConeRays = true;
+	[ShowIf(nameof(RenderType), CameraRenderType.Overlay)]
+	[Tooltip("Use ray queries for this overlay's opaque material cones when enabled in the project.")]
+	public bool OpaqueConeRays = true;
 
 	/// <summary>Width / height of the view; set by the renderer every frame.</summary>
 	[System.NonSerialized] public float Aspect = 4f / 3f;
@@ -107,21 +123,30 @@ public sealed class Camera : Behaviour
 	/// <summary>
 	///     Recomputes view and projection from the current transform. Called by the renderer once per frame.
 	/// </summary>
-	public void UpdateMatrices(float aspect)
+	public void UpdateMatrices(float aspect) => UpdateMatrices(aspect, FoV);
+
+	internal void UpdateMatrices(float aspect, float verticalFoV)
 	{
 		Aspect = aspect;
-		ProjectionMatrix = Matrix4.CreatePerspectiveFieldOfView(FoV * QuaternionHelper.Deg2Rad2, Aspect, NearClip, FarClip);
+		ProjectionMatrix = Matrix4.CreatePerspectiveFieldOfView(verticalFoV * QuaternionHelper.Deg2Rad2, Aspect, NearClip, FarClip);
 		ViewMatrix = Matrix4.LookAt(transform.position, transform.position + transform.forward, transform.up);
 		ViewProjectionMatrix = ViewMatrix * ProjectionMatrix;
 	}
 
 	/// <summary>
-	///     The cameras this camera renders, in order: itself, then (a base camera) the overlay cameras of its stack
+	///     The cameras this camera renders, in order: optional background, itself, then the overlay cameras of its stack
 	///     that render: enabled on an active object, overlay cameras, each once.
 	/// </summary>
 	public void GetRenderStack(List<Camera> cameras)
 	{
 		cameras.Clear();
+		// Reducing the base mask to an unrelated set of layers also suppresses the background.
+		if (RenderType == CameraRenderType.Base && RendersInStack(BackgroundCamera)
+			&& BackgroundCamera.targetTexture == null && (CullingMask.value & BackgroundCamera.CullingMask.value) != 0)
+		{
+			cameras.Add(BackgroundCamera);
+		}
+
 		cameras.Add(this);
 		if (RenderType != CameraRenderType.Base || Stack == null)
 		{
@@ -130,7 +155,7 @@ public sealed class Camera : Behaviour
 
 		foreach (Camera overlay in Stack)
 		{
-			if (RendersInStack(overlay) && !cameras.Contains(overlay))
+			if (overlay != BackgroundCamera && RendersInStack(overlay) && !cameras.Contains(overlay))
 			{
 				cameras.Add(overlay);
 			}
@@ -141,7 +166,7 @@ public sealed class Camera : Behaviour
 	public Camera GetStackLightingCamera()
 	{
 		Camera chosen = LightingCamera;
-		if (chosen == null || chosen == this || RenderType != CameraRenderType.Base || Stack == null || !RendersInStack(chosen) || !Stack.Contains(chosen))
+		if (chosen == null || chosen == this || chosen == BackgroundCamera || RenderType != CameraRenderType.Base || Stack == null || !RendersInStack(chosen) || !Stack.Contains(chosen))
 		{
 			return this;
 		}

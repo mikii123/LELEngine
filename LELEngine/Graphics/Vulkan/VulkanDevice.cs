@@ -1768,6 +1768,21 @@ namespace LELEngine.Graphics.Vulkan
 			}
 		}
 
+		private int AttachmentSamples(TextureFormat format)
+		{
+			VkPhysicalDeviceImageFormatInfo2 info = new VkPhysicalDeviceImageFormatInfo2
+			{
+				Format = Format(format).Format,
+				Type = VkImageType._2D,
+				Tiling = VkImageTiling.Optimal,
+				Usage = VkImageUsageFlags.TransferSrcBit | VkImageUsageFlags.TransferDstBit | VkImageUsageFlags.SampledBit |
+					(format.IsDepth() ? VkImageUsageFlags.DepthStencilAttachmentBit : VkImageUsageFlags.ColorAttachmentBit)
+			};
+			VkImageFormatProperties2 properties = new VkImageFormatProperties2();
+			return InstanceVk->vkGetPhysicalDeviceImageFormatProperties2.Invoke(PhysicalHandle, &info, &properties) == VkResult.Success
+				? (int)properties.ImageFormatProperties.SampleCounts : 1;
+		}
+
 		private void FillCapabilities(in VkPhysicalDeviceProperties properties, in VkPhysicalDeviceVulkan11Properties properties11, in VkPhysicalDeviceFeatures features)
 		{
 			DeviceCapabilities caps = Capabilities;
@@ -1813,6 +1828,7 @@ namespace LELEngine.Graphics.Vulkan
 			caps.VertexStorageBlocks = features.VertexPipelineStoresAndAtomics ? storage : 0;
 			caps.FragmentStorageBlocks = features.FragmentStoresAndAtomics ? storage : 0;
 			int samples = (int)properties.Limits.FramebufferNoAttachmentsSampleCounts & 0x7F;
+			caps.HdrSampleCounts = AttachmentSamples(TextureFormat.RGBA16F) & AttachmentSamples(TextureFormat.Depth32F);
 			caps.MaxPassSamples = 1;
 			while ((samples & caps.MaxPassSamples * 2) != 0)
 			{

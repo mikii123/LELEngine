@@ -33,6 +33,12 @@ namespace LELEngine.Rendering.Passes
 
 		public override void Execute(RenderContext context)
 		{
+			// A sky-only view has nothing to cull from the shared GPU tables.
+			if (context.Renderers.Count == 0)
+			{
+				return;
+			}
+
 			GpuScene gpu = context.Renderer.GpuScene;
 			if (context.RenderQueue != RenderQueue.PerObject && gpu.Active)
 			{

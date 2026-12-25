@@ -179,7 +179,7 @@ namespace LELEngine.Rendering.Passes
 			// drawn after the geometry where the depth is still at the far plane: the same values without writing the
 			// covered texels twice. Elsewhere (an overlay camera's depth may hold the cameras' before it) it is cleared.
 			CommandList commands = Gfx.Commands;
-			bool background = !Gfx.Capabilities.FastColorClears && context.IsBaseCamera && backgroundProgram != null && backgroundProgram.IsLinked
+			bool background = !Gfx.Capabilities.FastColorClears && (context.IsBaseCamera || context.Background != null) && backgroundProgram != null && backgroundProgram.IsLinked
 				&& !(context.Renderer.ABOff && Renderer.ABExperiment == "prepass");
 			gbuffer.Begin(background ? LoadOperation.DontCare : LoadOperation.Clear, ClearValue.Zero);
 

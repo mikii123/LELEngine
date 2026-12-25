@@ -208,7 +208,7 @@ namespace LELEngine.Graphics.Vulkan
 				Extent = new VkExtent3D { Width = Width, Height = Height, Depth = Kind == TextureKind.Texture3D ? Depth : 1 },
 				MipLevels = MipLevels,
 				ArrayLayers = Layers,
-				Samples = VkSampleCountFlags._1Bit,
+				Samples = (VkSampleCountFlags)Samples,
 				Tiling = VkImageTiling.Optimal,
 				Usage = usage,
 				SharingMode = VkSharingMode.Exclusive,
@@ -333,6 +333,7 @@ namespace LELEngine.Graphics.Vulkan
 
 		public override void SetData(int mip, int x, int y, int z, int width, int height, int depth, void* data, long size)
 		{
+			if (Samples > 1) throw new InvalidOperationException("Cannot upload texels to a multisampled attachment.");
 			if (backbuffer)
 			{
 				throw new InvalidOperationException("A window's back buffer takes no texel uploads: blit or draw into it.");
@@ -373,6 +374,7 @@ namespace LELEngine.Graphics.Vulkan
 
 		public override void GetData(int mip, int x, int y, int z, int width, int height, int depth, void* destination, long size)
 		{
+			if (Samples > 1) throw new InvalidOperationException("Resolve the multisampled attachment before readback.");
 			long expected = Format.LevelSize(width, height, depth);
 			if (size < expected)
 			{

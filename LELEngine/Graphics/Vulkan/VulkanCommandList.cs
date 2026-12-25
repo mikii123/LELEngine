@@ -177,7 +177,18 @@ namespace LELEngine.Graphics.Vulkan
 				passHeight = Math.Max(1, descriptor.Height);
 			}
 
-			passSamples = 1;
+			passSamples = first?.Samples ?? 1;
+			for (int i = 1; i < colorCount; i++)
+			{
+				if (passColorTextures[i].Samples != passSamples)
+				{
+					throw new ArgumentException("Colour attachments must have equal sample counts.");
+				}
+			}
+			if (depth != null && depth.Samples != passSamples)
+			{
+				throw new ArgumentException("Depth and colour attachments must have equal sample counts.");
+			}
 			if (first == null && descriptor.Samples > 1)
 			{
 				if (descriptor.Samples > device.Capabilities.MaxPassSamples || (descriptor.Samples & (descriptor.Samples - 1)) != 0)
@@ -1195,6 +1206,7 @@ namespace LELEngine.Graphics.Vulkan
 		public override void CopyTexture(GpuTexture source, int sourceMip, int sourceX, int sourceY, int sourceZ, GpuTexture destination, int destinationMip, int destinationX,
 			int destinationY, int destinationZ, int width, int height, int depth)
 		{
+			if (source.Samples != destination.Samples) throw new ArgumentException("A texture copy requires equal sample counts.");
 			EndRenderPass();
 			VulkanTexture from = (VulkanTexture)source;
 			VulkanTexture to = (VulkanTexture)destination;
@@ -1274,6 +1286,7 @@ namespace LELEngine.Graphics.Vulkan
 		public override void Blit(GpuTexture source, int sourceMip, int sourceLayer, int sourceX0, int sourceY0, int sourceX1, int sourceY1, GpuTexture destination,
 			int destinationMip, int destinationLayer, int destinationX0, int destinationY0, int destinationX1, int destinationY1, SamplerFilter filter)
 		{
+			if (source.Samples > 1 || destination.Samples > 1) throw new ArgumentException("Blits require resolved textures.");
 			EndRenderPass();
 			VulkanTexture from = (VulkanTexture)source;
 			VulkanTexture to = (VulkanTexture)destination;
@@ -1361,6 +1374,7 @@ namespace LELEngine.Graphics.Vulkan
 
 		public override void CopyTextureToBuffer(GpuTexture source, int mip, int x, int y, int z, int width, int height, int depth, GpuBuffer destination, long destinationOffset)
 		{
+			if (source.Samples > 1) throw new ArgumentException("Resolve the multisampled attachment before readback.");
 			EndRenderPass();
 			VulkanTexture from = (VulkanTexture)source;
 			VulkanBuffer buffer = (VulkanBuffer)destination;

@@ -463,6 +463,8 @@ namespace LELEngine.Graphics.OpenGL
 		{
 			switch (type)
 			{
+				case UniformType.Sampler2DMS:
+					return TextureTarget.Texture2DMultisample;
 				case UniformType.Sampler3D:
 				case UniformType.IntSampler3D:
 				case UniformType.UIntSampler3D:
@@ -503,6 +505,7 @@ namespace LELEngine.Graphics.OpenGL
 				case 0x8B5B: return UniformType.Matrix3;
 				case 0x8B5C: return UniformType.Matrix4;
 				case 0x8B5E: return UniformType.Sampler2D;
+				case 0x9108: return UniformType.Sampler2DMS;
 				case 0x8B5F: return UniformType.Sampler3D;
 				case 0x8B60: return UniformType.SamplerCube;
 				case 0x8B62: return UniformType.Sampler2DShadow;

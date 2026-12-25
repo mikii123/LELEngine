@@ -35,6 +35,9 @@ namespace LELEngine.Graphics
 		/// <summary>The most samples a render pass without attachments can have (<see cref="RenderPassDescriptor.Samples" />).</summary>
 		public int MaxPassSamples { get; internal set; } = 1;
 
+		/// <summary>Supported sample counts as bits, common to sampleable RGBA16F and Depth32F attachments.</summary>
+		public int HdrSampleCounts { get; internal set; } = 1;
+
 		/// <summary>Offsets of uniform buffer ranges (<see cref="CommandList.SetUniformBuffer" />) are multiples of this.</summary>
 		public int UniformBufferOffsetAlignment { get; internal set; } = 256;
 		public int MaxStorageBufferBindings { get; internal set; } = 8;

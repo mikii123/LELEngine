@@ -14,6 +14,7 @@ namespace LELEngine.Rendering
 
 		public int Width { get; private set; }
 		public int Height { get; private set; }
+		public int Samples { get; }
 		public IReadOnlyList<RenderTexture> ColorAttachments => colorAttachments;
 		public RenderTexture DepthAttachment { get; private set; }
 
@@ -30,8 +31,9 @@ namespace LELEngine.Rendering
 
 		#region Constructors
 
-		public Framebuffer(int width, int height)
+		public Framebuffer(int width, int height, int samples = 1)
 		{
+			Samples = Math.Max(1, samples);
 			Width = Math.Max(1, width);
 			Height = Math.Max(1, height);
 		}
@@ -49,7 +51,7 @@ namespace LELEngine.Rendering
 				throw new ArgumentException("Use AddDepthAttachment for depth formats.", nameof(format));
 			}
 
-			RenderTexture texture = new RenderTexture(Width, Height, format, linearFilter, SamplerAddress.ClampToEdge, storage, asyncCompute);
+			RenderTexture texture = new RenderTexture(Width, Height, format, linearFilter, SamplerAddress.ClampToEdge, storage, asyncCompute, Samples);
 			colorAttachments.Add(texture);
 			return texture;
 		}
@@ -81,7 +83,7 @@ namespace LELEngine.Rendering
 				DepthAttachment?.Delete();
 			}
 
-			DepthAttachment = new RenderTexture(Width, Height, format, linearFilter, wrap);
+			DepthAttachment = new RenderTexture(Width, Height, format, linearFilter, wrap, samples: Samples);
 			ownsDepth = true;
 			return DepthAttachment;
 		}
@@ -108,12 +110,14 @@ namespace LELEngine.Rendering
 		{
 			foreach (RenderTexture texture in colorAttachments)
 			{
+				if (texture.Samples != Samples) throw new InvalidOperationException("Colour attachment sample count does not match framebuffer.");
 				if (texture.Width != Width || texture.Height != Height)
 				{
 					throw new InvalidOperationException($"Framebuffer incomplete: a {texture.Width} x {texture.Height} colour attachment in a {Width} x {Height} framebuffer.");
 				}
 			}
 
+			if (DepthAttachment != null && DepthAttachment.Samples != Samples) throw new InvalidOperationException("Depth attachment sample count does not match framebuffer.");
 			if (DepthAttachment != null && (DepthAttachment.Width != Width || DepthAttachment.Height != Height))
 			{
 				throw new InvalidOperationException($"Framebuffer incomplete: a {DepthAttachment.Width} x {DepthAttachment.Height} depth attachment in a {Width} x {Height} framebuffer.");

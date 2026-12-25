@@ -34,6 +34,12 @@ namespace LELEngine.Graphics
 			int full = TextureFormats.MipCount(Width, Height, depthForMips);
 			MipLevels = descriptor.MipLevels <= 0 ? full : Math.Min(descriptor.MipLevels, full);
 			Usage = descriptor.Usage == 0 ? TextureUsage.Sampled : descriptor.Usage;
+			Samples = Math.Max(1, descriptor.Samples);
+			if (Samples > 1 && (Kind != TextureKind.Texture2D || MipLevels != 1 || (Samples & (Samples - 1)) != 0
+				|| (Usage & (TextureUsage.Attachment | TextureUsage.Storage)) != TextureUsage.Attachment))
+			{
+				throw new ArgumentException("Multisampling requires a single-level 2D attachment and a power of two samples.");
+			}
 			Sampler = descriptor.Sampler;
 			Name = descriptor.Name;
 			lock (idSync)
@@ -52,6 +58,7 @@ namespace LELEngine.Graphics
 		public int Depth { get; }
 
 		public int MipLevels { get; }
+		public int Samples { get; }
 		public TextureUsage Usage { get; }
 		public string Name { get; set; }
 
@@ -143,7 +150,7 @@ namespace LELEngine.Graphics
 		/// <summary>Bytes of a whole mip level (every slice or layer).</summary>
 		public long MipDataSize(int mip)
 		{
-			return Format.LevelSize(MipWidth(mip), MipHeight(mip), MipDepth(mip));
+			return Format.LevelSize(MipWidth(mip), MipHeight(mip), MipDepth(mip)) * Samples;
 		}
 
 		/// <summary>Writes a whole mip level (every slice or layer).</summary>

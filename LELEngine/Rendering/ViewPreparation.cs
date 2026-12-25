@@ -18,8 +18,9 @@ namespace LELEngine.Rendering
 	{
 		private readonly Renderer renderer;
 		private readonly bool overlay;
-		private readonly HashSet<(Material, bool, bool)> seen = new();
-		private readonly Queue<(Material material, bool instanced, bool streamed)> queue = new();
+		private readonly record struct Draw(Material Material, bool Instanced, bool Streamed, int Samples, bool ConeRays);
+		private readonly HashSet<Draw> seen = new();
+		private readonly Queue<Draw> queue = new();
 		private readonly HashSet<Task> pending = new();
 		private readonly Queue<Action> remaining = new();
 		private readonly Queue<VolumetricObjectBase> uploads = new();
@@ -28,7 +29,7 @@ namespace LELEngine.Rendering
 		private readonly TextureFormat[] sceneColors;
 		private readonly TextureFormat sceneDepth;
 		private bool prepareCoverage;
-		private readonly HashSet<(ShaderProgram, bool)> opaquePrograms = new();
+		private readonly HashSet<(ShaderProgram, bool, int, bool)> opaquePrograms = new();
 
 		/// <param name="renderer">The renderer that will draw the meshes.</param>
 		/// <param name="overlay">For a secondary camera of a stack, which traces its own cones per fragment (not one without <see cref="Camera.OpaqueConeRays" />).</param>
@@ -51,7 +52,24 @@ namespace LELEngine.Rendering
 				return;
 			}
 
-			Add(scene.Renderers);
+			Camera main = scene.MainCamera;
+			Camera source = main?.BackgroundCamera;
+			if (Camera.RendersInStack(source) && source.targetTexture == null && source.Composite is { } composite)
+			{
+				int mask = source.CullingMask.value & main.CullingMask.value;
+				int samples = BackgroundBuffer.SupportedSamples(composite.Samples);
+				bool geometry = AddMeshes(scene.Renderers, mask, samples, source.OpaqueConeRays);
+				Defer(() => renderer.Background.Prepare(this, composite, geometry ? samples : 1));
+				if (geometry && samples > 1 && scene.Settings.Environment.Skybox is { } sky)
+				{
+					Defer(() => SubmitScene(sky.Program, VertexInputLayout.Empty, RenderState.Fullscreen, samples));
+				}
+			}
+			else
+			{
+				Add(scene.Renderers);
+			}
+
 			bool shadows = Lighting.RayTracedLocalShadows || Lighting.RayTracedDirectionalShadows;
 			bool gi = Lighting.SceneRayTracingActive;
 			if (shadows || gi)
@@ -83,33 +101,41 @@ namespace LELEngine.Rendering
 			}
 		}
 
-		public void Add(IReadOnlyList<MeshRenderer> meshes)
+		public void Add(IReadOnlyList<MeshRenderer> meshes) => AddMeshes(meshes, 0, 1, false);
+
+		private bool AddMeshes(IReadOnlyList<MeshRenderer> meshes, int backgroundMask, int samples, bool backgroundRays)
 		{
 			if (renderer == null)
 			{
-				return;
+				return false;
 			}
 
+			bool backgroundGeometry = false;
 			prepareCoverage |= meshes.Count > 0;
 			bool gpuDriven = renderer.Settings.GpuDriven && GpuScene.IsSupported;
 			foreach (MeshRenderer mesh in meshes)
 			{
 				bool instanced = gpuDriven && !mesh.HasPropertyBlock;
+				bool background = backgroundMask != 0 && (backgroundMask & (1 << mesh.gameObject.layer)) != 0;
+				backgroundGeometry |= background;
 				for (int i = 0; i < mesh.SubMeshCount; i++)
 				{
-					Enqueue(mesh.GetMaterial(i), instanced, false);
+					// Resolving material variants (even to query transparency) belongs in Step's budget.
+					Enqueue(new Draw(mesh.GetMaterial(i), instanced, false, background ? samples : 1, background ? backgroundRays : overlay));
 				}
 			}
+
+			return backgroundGeometry;
 		}
 
 		/// <summary>For a custom mesh draw in the same scene target.</summary>
-		public void Add(Material material, bool streamed = false) => Enqueue(material, false, streamed);
+		public void Add(Material material, bool streamed = false) => Enqueue(new Draw(material, false, streamed, 1, overlay));
 
-		private void Enqueue(Material material, bool instanced, bool streamed)
+		private void Enqueue(Draw draw)
 		{
-			if (renderer != null && material != null && seen.Add((material, instanced, streamed)))
+			if (renderer != null && draw.Material != null && seen.Add(draw))
 			{
-				queue.Enqueue((material, instanced, streamed));
+				queue.Enqueue(draw);
 			}
 		}
 
@@ -137,7 +163,7 @@ namespace LELEngine.Rendering
 			{
 				if (queue.TryDequeue(out var draw))
 				{
-					Prepare(draw.material, draw.instanced, draw.streamed);
+					Prepare(draw);
 				}
 				else if (prepareCoverage)
 				{
@@ -175,8 +201,8 @@ namespace LELEngine.Rendering
 			}
 		}
 
-		internal void SubmitScene(ShaderProgram program, VertexInputLayout layout, RenderState state)
-			=> Submit(program, layout, state, sceneColors, sceneDepth);
+		internal void SubmitScene(ShaderProgram program, VertexInputLayout layout, RenderState state, int samples = 1)
+			=> Submit(program, layout, state, sceneColors, sceneDepth, samples);
 
 		internal void Submit(ShaderProgram program, VertexInputLayout layout, RenderState state, TextureFormat[] colors,
 			TextureFormat depth = TextureFormat.None, int samples = 1)
@@ -192,8 +218,9 @@ namespace LELEngine.Rendering
 			}
 		}
 
-		private void Prepare(Material material, bool instanced, bool streamed)
+		private void Prepare(Draw draw)
 		{
+			(Material material, bool instanced, bool streamed, int samples, bool rays) = draw;
 			ShaderProgram program = material.Program;
 			bool transparent = material.IsTransparent;
 			if (program == null)
@@ -209,17 +236,17 @@ namespace LELEngine.Rendering
 			VertexInputLayout layout = streamed ? VertexLayout.Standard : VertexLayout.StandardWithInstanceIndex;
 			if (!transparent)
 			{
-				if (!opaquePrograms.Add((program, streamed)))
+				if (!opaquePrograms.Add((program, streamed, samples, rays)))
 				{
 					return;
 				}
 
-				if (renderer.Settings.DepthPrepass && renderer.GetPass<GeometryPrepass>() is { Enabled: true } prepass)
+				if (samples == 1 && renderer.Settings.DepthPrepass && renderer.GetPass<GeometryPrepass>() is { Enabled: true } prepass)
 				{
 					Submit(prepass.PrepareProgram(material, program), layout, RenderState.Default, new[] { TextureFormat.RGBA16F, TextureFormat.RGBA16F }, sceneDepth);
 				}
 
-				if (renderer.GetPass<ShadowPass>() is { Enabled: true } shadows)
+				if (samples == 1 && renderer.GetPass<ShadowPass>() is { Enabled: true } shadows)
 				{
 					ShaderProgram shadow = program.RenderState.CustomShadowCaster ? program.GetPassVariant(ShaderPass.ShadowCaster)
 						: program.IsInstancedVariant ? shadows.InstancedDepth : renderer.DepthOnlyProgram;
@@ -229,7 +256,7 @@ namespace LELEngine.Rendering
 				}
 			}
 
-			bool coneRays = (overlay || transparent) && Lighting.MaterialConeRays && Lighting.VoxelRayTracingActive;
+			bool coneRays = (rays || transparent) && Lighting.MaterialConeRays && Lighting.VoxelRayTracingActive;
 			if (program.RenderState.RayQueries && (coneRays || (transparent && Lighting.TransparentShadowRays)))
 			{
 				program = program.StartRayQueryVariant() ?? program;
@@ -250,7 +277,7 @@ namespace LELEngine.Rendering
 				}
 			}
 
-			SubmitScene(program, layout, state);
+			SubmitScene(program, layout, state, transparent ? 1 : samples);
 		}
 	}
 }

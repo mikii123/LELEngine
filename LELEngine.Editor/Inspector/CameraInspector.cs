@@ -31,6 +31,15 @@ namespace LELEngine.Editor
 
 		private static bool DrawOverlay(Camera camera, InspectorContext context)
 		{
+			foreach (Camera other in SceneCameras(context))
+			{
+				if (other.RenderType == CameraRenderType.Base && other.BackgroundCamera == camera)
+				{
+					ImGui.TextDisabled("Background for " + other.gameObject.Name + " (shares its FoV).");
+					return false;
+				}
+			}
+
 			FieldDrawer.Label("Clear Depth", null, context);
 			bool clear = camera.ClearDepth;
 			bool changed = EditorGui.Checkbox("##cleardepth", ref clear);
@@ -70,12 +79,33 @@ namespace LELEngine.Editor
 		private static bool DrawBase(Camera camera, InspectorContext context)
 		{
 			bool changed = false;
+			if (camera.BackgroundCamera != null)
+			{
+				Camera background = camera.BackgroundCamera;
+				if (background.RenderType != CameraRenderType.Overlay || background.targetTexture != null)
+				{
+					ImGui.TextColored(EditorStyle.Warning, "Use an Overlay camera without a target texture for the background.");
+				}
+				else if (!background.isActiveAndEnabled)
+				{
+					ImGui.TextDisabled("Background camera disabled. This camera draws all its layers.");
+				}
+				else if ((camera.CullingMask.value & background.CullingMask.value) == 0)
+				{
+					ImGui.TextColored(EditorStyle.Warning, "Background skipped: no shared layers.");
+				}
+				else
+				{
+					ImGui.TextDisabled("Background layers render before this camera.");
+				}
+			}
+
 			ImGui.SeparatorText("Stack");
 			List<Camera> stack = camera.Stack;
 			int count = stack?.Count ?? 0;
 			if (count == 0)
 			{
-				ImGui.TextDisabled("No overlay cameras: this camera renders alone.");
+				ImGui.TextDisabled("No foreground overlays.");
 			}
 
 			int remove = -1;
@@ -137,7 +167,7 @@ namespace LELEngine.Editor
 				bool any = false;
 				foreach (Camera candidate in SceneCameras(context))
 				{
-					if (candidate == camera || candidate.RenderType != CameraRenderType.Overlay || (stack != null && stack.Contains(candidate)))
+					if (candidate == camera || candidate == camera.BackgroundCamera || candidate.RenderType != CameraRenderType.Overlay || (stack != null && stack.Contains(candidate)))
 					{
 						continue;
 					}

@@ -351,6 +351,7 @@ namespace LELEngine.Graphics.Vulkan
 							BlockSize = resource.BlockSize,
 							Dimension = resource.Dimension,
 							Arrayed = resource.Arrayed,
+							Multisampled = resource.Multisampled,
 							Shadow = resource.Shadow,
 							SampledType = resource.SampledType,
 							ImageFormat = resource.ImageFormat,
@@ -761,6 +762,7 @@ namespace LELEngine.Graphics.Vulkan
 						return array ? UniformType.Sampler2DArrayShadow : UniformType.Sampler2DShadow;
 					}
 
+					if (binding.Multisampled) return UniformType.Sampler2DMS;
 					return array ? UniformType.Sampler2DArray : UniformType.Sampler2D;
 			}
 		}
@@ -1148,6 +1150,11 @@ namespace LELEngine.Graphics.Vulkan
 			if (texture == null || texture.IsDisposed || texture.Kind != binding.Expected || texture.Format.IsInteger() != integer || (binding.Shadow && !texture.Format.IsDepth()))
 			{
 				texture = device.DummyTexture(binding.Expected, binding.SampledType, binding.Shadow);
+			}
+
+			if (binding.Multisampled != (texture.Samples > 1))
+			{
+				throw new InvalidOperationException($"Texture sample count does not match sampler '{binding.Name}' in '{Name}'.");
 			}
 
 			view = device.CommandList.SampledView(this, texture, unit);
@@ -1693,6 +1700,7 @@ namespace LELEngine.Graphics.Vulkan
 
 			public SpirvImageDimension Dimension;
 			public bool Arrayed;
+			public bool Multisampled;
 			public bool Shadow;
 			public SpirvBaseType SampledType;
 
@@ -1792,7 +1800,7 @@ namespace LELEngine.Graphics.Vulkan
 
 		public bool Wireframe;
 
-		/// <summary>Samples of a pass without attachments (1 otherwise).</summary>
+		/// <summary>Rasterization samples of the render pass.</summary>
 		public byte Samples;
 
 		// Prepared draws and real draws must agree on every part of the key.
