@@ -129,6 +129,13 @@ namespace LELEngine.Editor
 					return gpu != null;
 				case Cubemap cubemap:
 				{
+					// A baked cubemap (the editor loads cube images from their bakes) has no faces to lay out: its preview was
+					// an empty image, kept until a reimport. The row draws its icon instead.
+					if (!cubemap.HasFacePixels)
+					{
+						return false;
+					}
+
 					Texture2D preview = Preview(cubemap, cubemap.AssetPath ?? cubemap.name, static c => c.CreatePreview());
 					gpu = preview?.Gpu;
 					return gpu != null;
