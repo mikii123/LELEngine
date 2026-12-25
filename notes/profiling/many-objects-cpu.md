@@ -91,3 +91,33 @@
   calling the override above it, which the virtual call had run before the callback lists. `Overrides` now walks the
   classes up to `Behaviour` and finds the override the call reaches, skipping the hiding methods (a hiding method itself
   is still never called, as before).
+
+## Shared materials, shadow casters and small VCT grids (2026-12-24)
+
+In a scene with 2,354 GPU-driven renderers and 5,268 instances the whole static view took just
+120 draw calls. The CPU still selected keyword variants for each material slot several times
+while preparing the lists, ray tracing and lighting. One assembly had 1,568 shadow casters using
+35 materials.
+
+- Use `Material.NewStamp()` once per uninterrupted traversal on the main thread. `VariantIn`
+  shares the keyword program and queue decision between slots. Start fresh for the next traversal
+  so a change of keywords or queue between views takes effect immediately. Partition checks both
+  queues in one walk. The shadow TLAS reuses the caster indices chosen for BLAS preparation.
+- `LumenScene` resolves colour and emission once per material during the table upload. The slot
+  weights remain per renderer. The bounds, object table and ray instances share each object's
+  placement within the same scene update. VCT with ray queries uses this path too.
+- `VoxelGIPass.KeepInGrid` filters only the voxelization lists, after checking static invalidation.
+  It uses the same padded world bounds as dynamic clearing. Keep off-grid objects available to
+  rays and grid shadows. `GridShadowMap` uploads an instance when the first light sees it.
+- With traced sunlight a volume only requires the scene's cascades when it receives shadows.
+  Changing that flag on a live volume restored the full maps. The volume's own lighting and
+  self-shadowing are independent.
+
+Two before/after runs in the batch editor, Vulkan on RTX 3080 Ti, VCT, hardware rays, 2880 × 1620
+internal to 1920 × 1080 output, two frames in flight. The stationary view without simulation took
+7.22 → 3.64 ms median between frames (120 → 116 draws). CPU partition took 0.76 → 0.12 ms,
+ray-traced shadows 2.51 → 0.55 ms and the GI scene update 1.75 → 0.96 ms. With camera motion the
+GPU cost of static voxelization fell from 1.30 to 0.39 ms. With directional ray tracing disabled
+the stationary view took 4.63 → 3.97 ms. One still matched exactly and a second differed by at
+most one 8-bit step. In a separate scene the moving view took 6.17 → 4.13 ms and the stationary
+view 3.80 → 3.78 ms with two frames in flight. These measurements exclude display sync.

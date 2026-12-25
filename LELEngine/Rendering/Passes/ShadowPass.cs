@@ -45,6 +45,7 @@ namespace LELEngine.Rendering.Passes
 		private readonly Vector3i[] viewports = new Vector3i[Lighting.ShadowCascadeData.MaxTiles];
 		private Framebuffer shadowTarget;
 		private ShaderProgram instancedDepth;
+		internal ShaderProgram InstancedDepth => instancedDepth;
 
 		// The tile being drawn: what it draws one by one is culled by its view.
 		private readonly ViewCulling tileCulling = new ViewCulling();
@@ -120,7 +121,10 @@ namespace LELEngine.Rendering.Passes
 			TileCount = tiles;
 
 			GpuScene gpu = context.Renderer.GpuScene;
-			bool gpuDriven = gpu.Active && instancedDepth != null && instancedDepth.IsLinked;
+			// The residual map must not draw an impostor again on top of its traced shadow. Only the
+			// unmatched custom casters need individual draws. Full maps retain their GPU buckets.
+			List<MeshRenderer> remaining = opaqueCasters ? null : context.ImpostorCasters?.Remaining;
+			bool gpuDriven = remaining == null && gpu.Active && instancedDepth != null && instancedDepth.IsLinked;
 			ShaderProgram program = gpuDriven ? instancedDepth : context.DepthOnlyProgram;
 
 			// Whether the frame has transparent casters is asked once, not per tile; their transmittance attachment has
@@ -176,17 +180,20 @@ namespace LELEngine.Rendering.Passes
 				}
 				else
 				{
-					foreach (MeshRenderer renderer in context.Renderers)
+					if (opaqueCasters)
 					{
-						if (opaqueCasters && renderer.CastShadows && tileCulling.IsVisible(renderer))
+						foreach (MeshRenderer renderer in context.Renderers)
 						{
-							renderer.RenderShadowCastersWith(context.DepthOnlyProgram);
+							if (renderer.CastShadows && tileCulling.IsVisible(renderer))
+							{
+								renderer.RenderShadowCastersWith(context.DepthOnlyProgram);
+							}
 						}
 					}
 
 					// The casters whose shader draws them itself (ShadowCaster Custom), each with its own program.
 					bool own = false;
-					foreach (MeshRenderer renderer in context.Renderers)
+					foreach (MeshRenderer renderer in remaining ?? context.Renderers)
 					{
 						if (renderer.CastShadows && tileCulling.IsVisible(renderer))
 						{
@@ -262,6 +269,11 @@ namespace LELEngine.Rendering.Passes
 			for (int i = gpu.FirstOwnPassBucket; i < buckets.Count; i++)
 			{
 				OpaqueBucket bucket = buckets[i];
+				if (!bucket.OnLayers(context.CullingMask))
+				{
+					continue;
+				}
+
 				ShaderProgram variant = bucket.CustomShadowCaster ? bucket.Program.GetPassVariant(ShaderPass.ShadowCaster) : null;
 				bool own = variant != null && variant.IsLinked;
 				if (!own)

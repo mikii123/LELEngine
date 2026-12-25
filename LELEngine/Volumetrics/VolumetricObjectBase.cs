@@ -517,6 +517,11 @@ namespace LELEngine.Volumetrics
 		public override void OnDestroy()
 		{
 			VolumetricRuntime.Unregister(this);
+		}
+
+		// Also runs for a cancelled load that owned textures but never received Awake.
+		protected internal override void ReleaseResources()
+		{
 			data?.Dispose();
 			data = null;
 		}

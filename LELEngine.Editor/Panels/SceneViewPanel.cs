@@ -96,6 +96,9 @@ namespace LELEngine.Editor
 
 		private const float WheelShare = 0.2f;
 		private const float MinFocusDistance = 0.05f;
+		private const float MinNearClip = 0.05f;
+		private Bounds[] clipBounds = Array.Empty<Bounds>();
+		private (int Lists, int Scene, int Geometry) clipBoundsVersion = (-1, -1, -1);
 		private readonly ViewRefresh refresh = new ViewRefresh();
 		private const string MaximizedWindowName = "Scene###SceneMaximized";
 		private bool visible;
@@ -159,7 +162,7 @@ namespace LELEngine.Editor
 			cameraObject = new GameObject("Scene Camera", null) { hideFlags = HideFlags.HideAndDontSave };
 			camera = cameraObject.AddComponent<Camera>();
 			camera.FoV = 60f;
-			camera.NearClip = 0.05f;
+			camera.NearClip = MinNearClip;
 			// Far enough for backdrops kilometres away (a storm thousands of units across); the depth's precision limits it.
 			camera.FarClip = 100000f;
 			ApplyCamera();
@@ -361,6 +364,7 @@ namespace LELEngine.Editor
 			LELEngine.VFX.VfxRuntime.FallbackCamera = camera;
 			target.Renderer.Settings.DebugPrimitives = true;
 			target.Renderer.Settings.RenderUI = false;
+			FitNearPlane(target);
 			DrawGizmos();
 			target.Renderer.HiddenObjects = editor.Visibility.Filter;
 			target.Render(camera, editor.Scene);
@@ -388,6 +392,7 @@ namespace LELEngine.Editor
 				ViewRenderer.Renderer.Settings.DebugPrimitives = true;
 				// Game UI belongs to the game view only.
 				ViewRenderer.Renderer.Settings.RenderUI = false;
+				FitNearPlane(ViewRenderer);
 				DrawGizmos();
 				// Objects hidden with the hierarchy's eye: this view only (the game view's renderer has no filter).
 				ViewRenderer.Renderer.HiddenObjects = editor.Visibility.Filter;
@@ -1178,6 +1183,71 @@ namespace LELEngine.Editor
 			cameraObject.transform.position = position;
 			cameraObject.transform.rotation = QuaternionHelper.Euler(pitch, yaw, 0f);
 			camera.UpdateMatrices(viewSize.X / Math.Max(1f, viewSize.Y));
+		}
+
+		// With perspective depth, the distance represented by one step grows as depth squared / near.
+		// A near plane at 1/256 of the focus distance gives roughly 16 bits of relative precision there.
+		// Free flight can leave the focus behind, so also consider the empty space around the camera.
+		private void FitNearPlane(ViewRenderer target)
+		{
+			float aspect = (float)target.Width / target.Height;
+			float distance = NearestMeshDistance();
+			// Even the corners of the near plane must stay well short of the closest mesh.
+			float halfHeight = MathF.Tan(camera.FoV * MathF.PI / 360f);
+			float corner = MathF.Sqrt(1f + halfHeight * halfHeight * (1f + aspect * aspect));
+			float desired = Math.Max(focusDistance, distance) / 256f;
+			camera.NearClip = Math.Clamp(Math.Min(desired, distance * 0.5f / corner), MinNearClip, 32f);
+			camera.UpdateMatrices(aspect);
+		}
+
+		// Only on a draw. Reuse static world boxes across camera moves. List rebuilds change their
+		// indices, edits and InvalidateStatic can change the boxes. Keep no scene objects alive here.
+		private float NearestMeshDistance()
+		{
+			IReadOnlyList<MeshRenderer> renderers = editor.Scene?.Renderers;
+			if (renderers == null || renderers.Count == 0)
+			{
+				return 0f;
+			}
+
+			var version = (Scene.ListsGeneration, editor.SceneVersion, Lighting.GI.StaticVersion);
+			bool rebuild = version != clipBoundsVersion;
+			if (clipBounds.Length < renderers.Count)
+			{
+				clipBounds = new Bounds[Math.Max(renderers.Count, clipBounds.Length * 2)];
+				rebuild = true;
+			}
+
+			Func<GameObject, bool> hidden = editor.Visibility.Filter;
+			float nearestSquared = float.PositiveInfinity;
+			for (int i = 0; i < renderers.Count; i++)
+			{
+				MeshRenderer renderer = renderers[i];
+				if (rebuild || !renderer.IsStatic)
+				{
+					clipBounds[i] = renderer.bounds;
+				}
+
+				if (renderer.Mesh == null || renderer.forceRenderingOff)
+				{
+					continue;
+				}
+
+				Bounds box = clipBounds[i];
+				Vector3 outside = Vector3.ComponentMax((box.center - position).Abs() - box.extents, Vector3.Zero);
+				float squared = outside.LengthSquared;
+				if (squared < nearestSquared && hidden?.Invoke(renderer.gameObject) != true)
+				{
+					nearestSquared = squared;
+					if (squared == 0f && !rebuild)
+					{
+						return 0f;
+					}
+				}
+			}
+
+			clipBoundsVersion = version;
+			return float.IsFinite(nearestSquared) ? MathF.Sqrt(nearestSquared) : 0f;
 		}
 
 		private bool DrawGizmo()

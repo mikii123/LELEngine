@@ -57,6 +57,20 @@
   tests-only result arriving while a game reload waits only gives that reload its tests (`OnBuildFinished`), never
   replaces it. Compiled only (`dotnet build` of the editor); not run. To check: in play mode change a game script and
   let it build, then change a test script and let it build, end play, run the tests: they see the new game code.
+- A batch build can update the shared DLLs and source records while another editor has older
+  assemblies loaded. `ScriptDomain.StartBuild` now requires the game source stamp of the live
+  domain (`loadedSources`) to match before choosing a tests-only build. A deferred reload carries
+  its own stamp in `BuildResult.GameSources`. If scripts and UI change together, the editor waits
+  for a successful game build before applying the UI, after the domain swap and before restoring
+  the scene. A tests-only build lets the existing documents take the UI changes once idle.
+- `UIDocument.RebuildTree` tracks UXML cloned during the build, including in custom controls
+  constructed before attachment. `UIAssets.ReloadChanged` parses the changed files together, then
+  `UIRuntime.ReloadDocuments` rebuilds each affected document once. A style-only edit invalidates
+  styles and keeps the existing controls. The UI Builder also uses this path through `NotifyReloaded`.
+- Verified with a live batch editor and a second process building the same scratch project.
+  The original editor picked up the nested label, style and new script version. Keyboard submit
+  and pointer clicks reached the new button. Editing tests alone kept the same game instance.
+  A deliberately broken game build kept the last working UI until the next successful build.
 - The refresh looks at what was written, not at the project (2026-12-05, the user's report: a progress bar and a
   freeze at every save of a scene, a prefab or an asset). The asset watcher told only "something changed", also for
   the editor's own writes, and `RefreshAssetsIfChanged` then read every meta file again (`AssetDatabase.Refresh`) and

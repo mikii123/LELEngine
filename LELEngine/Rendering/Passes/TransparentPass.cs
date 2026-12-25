@@ -147,6 +147,7 @@ namespace LELEngine.Rendering.Passes
 
 		// The layer of the particle outputs drawn at half resolution.
 		private readonly LowResolutionTransparency lowResolution = new LowResolutionTransparency();
+		internal LowResolutionTransparency LowResolution => lowResolution;
 
 		// The (first index, index count) pairs of the batch parts drawn with one call.
 		private int[] runRanges = new int[128];

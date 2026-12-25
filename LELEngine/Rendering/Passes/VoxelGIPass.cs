@@ -659,6 +659,7 @@ namespace LELEngine.Rendering.Passes
 		private void RebuildStaticCache(GlobalIlluminationSettings gi)
 		{
 			ClearGeometry(staticGeometry, VoxelRegion.Full(currentResolution));
+			KeepInGrid(staticRenderers, gi, null);
 			Voxelize(staticGeometry, staticRenderers, staticTable, gi, null);
 
 			// Blocks that no longer hold geometry will not be revisited by injection: start both buffers clean.
@@ -672,19 +673,30 @@ namespace LELEngine.Rendering.Passes
 			RebuiltStaticThisFrame = true;
 		}
 
+		// Only the voxelization needs this subset. PartitionRenderers refills both lists before the next
+		// cache check, and the grid's shadow casters and ray scene still include objects outside the grid.
+		private static void KeepInGrid(List<MeshRenderer> renderers, GlobalIlluminationSettings gi, List<VoxelRegion> regions)
+		{
+			// The B-spline splat reaches a voxel and a half past a surface.
+			int padding = gi.VoxelCoverage && gi.CoverageSplat == VoxelCoverageSplat.Quadratic ? 2 : 1;
+			int kept = 0;
+			for (int i = 0; i < renderers.Count; i++)
+			{
+				MeshRenderer renderer = renderers[i];
+				if (VoxelRegion.TryFromRenderer(renderer, gi.GridMin, gi.VoxelSize, gi.Resolution, padding, out VoxelRegion region))
+				{
+					renderers[kept++] = renderer;
+					regions?.Add(region);
+				}
+			}
+
+			renderers.RemoveRange(kept, renderers.Count - kept);
+		}
+
 		private void UpdateDynamicGeometry(GlobalIlluminationSettings gi)
 		{
 			currentRegions.Clear();
-			// The B-spline splat reaches a voxel and a half past a surface.
-			int padding = gi.VoxelCoverage && gi.CoverageSplat == VoxelCoverageSplat.Quadratic ? 2 : 1;
-			foreach (MeshRenderer renderer in dynamicRenderers)
-			{
-				VoxelRegion region;
-				if (VoxelRegion.TryFromRenderer(renderer, gi.GridMin, gi.VoxelSize, gi.Resolution, padding, out region))
-				{
-					currentRegions.Add(region);
-				}
-			}
+			KeepInGrid(dynamicRenderers, gi, currentRegions);
 
 			// Erase last frame's dynamic voxels, then write this frame's.
 			if (RegionCoverage(previousRegions) > FullClearCoverage)
@@ -866,6 +878,46 @@ namespace LELEngine.Rendering.Passes
 			commands.EndRenderPass();
 		}
 
+		// The first opaque geometry contributing to a volume can arrive long after GI started.
+		// Compile the same coverage program early, without allocating or drawing the volume.
+		internal void PrepareCoverage(ViewPreparation view)
+		{
+			GlobalIlluminationSettings gi = Lighting.GI;
+			if (blockList == null || !gi.VoxelConeTracingActive || !gi.VoxelCoverage)
+			{
+				return;
+			}
+
+			EnsureCoverageCompute();
+			view.Track(clearAccumulators.Program);
+			view.Track(resolveGeometry.Program);
+			bool conservative = ConservativeVoxelization(gi);
+			ShaderProgram program = CoverageProgram(conservative);
+			if (GIDrawTable.Enabled)
+			{
+				program = conservative
+					? voxelizeConservativeInstanced ??= new ShaderProgram("Engine/VoxelizeCoverage.shader", new[] { "LEL_VOXEL_CONSERVATIVE", ShaderProgram.InstancedDefine })
+					: voxelizeCoverageInstanced ??= new ShaderProgram("Engine/VoxelizeCoverage.shader", new[] { ShaderProgram.InstancedDefine });
+			}
+
+			RenderState state = RenderState.Default;
+			state.ConservativeRasterization = conservative;
+			view.Submit(program, VertexLayout.StandardWithInstanceIndex, state, System.Array.Empty<TextureFormat>(), TextureFormat.None, conservative ? 1 : coverageSamples);
+		}
+
+		private void EnsureCoverageCompute()
+		{
+			clearAccumulators ??= new ComputeShader("Engine/VoxelClearAccumulators.shader");
+			resolveGeometry ??= new ComputeShader("Engine/VoxelResolveGeometry.shader");
+		}
+
+		private ShaderProgram CoverageProgram(bool conservative)
+		{
+			return conservative
+				? voxelizeConservative ??= new ShaderProgram("Engine/VoxelizeCoverage.shader", new[] { "LEL_VOXEL_CONSERVATIVE" })
+				: voxelizeCoverage ??= new ShaderProgram("Engine/VoxelizeCoverage.shader");
+		}
+
 		// Coverage voxelization: clear the accumulators where the renderers can be, rasterize them with multisampling
 		// into the accumulators (block flags straight into the target), then resolve the accumulators into the target.
 		private void VoxelizeCoverage(GeometryVolume target, IReadOnlyList<MeshRenderer> renderers, GIDrawTable table, GlobalIlluminationSettings gi, List<VoxelRegion> regions)
@@ -874,18 +926,12 @@ namespace LELEngine.Rendering.Passes
 			{
 				accumulators = AccumulatorVolume.Create(currentResolution);
 			}
-			if (clearAccumulators == null)
-			{
-				clearAccumulators = new ComputeShader("Engine/VoxelClearAccumulators.shader");
-				resolveGeometry = new ComputeShader("Engine/VoxelResolveGeometry.shader");
-			}
+			EnsureCoverageCompute();
 
 			// Conservative rasterization where the device has it (one fragment per touched column, the exact covered
 			// area), else multisampling (the covered samples).
 			bool conservative = ConservativeVoxelization(gi);
-			ShaderProgram program = conservative
-				? voxelizeConservative ??= new ShaderProgram("Engine/VoxelizeCoverage.shader", new[] { "LEL_VOXEL_CONSERVATIVE" })
-				: voxelizeCoverage ??= new ShaderProgram("Engine/VoxelizeCoverage.shader");
+			ShaderProgram program = CoverageProgram(conservative);
 			program = (conservative
 				? PrepareTable(table, renderers, ref voxelizeConservativeInstanced, "Engine/VoxelizeCoverage.shader", new[] { "LEL_VOXEL_CONSERVATIVE" })
 				: PrepareTable(table, renderers, ref voxelizeCoverageInstanced, "Engine/VoxelizeCoverage.shader", Array.Empty<string>())) ?? program;
@@ -973,12 +1019,13 @@ namespace LELEngine.Rendering.Passes
 				return;
 			}
 
+			long stamp = Material.NewStamp();
 			foreach (MeshRenderer renderer in renderers)
 			{
 				for (int i = 0; i < renderer.SubMeshCount; i++)
 				{
 					Material material = renderer.GetMaterial(i);
-					if (material == null || material.IsTransparent)
+					if (material == null || material.IsTransparentIn(stamp))
 					{
 						continue;
 					}
@@ -1009,13 +1056,14 @@ namespace LELEngine.Rendering.Passes
 			table.Clear();
 			tableMaterials.Clear();
 			tableMaterialSlots.Clear();
+			long stamp = Material.NewStamp();
 			foreach (MeshRenderer renderer in renderers)
 			{
 				int instance = -1;
 				for (int i = 0; i < renderer.SubMeshCount; i++)
 				{
 					Material material = renderer.GetMaterial(i);
-					if (material == null || material.IsTransparent)
+					if (material == null || material.IsTransparentIn(stamp))
 					{
 						continue;
 					}

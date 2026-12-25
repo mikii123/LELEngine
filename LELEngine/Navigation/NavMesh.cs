@@ -414,14 +414,15 @@ namespace LELEngine.Navigation
 		///     (<see cref="NavMeshCarver.Settle" />), so paths, samples and whatever places things on the navmesh at the start
 		///     see the holes.
 		/// </summary>
-		internal static void SettleCarving()
+		internal static void SettleCarving(Scene scene, SceneNavigation.Prepared navigation)
 		{
 			long started = FrameProfiler.Timestamp;
-			int tiles = Carver.Settle();
+			navigation?.UseInitialCuts(scene);
+			(int tiles, int reused, int rebuilt) = Carver.Settle();
 			// Only with the hitch profiler on.
 			if (started != 0 && tiles > 0)
 			{
-				FrameProfiler.EventSince(started, "navigation", "carving settled", $"{tiles} tiles rebuilt round {Carver.Obstacles.Count} obstacles");
+				FrameProfiler.EventSince(started, "navigation", "carving settled", $"{tiles} checked, {reused} baked cuts reused, {rebuilt} rebuilt around {Carver.Obstacles.Count} obstacles");
 			}
 		}
 

@@ -32,6 +32,23 @@ namespace LELEngine.Rendering
 
 		#endregion
 
+		private void EnsurePrograms()
+		{
+			depthProgram ??= new ShaderProgram("Engine/LowResolutionDepth.shader");
+			compositeProgram ??= new ShaderProgram("Engine/LowResolutionComposite.shader");
+		}
+
+		internal void PrepareView(ViewPreparation view)
+		{
+			EnsurePrograms();
+			RenderState state = RenderState.Fullscreen;
+			state.ColorMask = ColorWriteMask.None;
+			view.SubmitScene(depthProgram, VertexInputLayout.Empty, state);
+			state.ColorMask = ColorWriteMask.All;
+			state.SetBlend(BlendFactor.One, BlendFactor.SrcAlpha, BlendFactor.Zero, BlendFactor.One);
+			view.SubmitScene(compositeProgram, VertexInputLayout.Empty, state);
+		}
+
 		#region PublicMethods
 
 		/// <summary>
@@ -43,8 +60,7 @@ namespace LELEngine.Rendering
 			int width = (context.SceneTarget.Width + 1) / 2;
 			int height = (context.SceneTarget.Height + 1) / 2;
 			EnsureTarget(width, height);
-			depthProgram ??= new ShaderProgram("Engine/LowResolutionDepth.shader");
-			compositeProgram ??= new ShaderProgram("Engine/LowResolutionComposite.shader");
+			EnsurePrograms();
 
 			// The depth is drawn whole below.
 			target.Begin(LoadOperation.Clear, ClearValue.OpaqueBlack, LoadOperation.DontCare);

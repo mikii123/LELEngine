@@ -103,6 +103,7 @@ namespace LELEngine.Volumetrics
 		private sealed class Build
 		{
 			public Phase Phase;
+			public bool PreparingUpload;
 			public bool NewDensity;
 			public bool Relight;
 			public bool NewLights;
@@ -259,6 +260,37 @@ namespace LELEngine.Volumetrics
 			forceMake = true;
 		}
 
+		// Inactive scenes have no registered lights. Stage just the cached voxels in small slices
+		// while their views are prepared. A missing file or parked GPU copy follows the usual path.
+		internal bool PrepareUpload()
+		{
+			if (disposed || ready || forceMake || owner.gameObject.scene.LifecycleStarted)
+			{
+				return true;
+			}
+
+			if (build == null)
+			{
+				DirectionalLight light = owner.Sun != null && !owner.Sun.IsDestroyed ? owner.Sun : owner.gameObject.scene.MainLight;
+				if (!WaitForFile(owner.ShapeHash(), owner.LightHash(), 0, SunDirection(light), preparing: true))
+				{
+					return true;
+				}
+
+				if (build == null)
+				{
+					return false;
+				}
+			}
+
+			if (build.PreparingUpload && build.NextSlice < build.Resolution.Z)
+			{
+				UploadSlices(Math.Min(1L << 20, UploadBytesPerFrame));
+			}
+
+			return !build.PreparingUpload || build.NextSlice == build.Resolution.Z;
+		}
+
 		/// <summary>
 		///     Starts the builds the object's settings and the sun ask for and advances the one in progress by up to
 		///     <paramref name="budget" /> voxels of work. Returns the work used. On the GL thread, between frames' draws.
@@ -274,7 +306,23 @@ namespace LELEngine.Volumetrics
 			int newShapeHash = owner.ShapeHash();
 			int newLightHash = owner.LightHash();
 			int newLightsHash = owner.LightsHash();
-			Vector3 newSun = SunDirection();
+			Vector3 newSun = SunDirection(owner.EffectiveSun);
+
+			if (build is { PreparingUpload: true })
+			{
+				// Awake can change the shape, settings and sun. Only now gather this scene's lights.
+				if (!forceMake && build.ShapeHash == newShapeHash && build.LightHash == newLightHash
+					&& Vector3.Dot(newSun, build.Sun) >= SunTolerance)
+				{
+					build.PreparingUpload = false;
+					build.LightsHash = newLightsHash;
+					CaptureLights(build);
+					invalidated = false;
+					return Advance(budget);
+				}
+
+				Abandon();
+			}
 
 			// The first cloud, unless Rebuild() asked to make it: one kept on the GPU by an object of the same settings, else
 			// its file (VolumeCache: read on a worker thread, often since the scene was read), else it is made below.
@@ -546,9 +594,8 @@ namespace LELEngine.Volumetrics
 		#region PrivateMethods
 
 		// Towards the sun in the object's local space (the same transform the march takes rays through).
-		private Vector3 SunDirection()
+		private Vector3 SunDirection(DirectionalLight light)
 		{
-			DirectionalLight light = owner.EffectiveSun;
 			Vector3 towards = light != null ? -light.transform.forward : Vector3.UnitY;
 			Vector3 local = Vector3.TransformVector(towards, owner.transform.WorldToLocal);
 			return local.LengthSquared > 1e-12f ? local.Normalized() : Vector3.UnitY;
@@ -667,7 +714,7 @@ namespace LELEngine.Volumetrics
 		///     The first cloud from its file (VolumeCache): true while the file is being read (nothing draws yet) and once its
 		///     upload started; false when there is none (the cloud is made).
 		/// </summary>
-		private bool WaitForFile(int newShapeHash, int newLightHash, int newLightsHash, Vector3 newSun)
+		private bool WaitForFile(int newShapeHash, int newLightHash, int newLightsHash, Vector3 newSun, bool preparing = false)
 		{
 			if (VolumeCache.Folder == null)
 			{
@@ -702,6 +749,7 @@ namespace LELEngine.Volumetrics
 			build = new Build
 			{
 				Phase = Phase.Upload,
+				PreparingUpload = preparing,
 				NewDensity = true,
 				Relight = true,
 				NewLights = true,
@@ -725,18 +773,22 @@ namespace LELEngine.Volumetrics
 			build.Density = CreateTexture(TextureFormat.R8, resolution, true, true);
 			build.Occupancy = CreateTexture(TextureFormat.R8, build.Blocks, false, false);
 			build.Lit = CreateTexture(TextureFormat.RGBA8, resolution, true, false);
-			CaptureLights(build);
+			if (!preparing)
+			{
+				CaptureLights(build);
+			}
+
 			return true;
 		}
 
-		// Uploads the next slices of the file's voxels (at most UploadBytesPerFrame a frame: the driver copies them at once).
-		private long UploadSlices(long budget)
+		// At least one whole slice per call.
+		private void UploadSlices(long bytes)
 		{
 			VolumeFile file = build.File;
 			Vector3i r = build.Resolution;
 			long sliceVoxels = (long)r.X * r.Y;
 			int z = build.NextSlice;
-			int count = (int)Math.Clamp(UploadBytesPerFrame / (sliceVoxels * (build.UploadLit ? 5 : 1)), 1, r.Z - z);
+			int count = (int)Math.Clamp(bytes / (sliceVoxels * (build.UploadLit ? 5 : 1)), 1, r.Z - z);
 			build.Density.SetData(0, 0, 0, z, r.X, r.Y, count, new ReadOnlySpan<byte>(file.Density, (int)(z * sliceVoxels), (int)(count * sliceVoxels)));
 			if (build.UploadLit)
 			{
@@ -744,8 +796,6 @@ namespace LELEngine.Volumetrics
 			}
 
 			build.NextSlice += count;
-			// The frame's share is spent: the rest of this frame's budget goes too.
-			return Math.Max(budget, 1);
 		}
 
 		// The same cloud, lit for a new sun (and the lights worked out again: they read the density only, but a relight swaps
@@ -1014,7 +1064,12 @@ namespace LELEngine.Volumetrics
 
 						break;
 					case Phase.Upload:
-						used += UploadSlices(budget - used);
+						if (build.NextSlice < build.Resolution.Z)
+						{
+							UploadSlices(UploadBytesPerFrame);
+							used = budget;
+						}
+
 						if (build.NextSlice >= build.Resolution.Z)
 						{
 							GenerateMipmaps(build.Density);

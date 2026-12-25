@@ -65,6 +65,15 @@ public sealed class Camera : Behaviour
 	/// </summary>
 	[HideInInspector] public Camera LightingCamera;
 
+	/// <summary>
+	///     Opaque surfaces this camera lights without the screen-space GI (an overlay's) trace their own voxel cones' rays
+	///     where the settings say so (<see cref="LELEngine.RayTracingSettings.MaterialConeRays" />). Off: they are voxel cones
+	///     there, drawn with the very programs and pipelines the lighting camera draws them with. For an overlay that takes
+	///     over objects already on screen in the middle of play: its first frame has no pipeline of its own to wait for.
+	///     Runtime only, set by code.
+	/// </summary>
+	[System.NonSerialized] public bool OpaqueConeRays = true;
+
 	/// <summary>Width / height of the view; set by the renderer every frame.</summary>
 	[System.NonSerialized] public float Aspect = 4f / 3f;
 

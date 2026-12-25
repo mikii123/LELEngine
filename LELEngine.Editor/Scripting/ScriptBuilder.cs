@@ -43,6 +43,9 @@ namespace LELEngine.Editor
 		/// <summary>Only the tests were built (the game scripts were current): the game stays loaded, only the tests reload.</summary>
 		public bool TestsOnly;
 
+		/// <summary>Source stamp of this game's bytes, retained if their reload waits until play mode ends.</summary>
+		public string GameSources;
+
 		/// <summary>Null checks the weaver rewrote in this build (0 when the assemblies were woven before).</summary>
 		public int WovenChecks;
 		public double Seconds;

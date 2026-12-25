@@ -70,3 +70,23 @@
   px, so the method's own noise is nil). `reportframes=` tells whether the game view rendered too (with Scene and Game
   as tabs of one dock only the shown one renders). `setfield=N;Object;Component.field;value` takes short component
   names (`VolumetricObject`): an unresolved type no longer throws.
+
+## Depth precision at large distances (2026-12-24)
+
+The fixed 0.05 near plane let separated faces fight at a distance. In perspective the spacing of
+representable depths near the far end of a 32-bit float depth buffer grows approximately as
+`distance² / (near × 2²⁴)`. At 811 units one step was 0.78, enough to lose strips on panels
+0.54 units above a surface.
+
+`SceneViewPanel.FitNearPlane` runs only on a draw, including offscreen Scene view renders.
+It targets 1/256 of the focus distance or the nearest mesh clearance, whichever is greater.
+The latter also covers flying away with the keys while the last focus stays close. The corners
+of the near plane stay within half the clearance to the nearest visible mesh box, with the
+original 0.05 minimum and a 32 maximum. Inside a box or without meshes the minimum applies.
+The far plane remains 100000. Game cameras keep their own settings.
+
+The view caches static world bounds by renderer index. Rebuilds of scene lists, scene edits
+and `Lighting.GI.InvalidateStatic()` refresh them. It checks visibility and dynamic bounds on
+each draw. In a scene with 2,354 static renderers this cost about 0.06 ms per draw after warmup.
+The live and offscreen views agreed. Checked distant details at 811, 1640 and 3600 units and
+the near limit while moving a mesh up to the camera, hiding it and showing it again.

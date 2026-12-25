@@ -418,8 +418,9 @@ namespace LELEngine
 		///     what the draw lights per fragment traces rays: a transparent surface's shadows
 		///     (<see cref="TransparentShadowRays" /> while this frame's are traced), or voxel cones traced per fragment while
 		///     voxel cone tracing's rays trace the scene's triangles (<see cref="VoxelRayTracingActive" /> and
-		///     <see cref="MaterialConeRays" />: transparent surfaces, the other cameras of a stack, no screen-space resolve).
-		///     The program itself otherwise. (A variant drawn for its shadows traces its cones too.)
+		///     <see cref="MaterialConeRays" />: transparent surfaces, the other cameras of a stack, no screen-space resolve;
+		///     opaque ones not for a camera without <see cref="Camera.OpaqueConeRays" />). The program itself otherwise.
+		///     (A variant drawn for its shadows traces its cones too.)
 		/// </summary>
 		public static ShaderProgram RayQueryProgram(ShaderProgram program, bool transparent)
 		{
@@ -429,7 +430,7 @@ namespace LELEngine
 			}
 
 			bool coneRays = MaterialConeRays && VoxelRayTracingActive && VoxelRayScene?.RayTracing?.TopLevel != null
-				&& (transparent || !(ScreenGIView && GI.ResolveActive && GI.ResolvedDiffuse != null));
+				&& (transparent || (!(ScreenGIView && GI.ResolveActive && GI.ResolvedDiffuse != null) && (Camera.current?.OpaqueConeRays ?? true)));
 			bool shadowRays = transparent && TransparentShadowRays && RayShadows.Valid && RayShadows.TopLevel != null;
 			return coneRays || shadowRays ? program.GetRayQueryVariant() ?? program : program;
 		}

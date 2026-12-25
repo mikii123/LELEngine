@@ -92,6 +92,7 @@ namespace LELEngine.Rendering.Lumen
 		private SceneObjectData[] objectRows = new SceneObjectData[1];
 		private readonly Dictionary<MeshRenderer, TransformState> lastTransforms = new Dictionary<MeshRenderer, TransformState>();
 		private readonly Dictionary<MeshRenderer, MaterialState> lastMaterials = new Dictionary<MeshRenderer, MaterialState>();
+		private readonly Dictionary<Material, MaterialState> materialInputs = new Dictionary<Material, MaterialState>();
 
 		// Frame of each dynamic object's last move: the object table flags objects that moved this frame or the one
 		// before (cardInfo.w), so the probes that see them keep a short history.
@@ -177,7 +178,15 @@ namespace LELEngine.Rendering.Lumen
 			PruneFieldStates();
 			DynamicChanged = DetectDynamicChanges();
 
-			UploadTables();
+			try
+			{
+				UploadTables();
+			}
+			finally
+			{
+				materialInputs.Clear();
+			}
+
 			UpdateRayTracing();
 
 			SunChanged = DirectionalLightBuffer.GIVersion != lastSunVersion;
@@ -287,6 +296,7 @@ namespace LELEngine.Rendering.Lumen
 			}
 			lastTransforms.Clear();
 			lastMaterials.Clear();
+			materialInputs.Clear();
 			lastMoveFrames.Clear();
 			lastBounds.Clear();
 			fieldStates.Clear();
@@ -370,10 +380,8 @@ namespace LELEngine.Rendering.Lumen
 				o.Uniform = uniform;
 				o.Scale = giScale;
 				o.Mirrored = scale.X < 0f || scale.Y < 0f || scale.Z < 0f;
-				if (o.Mirrored)
-				{
-					o.Placement = MirroredPlacement(renderer.transform.LocalToWorld);
-				}
+				// The bounds, table and ray instances all need the same placement in this update.
+				o.Placement = o.Mirrored ? MirroredPlacement(renderer.transform.LocalToWorld) : o.LocalToWorld();
 
 				o.Cards = cards;
 				o.IsStatic = wantStatic;
@@ -460,7 +468,7 @@ namespace LELEngine.Rendering.Lumen
 		///     The lighting inputs of the renderer's opaque materials: colour and emission summed with per-slot weights
 		///     (any change of one changes them), and the strongest emission intensity.
 		/// </summary>
-		private static void MaterialInputs(MeshRenderer renderer, out Vector4 color, out Vector4 emissive, out float emissiveIntensity)
+		private void MaterialInputs(MeshRenderer renderer, long stamp, out Vector4 color, out Vector4 emissive, out float emissiveIntensity)
 		{
 			color = Vector4.Zero;
 			emissive = Vector4.Zero;
@@ -468,16 +476,21 @@ namespace LELEngine.Rendering.Lumen
 			for (int i = 0; i < renderer.SubMeshCount; i++)
 			{
 				Shaders.Material material = renderer.GetMaterial(i);
-				if (material == null || material.IsTransparent)
+				if (material == null || material.IsTransparentIn(stamp))
 				{
 					continue;
 				}
 
-				if (!material.TryGetVector4("Color", out Vector4 c)) c = Vector4.One;
-				if (!material.TryGetVector4("Emissive", out Vector4 e)) e = Vector4.Zero;
-				color += c * (i + 1);
-				emissive += e * (i + 1);
-				emissiveIntensity = Math.Max(emissiveIntensity, e.W);
+				if (!materialInputs.TryGetValue(material, out MaterialState inputs))
+				{
+					if (!material.TryGetVector4("Color", out inputs.Color)) inputs.Color = Vector4.One;
+					if (!material.TryGetVector4("Emissive", out inputs.Emissive)) inputs.Emissive = Vector4.Zero;
+					materialInputs.Add(material, inputs);
+				}
+
+				color += inputs.Color * (i + 1);
+				emissive += inputs.Emissive * (i + 1);
+				emissiveIntensity = Math.Max(emissiveIntensity, inputs.Emissive.W);
 			}
 		}
 
@@ -570,7 +583,7 @@ namespace LELEngine.Rendering.Lumen
 		/// <summary>The object's world-space bounding box (its scaled mesh bounds through its placement).</summary>
 		private static ChangeRegion WorldBounds(SceneObject o)
 		{
-			Matrix4 localToWorld = o.LocalToWorld();
+			Matrix4 localToWorld = o.Placement;
 			Vector3 bmin = o.Renderer.Mesh.BoundsMin * o.Scale;
 			Vector3 bmax = o.Renderer.Mesh.BoundsMax * o.Scale;
 			Vector3 min = new Vector3(float.MaxValue);
@@ -599,7 +612,7 @@ namespace LELEngine.Rendering.Lumen
 			}
 
 			RayTracing ??= new SceneRayTracing();
-			RayTracing.Update(objects);
+			RayTracing.Update(objects, useScenePlacement: true);
 		}
 
 		/// <summary>A dynamic object moved this frame or the one before (the surface cache and the caches lag one frame).</summary>
@@ -632,15 +645,16 @@ namespace LELEngine.Rendering.Lumen
 			Vector3 staticMax = new Vector3(float.MinValue);
 			HasStaticBounds = false;
 			bool materialChanged = false;
+			long stamp = Material.NewStamp();
 
 			foreach (SceneObject o in objects)
 			{
-				Matrix4 localToWorld = o.LocalToWorld();
+				Matrix4 localToWorld = o.Placement;
 				Vector3 scale = o.Scale;
 				float uniform = o.Uniform;
 
 				// Material state that changes the lighting (colour, emission colour and intensity).
-				MaterialInputs(o.Renderer, out Vector4 color, out Vector4 emissiveState, out float emissiveIntensity);
+				MaterialInputs(o.Renderer, stamp, out Vector4 color, out Vector4 emissiveState, out float emissiveIntensity);
 				MaterialState last;
 				if (!lastMaterials.TryGetValue(o.Renderer, out last) || last.Color != color || last.Emissive != emissiveState)
 				{
@@ -778,7 +792,7 @@ namespace LELEngine.Rendering.Lumen
 			/// </summary>
 			public bool Mirrored;
 
-			/// <summary>With <see cref="Mirrored" />: scaled-local space to the world (the matrix's axes made unit, its position).</summary>
+			/// <summary>Scaled-local space to world for this update, including any mirror.</summary>
 			public Matrix4 Placement;
 
 			public SurfaceCardSet Cards;

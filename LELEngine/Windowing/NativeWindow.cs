@@ -172,23 +172,30 @@ namespace LELEngine.Windowing
 			Glfw.WindowHint(GlfwWindowHint.SrgbCapable, settings.SrgbCapable ? 1 : 0);
 			Glfw.WindowHint(GlfwWindowHint.AutoIconify, settings.AutoIconify ? 1 : 0);
 
+			// No monitor (a remote session disconnected): GLFW's own defaults, and a window that cannot be fullscreen.
+			// Asking a missing monitor for its mode is an access violation, which nothing catches.
 			GlfwMonitor monitor = Glfw.PrimaryMonitor;
-			GlfwVidMode mode = monitor.VideoMode;
-			Glfw.WindowHint(GlfwWindowHint.RedBits, mode.RedBits);
-			Glfw.WindowHint(GlfwWindowHint.GreenBits, mode.GreenBits);
-			Glfw.WindowHint(GlfwWindowHint.BlueBits, mode.BlueBits);
+			bool display = !monitor.IsNull();
+			GlfwVidMode mode = display ? monitor.VideoMode : default;
+			if (display)
+			{
+				Glfw.WindowHint(GlfwWindowHint.RedBits, mode.RedBits);
+				Glfw.WindowHint(GlfwWindowHint.GreenBits, mode.GreenBits);
+				Glfw.WindowHint(GlfwWindowHint.BlueBits, mode.BlueBits);
+				Glfw.WindowHint(GlfwWindowHint.RefreshRate, mode.RefreshRate);
+			}
+
 			// A window's back buffer is colour only on every graphics API (a pass into it has no depth attachment): an
 			// OpenGL window with a depth buffer of its own would depth-test draws against whatever it holds.
 			Glfw.WindowHint(GlfwWindowHint.DepthBits, 0);
 			Glfw.WindowHint(GlfwWindowHint.StencilBits, 0);
-			Glfw.WindowHint(GlfwWindowHint.RefreshRate, mode.RefreshRate);
 
 			cachedLocation = settings.Location ?? new Vector2i(32, 32);
 			cachedClientSize = settings.ClientSize;
 
 			// Vulkan shares nothing at the window's level: every window of the process draws with the one device.
 			GlfwWindow share = vulkan ? null : settings.SharedContext?.Window;
-			if (settings.WindowState == WindowState.Fullscreen && isVisible)
+			if (settings.WindowState == WindowState.Fullscreen && isVisible && display)
 			{
 				windowState = WindowState.Fullscreen;
 				Handle = Glfw.CreateWindow(new GlfwWindow.CreateInfo { Title = title, Size = new int2(mode.Width, mode.Height), Monitor = monitor, Share = share });

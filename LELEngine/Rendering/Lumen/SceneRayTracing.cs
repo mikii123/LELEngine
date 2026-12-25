@@ -58,6 +58,13 @@ namespace LELEngine.Rendering.Lumen
 		/// <summary>The top level of the objects as they are this frame: built, refitted or kept (with the bottom levels it needs built first).</summary>
 		public void Update(IReadOnlyList<LumenScene.SceneObject> objects)
 		{
+			Update(objects, useScenePlacement: false);
+		}
+
+		// During a LumenScene update the placements were just computed for the object table.
+		// Standalone callers still get the renderers' current transforms.
+		internal void Update(IReadOnlyList<LumenScene.SceneObject> objects, bool useScenePlacement)
+		{
 			MeshAccelerationStructures.Compact();
 			int objectCount = objects.Count;
 			if (ranges.Length < Math.Max(1, objectCount) * 2)
@@ -91,7 +98,8 @@ namespace LELEngine.Rendering.Lumen
 				ranges[i * 2 + 1] = (uint)baseVertex;
 				// A mirroring placement needs no flag: the rays tell a triangle's front in the mesh's own space, where the
 				// instance's mirror does not turn its winding.
-				topLevel.Add(bottom, Matrix4.CreateScale(o.Scale) * o.LocalToWorld(), o.Index);
+				Matrix4 placement = useScenePlacement ? o.Placement : o.LocalToWorld();
+				topLevel.Add(bottom, Matrix4.CreateScale(o.Scale) * placement, o.Index);
 			}
 
 			topLevel.Build();

@@ -25,6 +25,11 @@
     `Graphics/OpenGL/OpenGLBackend.cs` (internal; it loads `glMaxShaderCompilerThreadsKHR / ARB` itself) with OpenGL's
     values under OpenTK's names (`Graphics/OpenGL/GLEnums.cs`, internal). The first phase of the port kept a static
     `GL` class with OpenTK's signatures for all rendering code; it is gone with the move to the device.
+- No monitor at all (2026-12-24: a Windows session whose remote desktop was disconnected): `Glfw.PrimaryMonitor` is
+  null and asking it for its video mode is an access violation, which no `catch` sees: every window's constructor died
+  there, a batch editor's hidden one too. `NativeWindow` checks for it now (GLFW's own colour depth and rate, never
+  fullscreen) and `Monitors.GetPrimaryMonitor` throws instead (`Screen` answers with the window's size). Checked with
+  a batch editor's test runs in such a session; a window shown without a monitor was not tried.
 - The editor keeps Hexa.NET.ImGui (BRUTAL has no ImGuizmo); only its backend's window and graphics calls moved.
   Generated script projects reference `Brutal.*.dll` next to the editor where they referenced `OpenTK*.dll`
   (`ProjectGenerator.BrutalAssemblies`): an existing project's .csproj files are rewritten on the next open.

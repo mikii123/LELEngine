@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -30,6 +31,23 @@ namespace LELEngine.Graphics.Vulkan
 
 		private long lastPipelineMade;
 		private Task pipelineCacheSave = Task.CompletedTask;
+
+		// Main thread only. A window can close in the middle of a preload, even if none of its
+		// programs have been drawn yet. No worker may still be using the device when it is destroyed.
+		private readonly List<Task> pipelinePreparations = new List<Task>();
+
+		// Native compilers also spawn workers. Leave cores for recording, physics, the scene reader and
+		// shader compilation instead of flooding the driver with the entire destination in one frame.
+		private readonly ConcurrentExclusiveSchedulerPair pipelineWorkers =
+			new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, Math.Clamp(Environment.ProcessorCount / 3, 1, 6));
+
+		internal TaskScheduler PreparationScheduler => pipelineWorkers.ConcurrentScheduler;
+
+		internal void TrackPipelinePreparation(Task preparation)
+		{
+			pipelinePreparations.RemoveAll(static task => task.IsCompleted);
+			pipelinePreparations.Add(preparation);
+		}
 
 		/// <summary>The device's pipeline cache: made with the first pipeline, from its file when there is one.</summary>
 		internal VkPipelineCache PipelineCache

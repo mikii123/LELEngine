@@ -234,3 +234,24 @@
   as before. One scene loaded: unchanged. Checked by reading and the build only (no game run).
 - A switched-off NavMeshObstacle (or agent) no longer keeps its object's colliders out of a scene bake (2026-12-17):
   only one that is on carves, so only that one stands in for them (`SceneNavigation.IsAgentOrObstacle`).
+
+## Prebaked obstacle layouts and background linking (2026-12-24)
+
+- `SceneNavigation.Build` keeps the original walkable tiles and compressed layers. For each layer touched
+  by enabled carving obstacles, `NavMeshCarver.BakeInitialCarves` writes alternate polygons and the exact
+  surface-local shape inputs into `NavMeshData.InitialCarves`. A null polygon tile represents full coverage.
+  The original format remains readable. Rebuild the scene navigation to add the optional data.
+- `ShapesFor` projects boxes, cylinders and collider footprints the same way for both paths. Registration
+  order may differ. The carver matches the actual inputs including duplicates and polygon vertices before
+  using a cached result. No shapes restores the base. Changed sets use the usual parallel tile jobs.
+- A background single-scene load links the base and, if present, the initial layout in isolated worlds.
+  They share baked polygons but temporarily hold separate runtime tile and edge lists. The base joins
+  before Awake so an agent sees the usual floor. Once components are enabled, the alternate world may
+  replace it only if the base was installed into an empty world, its version still matches and the bake,
+  agent types and rotations still match. Every prelinked cut is checked even if its obstacle never registered.
+  Surface changes during callbacks and additive loads use ordinary registration and per-tile matching.
+  `TakePrepared` assigns fresh salts and updates references on links, preserving the live world object
+  held by queries and the crowd. Unloaded tiles cannot receive late carver results.
+- The hitch profiler separates background linking, base registration and settling (including the second
+  handoff). It reports checked tiles, reused cuts and actual rebuild requests. The older count labelled
+  every dirty tile as rebuilt even when the tile went straight back to its base.

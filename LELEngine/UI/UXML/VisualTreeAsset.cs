@@ -106,6 +106,7 @@ namespace LELEngine.UIElements
 
 			try
 			{
+				UIDocument.NoteTemplate(this);
 				foreach (StyleSheet sheet in stylesheets)
 				{
 					target.styleSheets.Add(sheet);

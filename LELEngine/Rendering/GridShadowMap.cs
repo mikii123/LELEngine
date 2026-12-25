@@ -266,22 +266,28 @@ namespace LELEngine.Rendering
 				casterInstances = new int[Math.Max(casters.Count, casterInstances.Length * 2)];
 			}
 
-			for (int r = 0; r < casters.Count; r++)
-			{
-				MeshRenderer renderer = casters[r];
-				casterInstances[r] = Casts(renderer) ? casterTable.AddInstance(renderer) : -1;
-			}
-
+			// A small moving grid may see very few of the scene's casters. Upload an instance only
+			// when the first light that sees it needs it, keeping the draw order within each tile.
+			Array.Fill(casterInstances, -1, 0, casters.Count);
 			for (int i = 0; i < lightCount; i++)
 			{
 				culling.Begin(views[i] * projections[i], frustumCulling);
 				for (int r = 0; r < casters.Count; r++)
 				{
-					int instance = casterInstances[r];
 					MeshRenderer renderer = casters[r];
-					if (instance < 0 || !culling.IsVisible(renderer))
+					if (!Casts(renderer) || !culling.IsVisible(renderer))
 					{
 						continue;
+					}
+
+					ref int instance = ref casterInstances[r];
+					if (instance < 0)
+					{
+						instance = casterTable.AddInstance(renderer);
+						if (instance < 0)
+						{
+							continue;
+						}
 					}
 
 					Mesh mesh = renderer.DrawnMesh;

@@ -39,7 +39,8 @@ public struct LOD
 ///     from the camera it renders (for the frame of a camera stack: the stack's lighting camera) by how tall the
 ///     group's bounds are on screen: <see cref="size" /> x the transform's largest scale at its reference point, over
 ///     the view's height at that distance, times the project's LOD bias (<see cref="QualitySettings.lodBias" />). Only
-///     that level's renderers draw and cast shadows; below the last level's height nothing draws. The global
+///     that level's renderers draw and cast shadows. Shadow rays test level 0 for a selected impostor, whose proxy
+///     triangles are only a bounding box. Below the last level's height nothing draws. The global
 ///     illumination always sees level 0 (the levels' own renderers, whatever the camera picks), as Unity's lighting
 ///     does: the GI's volumes and caches do not change when a level changes. A renderer may be in several levels.
 ///     Disabled, the group leaves its renderers alone (all draw).
@@ -225,6 +226,11 @@ public sealed class LODGroup : Behaviour
 	#endregion
 
 	#region InternalMethods
+
+	// Borrowed for the current view only. Unlike GetLODs these do not copy the lists for every frame.
+	internal static IReadOnlyList<LODGroup> ActiveGroups => active;
+
+	internal IReadOnlyList<MeshRenderer> RenderersAt(int level) => m_LODs[level].renderers;
 
 	/// <summary>
 	///     Picks every enabled group's level for a frame rendered from <paramref name="camera" />; the renderer's split of

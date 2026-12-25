@@ -1,3 +1,26 @@
+## Ray-traced shadows of LOD impostors (2026-12-22)
+
+- The impostor is alpha tested. Its geometry prepass already supplies the depth and normal for receiving a
+  traced shadow. The triangles of the proxy are a box, so the shadow pass used to skip it. The directional
+  shadow map could mask this within its range. `TransparentShadows` controls rays on blended receivers.
+- `ImpostorShadowCasters` pairs a selected single-renderer impostor with the hidden level 0 of its own
+  `LODGroup`. It intersects the group's members with the lighting camera's filtered lists, checks casting
+  per source renderer and deduplicates them. The shadow TLAS uses each source's current transform and the
+  shared mesh BLAS. The usual per-frame BLAS build budget applies. There are no additional colour draws,
+  changes to the GI lists or new bake data. Directional and local shadow rays share this scene.
+- A supplemental directional map omits the traced impostors. Unmatched custom casters draw individually
+  there, since they may share a GPU bucket with a traced one. Full maps for other readers stay unchanged.
+  Standalone impostors and groups without eligible source meshes keep the map path.
+- Check a model with an overhang beyond the shadow distance under an oblique sun. Compare level 0 with the
+  impostor, then turn off casting on the impostor. Look for the shadow on the model itself and on the ground.
+  Also check a standalone copy alongside a traced one. At very high magnification the baked depth can
+  differ from the traced surface at edges.
+- Vulkan, RTX 3080 Ti, Release, 1280 × 720, two runs per case against fedae7f. TestGame arguments
+  `hidden=1 graphics=vulkan gi=vct vsync=0 impostors=1 impostorframes=6 impostorsize=64 impostorsamples=1 impostorfield=20 impostorlod=0.8 impostorswap=16 stats=1 profiler=1 rtshadows=0 rtsundiscrete=0 exitframe=1600`.
+  Last reported GPU times with `rtsunshadows=0` were 2.65/2.63 ms before and 2.68/2.63 ms after.
+  With `rtsunshadows=1` they were 2.80/2.83 ms before and 2.66/2.69 ms after. The trace grew from 0.09
+  to 0.11 ms and the supplemental map disappeared. Other scenes may still need a full map.
+
 ## Drawing over an impostor (2026-12-10)
 
 - The ask: an overlay laid over an object's meshes (`MeshRenderer.AddOverlay`, `notes/rendering/material-property-block.md`)

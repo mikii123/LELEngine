@@ -32,8 +32,9 @@
   surface; not asked).
 - Directional shadow maps only for what reads them (`RayTracingSettings.SkipUnneededShadowMaps`, on; with the sun
   traced): `DirectionalShadowMapReaders.Decide` (per frame, before the shadow pass) gives `All` (every caster: the other
-  cameras of a stack, clouds, lit particle outputs that receive shadows, a transparent renderer whose program does not
-  trace, a renderer's overlay (`MeshRenderer.AddOverlay`) whose program does not trace (2026-12-16: overlays were not
+  cameras of a stack, clouds with `ReceiveShadows` enabled, lit particle outputs that receive shadows,
+  a transparent renderer whose program does not trace, a renderer's overlay (`MeshRenderer.AddOverlay`)
+  whose program does not trace (2026-12-16: overlays were not
   looked at, so a lit overlay over an opaque renderer read maps that were not drawn), an opaque one whose program reads only the maps: `ShaderProgram.ReadsShadowMapsOnly`, a game's own shaders),
   `Untraced` (only the casters the rays do not see: transparent casters' tint, particle casters, casters that draw their
   own shadow such as impostors) or `None` (the pass draws nothing, the maps are null). `ShadowPass` leaves the opaque
@@ -70,7 +71,8 @@
   for it under the layer, `LEL_VULKAN_DISABLE=positionfetch` refuses it). The new users read the hit triangle from the
   structure with nothing of the pool: `SceneRayHitPlane` (VCT's cones), `VfxSceneRay` (effects).
 - VCT on rays: the materials' per-fragment cones trace rays (above; `RayTracingSettings.MaterialConeRays`, `Off` /
-  `DiscreteGpus` (default) / `Always`, `Lighting.MaterialConeRays`; `Lighting.SetConeTraceUniforms` binds the scene for
+  `DiscreteGpus` (default) / `Always`, `Lighting.MaterialConeRays`; an overlay camera can opt its opaque surfaces out,
+  `Camera.OpaqueConeRays` in `notes/rendering/layers-camera-stack.md`; `Lighting.SetConeTraceUniforms` binds the scene for
   a ray query variant, also one drawn only for its shadows). An SDF cone's distance at a sample is the distance to the
   plane of the triangle the axis ray met (`SceneRayHitPlane`: along the axis times the slant; a wall the cone runs
   towards is near all along, as the field has it; `Lighting.ConeHitPlane`, TestGame `rtconeplane=0` for the old

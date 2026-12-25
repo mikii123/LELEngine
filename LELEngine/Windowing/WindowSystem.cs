@@ -236,7 +236,13 @@ namespace LELEngine.Windowing
 		public static MonitorInfo GetPrimaryMonitor()
 		{
 			WindowSystem.EnsureInitialized();
-			return new MonitorInfo(Glfw.PrimaryMonitor);
+			GlfwMonitor primary = Glfw.PrimaryMonitor;
+			if (primary.IsNull())
+			{
+				throw new InvalidOperationException("No monitor is connected");
+			}
+
+			return new MonitorInfo(primary);
 		}
 
 		public static List<MonitorInfo> GetMonitors()

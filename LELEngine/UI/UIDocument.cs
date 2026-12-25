@@ -110,7 +110,7 @@ namespace LELEngine.UIElements
 	/// </summary>
 	[ExecuteAlways]
 	[InspectorColor(InspectorColorKind.UI)]
-	public sealed class UIDocument : Behaviour
+	public sealed class UIDocument : Behaviour, IKeepEnabledOnSceneTransfer
 	{
 		#region PublicFields
 
@@ -165,6 +165,10 @@ namespace LELEngine.UIElements
 		private StyleSheet appliedTheme;
 		private bool appliedDefaultTheme;
 		private int builtVersion;
+		// Nested templates and custom controls can clone UXML into a detached element
+		// before it has a parent. Collect the assets while this document is built.
+		[ThreadStatic] private static UIDocument building;
+		private readonly HashSet<VisualTreeAsset> templates = new HashSet<VisualTreeAsset>();
 		private readonly List<UIDocument> children = new List<UIDocument>();
 
 		#endregion
@@ -205,6 +209,21 @@ namespace LELEngine.UIElements
 				return;
 			}
 
+			UIDocument previous = building;
+			building = this;
+			templates.Clear();
+			try
+			{
+				BuildContent();
+			}
+			finally
+			{
+				building = previous;
+			}
+		}
+
+		private void BuildContent()
+		{
 			rootVisualElement.Clear();
 			rootVisualElement.styleSheets.Clear();
 			ApplyTheme();
@@ -244,6 +263,10 @@ namespace LELEngine.UIElements
 		#endregion
 
 		#region InternalMethods
+
+		internal static void NoteTemplate(VisualTreeAsset tree) => building?.templates.Add(tree);
+
+		internal bool UsesTemplate(VisualTreeAsset tree) => templates.Contains(tree);
 
 		/// <summary>Sizes and scales the panel for the target (called by the render pass before drawing).</summary>
 		internal void PreparePanel(int targetWidth, int targetHeight)

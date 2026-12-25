@@ -53,3 +53,14 @@
   data's (bindings' ranges, copies, `SetSubData` bounds). A storage kept for a new size sets `Size` (and the binding
   epoch): the first version left it, and the editor's ImGui vertices (grown within one capacity) wrote past it
   (`ArgumentOutOfRangeException` in `SetSubData`, the editor gone). Pictures (TestGame VCT / no GI): unchanged.
+
+## Bounded uploads in asynchronous scene loads
+
+For a baked, uncompressed 2D texture whose first level exceeds 1 MiB, `Texture.PendingUpload` writes
+strips of whole rows that fit the ordinary staging blocks. It checks the load deadline after each
+strip. The load alone owns the temporary GPU texture until all mip levels and the sampler are ready.
+Cancellation, replacement of the source file or a concurrent synchronous request drops the private
+copy. Other texture types and synchronous scene loads use the usual whole-texture path.
+
+In a Vulkan validation run a cancelled partial upload released its allocation. A second load of the
+same 2048² texture produced an exact byte match to the baked data across all twelve mip levels.

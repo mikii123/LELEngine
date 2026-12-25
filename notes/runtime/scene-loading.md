@@ -53,3 +53,34 @@
   frames, activated in N ms` (also `SceneLoadOperation.Summary`).
 - A load for the running game reads through the prefabs it meets (2026-11-19, next section): what the game will
   instantiate later is loaded and prepared with the scene.
+
+## Parallel variants in asynchronous scene loads (2026-12-24)
+
+On devices with parallel shader compilation, a GPU-driven scene load expands instanced shader sources
+on the reader thread. The context thread submits those programs within the preparation budget. If an
+asset's base or instanced program is still building, the load yields and checks on the next update.
+Synchronous loads still complete in the calling frame. A loaded scene can additionally be passed to
+`Rendering.ViewPreparation` before activation to prepare actual graphics pipelines. See
+`notes/device/vulkan-cpu-path.md`.
+
+For a single-scene background load with baked navigation, `SceneLoadOperation` starts a worker that links
+the baked tiles alongside GPU preparation. `Prepare` polls it before publishing `IsLoaded`. The worker
+reads the bake without registering surfaces or running components. Dropping the load discards its private
+worlds. Activation checks that the prepared data still applies. See `notes/physics/navigation.md`.
+
+Vulkan also slices large uncompressed baked textures within the frame budget.
+See `notes/device/vulkan-uploads-memory.md`.
+
+## Live roots on scene activation
+
+Subscribe to `SceneLoadOperation.Activating` before allowing activation. This callback runs on the main
+thread after cancellation checks, while the old scene is still active and before the destination wakes.
+`TransferRoot(source, replace)` discards an optional placeholder root in the destination and moves the
+live hierarchy, including delayed destruction. Both arguments must be roots. Resolve any authored values
+that should survive from the placeholder first. Cancelled loads never run this callback. Additive loads leave the source scene in place.
+
+Components normally disable in the old scene and enable in the new one. Physics registrations depend on
+that order. A started component implementing `IKeepEnabledOnSceneTransfer` keeps its enabled state across
+a play-to-play transfer. UIDocument uses this to keep its live panel and visual tree. A pending Start
+is still queued in the new scene. Ordinary object moves, scene unload and new scene starts keep their
+usual lifecycle. Use `Completed` to access the new active scene and its registered navigation.

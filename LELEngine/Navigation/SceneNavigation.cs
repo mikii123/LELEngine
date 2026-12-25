@@ -318,6 +318,10 @@ namespace LELEngine.Navigation
 			{
 				result.Problem = log ?? "nothing walkable";
 			}
+			else
+			{
+				NavMeshCarver.BakeInitialCarves(scene, result.Data, rotation);
+			}
 
 			result.Milliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 			return result;
@@ -327,7 +331,9 @@ namespace LELEngine.Navigation
 		///     Keeps the scene's baked navmeshes registered with the navigation world as its settings say (after a bake, an
 		///     undo, the asset read again). Cheap when nothing changed; the scene's start and every navigation step call it.
 		/// </summary>
-		public static void Sync(Scene scene)
+		public static void Sync(Scene scene) => Sync(scene, null);
+
+		internal static void Sync(Scene scene, Prepared prepared)
 		{
 			if (scene == null || !scene.LifecycleStarted)
 			{
@@ -347,18 +353,23 @@ namespace LELEngine.Navigation
 				return;
 			}
 
-			var surfaces = new List<(SceneNavMesh, NavMeshData, NavSurface)>();
-			foreach (SceneNavMesh entry in asset.NavMeshes)
+			if (prepared != null && NavMesh.World.SurfaceCount == 0 && prepared.MatchesAsset(asset))
 			{
-				if (entry?.Data == null || entry.Data.IsEmpty)
-				{
-					surfaces.Add((entry, entry?.Data, null));
-					continue;
-				}
+				prepared.Install(scene);
+				return;
+			}
 
-				NavSurface surface = NavMesh.World.AddSurface(null, entry.Data, entry.AgentTypeId, Matrix4.CreateFromQuaternion(entry.Rotation));
-				NavMesh.Carver.MarkSurface(surface);
-				surfaces.Add((entry, entry.Data, surface));
+			RegisterSurfaces(scene, Register(asset.NavMeshes, NavMesh.World));
+		}
+
+		private static void RegisterSurfaces(Scene scene, List<(SceneNavMesh entry, NavMeshData data, NavSurface surface)> surfaces)
+		{
+			foreach (var item in surfaces)
+			{
+				if (item.surface != null)
+				{
+					NavMesh.Carver.MarkSurface(item.surface);
+				}
 			}
 
 			registered[scene] = surfaces;
@@ -404,6 +415,79 @@ namespace LELEngine.Navigation
 		#endregion
 
 		#region PrivateMethods
+
+		// Both snapshots share the baked polygon arrays. Awake and OnEnable see the normal base mesh.
+		// After registration the carver checks the prelinked cuts against the actual obstacles, including
+		// disabled ones. A surface added, moved or removed in a callback invalidates the second snapshot.
+		internal sealed class Prepared
+		{
+			private readonly NavMeshWorld world = new NavMeshWorld();
+			private readonly List<(SceneNavMesh entry, NavMeshData data, NavSurface surface)> surfaces;
+			private readonly Prepared initial;
+			private int installedVersion = -1;
+
+			internal Prepared(SceneNavMesh[] meshes, bool withCuts = false)
+			{
+				surfaces = Register(meshes, world, withCuts);
+				if (!withCuts && surfaces.Exists(item => item.data?.InitialCarves.Length > 0))
+				{
+					initial = new Prepared(meshes, true);
+				}
+			}
+
+			internal bool MatchesAsset(SceneNavMeshAsset asset)
+			{
+				if (!Matches(asset, surfaces))
+				{
+					return false;
+				}
+
+				foreach (var item in surfaces)
+				{
+					if (item.surface != null && (item.entry.AgentTypeId != item.surface.AgentTypeId
+						|| Matrix4.CreateFromQuaternion(item.entry.Rotation) != item.surface.LocalToWorld))
+					{
+						return false;
+					}
+				}
+
+				return true;
+			}
+
+			internal void Install(Scene scene)
+			{
+				NavMesh.World.TakePrepared(world);
+				installedVersion = NavMesh.World.Version;
+				RegisterSurfaces(scene, surfaces);
+			}
+
+			internal void UseInitialCuts(Scene scene)
+			{
+				if (initial != null && installedVersion == NavMesh.World.Version && NavMesh.Carver.Obstacles.Count > 0
+					&& initial.MatchesAsset(scene.Settings?.Navigation?.NavMesh))
+				{
+					initial.Install(scene);
+				}
+			}
+		}
+
+		private static List<(SceneNavMesh, NavMeshData, NavSurface)> Register(IReadOnlyList<SceneNavMesh> meshes, NavMeshWorld world, bool initialCuts = false)
+		{
+			var surfaces = new List<(SceneNavMesh, NavMeshData, NavSurface)>();
+			foreach (SceneNavMesh entry in meshes)
+			{
+				if (entry?.Data == null || entry.Data.IsEmpty)
+				{
+					surfaces.Add((entry, entry?.Data, null));
+					continue;
+				}
+
+				NavSurface surface = world.AddSurface(null, entry.Data, entry.AgentTypeId, Matrix4.CreateFromQuaternion(entry.Rotation), initialCuts);
+				surfaces.Add((entry, surface.Data, surface));
+			}
+
+			return surfaces;
+		}
 
 		private static bool Matches(SceneNavMeshAsset asset, List<(SceneNavMesh entry, NavMeshData data, NavSurface surface)> current)
 		{

@@ -69,6 +69,11 @@ namespace LELEngine.Rendering
 		public bool ReceiveShadows { get; internal set; }
 		public bool ReceiveGI { get; internal set; }
 
+		// The tables are shared by all cameras in a stack. A disjoint bucket cannot produce a single
+		// draw on this view, even before the GPU tests each instance's layer and bounds.
+		internal uint Layers;
+		internal bool OnLayers(int mask) => (Layers & unchecked((uint)mask)) != 0;
+
 		/// <summary>
 		///     The G-buffer maps of the material's variant (<see cref="Passes.GeometryPrepass.MapsOf" />; 0: none): the
 		///     geometry prepass draws such a bucket on its own with them, the others together.
@@ -276,7 +281,7 @@ namespace LELEngine.Rendering
 			int candidateCount = Gather(renderers);
 			// What follows reads the gathered array, in order, on this thread: the meshes' uploads (GeometryPool), the
 			// materials' facts and the buckets.
-			int stamp = Material.NewStamp();
+			long stamp = Material.NewStamp();
 			for (int c = 0; c < candidateCount; c++)
 			{
 				ref Candidate candidate = ref candidates[c];
@@ -304,7 +309,7 @@ namespace LELEngine.Rendering
 
 				if (material != null)
 				{
-					Facts(material);
+					Facts(material, stamp);
 				}
 
 				ShaderProgram program = material?.gpuProgram;
@@ -332,7 +337,9 @@ namespace LELEngine.Rendering
 					continue;
 				}
 
-				Bucket(instanced, material.gpuOnlyStandard ? null : material, candidate.ReceiveShadows, candidate.ReceiveGI).Members.Add(c);
+				OpaqueBucket bucket = Bucket(instanced, material.gpuOnlyStandard ? null : material, candidate.ReceiveShadows, candidate.ReceiveGI);
+				bucket.Members.Add(c);
+				bucket.Layers |= candidate.LayerBit;
 			}
 
 			// The buckets with G-buffer maps go after the instances drawn one by one (in their order), and the buckets
@@ -582,6 +589,7 @@ namespace LELEngine.Rendering
 			}
 
 			OpaqueBucket bucket = bucketPool[activeBuckets.Count];
+			bucket.Layers = 0;
 			bucket.Program = program;
 			bucket.Material = uniformSource;
 			bucket.ReceiveShadows = receiveShadows;
@@ -799,7 +807,7 @@ namespace LELEngine.Rendering
 
 		// The material's program, its instanced variant, whether it has only the standard values, whether it casts
 		// shadows and its place in this build's material table: worked out at its first part in the build.
-		private void Facts(Material material)
+		private void Facts(Material material, long stamp)
 		{
 			if (material.gpuBuild == build)
 			{
@@ -807,7 +815,7 @@ namespace LELEngine.Rendering
 			}
 
 			material.gpuBuild = build;
-			ShaderProgram program = material.Program;
+			ShaderProgram program = material.VariantIn(stamp).Program;
 			material.gpuProgram = program;
 			material.gpuInstanced = program?.GetInstancedVariant();
 			material.gpuOnlyStandard = material.HasOnlyStandardUniforms();

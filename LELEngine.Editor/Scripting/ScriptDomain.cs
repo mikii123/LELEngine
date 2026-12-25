@@ -109,6 +109,8 @@ namespace LELEngine.Editor
 		private BuildResult pendingReload;
 		private GameLoadContext context;
 		private TestLoadContext testContext;
+		// Another editor or a batch run can update the shared DLLs without changing our live domain.
+		private string loadedSources;
 		private byte[] assemblyBytes;
 		private byte[] symbolBytes;
 		private byte[] editorAssemblyBytes;
@@ -254,6 +256,8 @@ namespace LELEngine.Editor
 					Debug.LogWarning("[Scripts] " + woven.Diagnostics[0].Message);
 				}
 
+				string sources = SourceStamp(project);
+				loadedSources = IsAssemblyCurrent(project, editorScripts, sources) ? sources : null;
 				assemblyBytes = File.ReadAllBytes(dll);
 				symbolBytes = ReadSymbols(dll);
 				string editorDll = EditorAssemblyFile(project);
@@ -272,7 +276,7 @@ namespace LELEngine.Editor
 
 				LoadDomain();
 				// Stale game scripts here mean their build just failed: the next edit builds again.
-				if (!HasErrors && (!IsAssemblyCurrent(project, editorScripts) || HasTests && testAssemblyBytes == null))
+				if (!HasErrors && (loadedSources == null || HasTests && testAssemblyBytes == null))
 				{
 					RequestBuild(false);
 				}
@@ -353,7 +357,11 @@ namespace LELEngine.Editor
 		/// </summary>
 		public static bool IsAssemblyCurrent(ProjectInfo project, bool includeEditor = false)
 		{
-			string sources = SourceStamp(project);
+			return IsAssemblyCurrent(project, includeEditor, SourceStamp(project));
+		}
+
+		private static bool IsAssemblyCurrent(ProjectInfo project, bool includeEditor, string sources)
+		{
 			string projectFile = ProjectGenerator.ProjectFile(project);
 			string packages = Path.ChangeExtension(projectFile, ".packages.props");
 			return IsBuildCurrent(AssemblyFile(project), sources, projectFile, packages)
@@ -670,14 +678,16 @@ namespace LELEngine.Editor
 			// the record, so the next build is a whole one (MSBuild finds the game current and only copies it), which loads
 			// the game with the tests after play. A tests-only build there replaced the waiting reload: the old game stayed.
 			bool gameWaits = pendingReload != null && !pendingReload.TestsOnly;
-			bool testsOnly = !fullBuildRequested && !HasErrors && assemblyBytes != null && !gameWaits && IsAssemblyCurrent(project, editorScripts);
+			buildSources = SourceStamp(project);
+			bool testsOnly = !fullBuildRequested && !HasErrors && !gameWaits && GameAssembly != null
+				&& (!editorScripts || EditorAssembly != null) && loadedSources == buildSources
+				&& IsAssemblyCurrent(project, editorScripts, buildSources);
 			bool full = fullBuildRequested;
 			fullBuildRequested = false;
 			buildRequested = false;
 			StatusText = testsOnly ? "Compiling tests..." : "Compiling scripts...";
 			StatusState = ActivityState.Working;
 			// The scripts as the build starts: an edit made while it runs is newer than what it compiles.
-			buildSources = SourceStamp(project);
 			string stamp = SourceStamp(project, true);
 			// Rebuild Scripts compiles everything; scripts that look older than the compiled assemblies compile too (no
 			// build runs now, so nothing writes obj/ any more).
@@ -739,6 +749,7 @@ namespace LELEngine.Editor
 			if (!result.TestsOnly)
 			{
 				HasErrors = false;
+				result.GameSources = buildSources;
 				RecordSources(project, buildSources, buildIncludesEditor);
 				StatusText = $"Scripts compiled ({result.Seconds:0.0} s)";
 				StatusState = ActivityState.Succeeded;
@@ -811,6 +822,7 @@ namespace LELEngine.Editor
 				return;
 			}
 
+			loadedSources = result.GameSources;
 			assemblyBytes = result.Assembly;
 			symbolBytes = result.Symbols;
 			editorAssemblyBytes = result.EditorAssembly;

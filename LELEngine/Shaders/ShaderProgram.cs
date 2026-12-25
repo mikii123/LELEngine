@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using LELEngine.Rendering;
 using LELEngine.Graphics;
 using LELEngine.Mathematics;
@@ -56,6 +57,14 @@ namespace LELEngine.Shaders
 				EnsureBuilt();
 				return gpu;
 			}
+		}
+
+		// During a preload the device can queue pipeline creation behind its own build. Reading Gpu here
+		// would finish the build on the calling thread, serializing the variants of the load.
+		internal Task PreparePipeline(VertexInputLayout layout, RenderState state, TextureFormat[] colors, TextureFormat depth, int samples)
+		{
+			StartBuild();
+			return gpu?.PreparePipeline(layout, state, colors, depth, samples) ?? Task.CompletedTask;
 		}
 
 		public string Name { get; }
@@ -894,6 +903,7 @@ namespace LELEngine.Shaders
 
 				rayQueryVariant?.Delete();
 				rayQueryVariant = null;
+				rayQueryFailureReported = false;
 			}
 		}
 

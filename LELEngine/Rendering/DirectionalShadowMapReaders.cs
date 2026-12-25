@@ -23,7 +23,7 @@ namespace LELEngine.Rendering
 	///     the surfaces of the lighting camera's view read the traced mask, transparent surfaces with a ray query variant
 	///     trace their own rays (<see cref="Lighting.TransparentShadowRays" />), and both take on top what only the maps
 	///     hold: the shadows of the casters the rays do not see. Every caster goes into the maps when something reads them
-	///     for the opaque casters' shadows too: clouds (volumetric objects), lit particle outputs, transparent renderers
+	///     for the opaque casters' shadows too: shadow-receiving clouds, lit particle outputs, transparent renderers
 	///     whose program does not trace, opaque ones whose program reads only the maps (a game's own shaders), and the
 	///     other cameras of the stack (their pixels are not in the mask). Without either the maps are not drawn. Decided
 	///     every frame before the shadow pass draws (a reader that appears gets its maps in the frame it appears); the
@@ -87,9 +87,14 @@ namespace LELEngine.Rendering
 				return "the other cameras of the stack";
 			}
 
-			if (Volumetrics.VolumetricRuntime.Objects.Count > 0)
+			// VolumetricRuntime gates sampling the scene's cascades on ReceiveShadows. A volume's
+			// own self-shadowing and local lights do not need the directional shadow atlas.
+			foreach (Volumetrics.VolumetricObjectBase volume in Volumetrics.VolumetricRuntime.Objects)
 			{
-				return "clouds (volumetric objects)";
+				if (volume.ReceiveShadows)
+				{
+					return "clouds (volumetric objects)";
+				}
 			}
 
 			foreach (VFX.VfxInstance instance in VFX.VfxRuntime.Instances)
@@ -100,12 +105,13 @@ namespace LELEngine.Rendering
 				}
 			}
 
+			long stamp = Material.NewStamp();
 			IReadOnlyList<MeshRenderer> transparent = context.TransparentRenderers;
 			if (transparent != null)
 			{
 				foreach (MeshRenderer renderer in transparent)
 				{
-					if (renderer.ReceiveShadows && ReadsMapsOnly(renderer, true))
+					if (renderer.ReceiveShadows && ReadsMapsOnly(renderer, true, stamp))
 					{
 						return "transparent surfaces whose shader does not trace";
 					}
@@ -122,7 +128,7 @@ namespace LELEngine.Rendering
 			{
 				foreach (MeshRenderer renderer in opaque)
 				{
-					if (renderer.ReceiveShadows && ReadsMapsOnly(renderer, false))
+					if (renderer.ReceiveShadows && ReadsMapsOnly(renderer, false, stamp))
 					{
 						return "surfaces whose shader reads only the maps";
 					}
@@ -146,6 +152,11 @@ namespace LELEngine.Rendering
 				{
 					return "particle casters";
 				}
+			}
+
+			if (context.ImpostorCasters != null)
+			{
+				return context.ImpostorCasters.Remaining.Count != 0 ? "casters that draw their own shadow" : null;
 			}
 
 			GpuScene gpu = context.Renderer?.GpuScene;
@@ -179,17 +190,18 @@ namespace LELEngine.Rendering
 		}
 
 		// A sub-mesh of the renderer draws with a program that reads the maps and not the traced shadows.
-		private static bool ReadsMapsOnly(MeshRenderer renderer, bool transparent)
+		private static bool ReadsMapsOnly(MeshRenderer renderer, bool transparent, long stamp)
 		{
 			for (int s = 0; s < renderer.SubMeshCount; s++)
 			{
 				Material material = renderer.GetMaterial(s);
-				if (material == null || material.IsTransparent != transparent)
+				if (material == null)
 				{
 					continue;
 				}
 
-				if (ProgramReadsMapsOnly(material.Program, transparent))
+				Material.PassVariant variant = material.VariantIn(stamp);
+				if (variant.IsTransparent == transparent && ProgramReadsMapsOnly(variant.Program, transparent))
 				{
 					return true;
 				}

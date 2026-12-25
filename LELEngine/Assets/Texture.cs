@@ -160,6 +160,90 @@ namespace LELEngine
 
 		#region InternalMethods
 
+		// Private to one asynchronous load. Other scenes can still request the complete texture
+		// synchronously. A cancellation, reimport or competing upload drops only this staging copy.
+		internal struct PendingUpload : IDisposable
+		{
+			private KtxFile source;
+			private GpuTexture target;
+			private int level;
+			private int row;
+
+			public void Dispose()
+			{
+				target?.Dispose();
+				this = default;
+			}
+
+			// A strip fits the device's ordinary frame memory block. Stop at the next row boundary
+			// once the loader's deadline passes. Never expose a partially written texture.
+			public bool Step(Texture asset, long deadline)
+			{
+				const int bytes = 1 << 20;
+				KtxFile file = asset.Ktx;
+				if (source != file || asset.gpu != null || asset.failed)
+				{
+					Dispose();
+				}
+
+				if (asset.gpu != null || asset.failed || asset.Kind != TextureKind.Texture2D || file == null
+					|| file.IsCompressed || file.GetLevel(0).Length <= bytes)
+				{
+					return true;
+				}
+
+				long start = FrameProfiler.Timestamp;
+				try
+				{
+					bool generate = asset.mipmapEnabled && file.Levels == 1;
+					source = file;
+					target ??= file.CreateTexture(asset.Kind, generate, asset.AssetPath ?? asset.name);
+					do
+					{
+						int w = target.MipWidth(level);
+						int h = target.MipHeight(level);
+						ReadOnlySpan<byte> data = file.GetLevel(level);
+						int stride = data.Length / h;
+						int count = Math.Min(h - row, Math.Max(1, bytes / stride));
+						target.SetData(level, 0, row, 0, w, count, 1, data.Slice(row * stride, count * stride));
+						row += count;
+						if (row == h)
+						{
+							row = 0;
+							level++;
+						}
+					}
+					while (level < file.Levels && System.Diagnostics.Stopwatch.GetTimestamp() < deadline);
+
+					if (level < file.Levels)
+					{
+						return false;
+					}
+
+					target.Sampler = asset.CreateSampler();
+					if (generate)
+					{
+						target.GenerateMipmaps();
+					}
+
+					asset.gpu = target;
+					this = default;
+				}
+				catch (Exception e)
+				{
+					Dispose();
+					Debug.LogWarning("[Texture] Incremental upload failed for " + asset.AssetPath + ": " + e.Message);
+					// The normal preparation path will retry once and handle a bad asset.
+				}
+				finally
+				{
+					FrameProfiler.EventSince(start, "texture upload", asset.AssetPath ?? asset.name, "baked rows");
+				}
+
+				return true;
+			}
+		}
+
 		/// <summary>What kind of texture the GPU gets.</summary>
 		internal abstract TextureKind Kind { get; }
 

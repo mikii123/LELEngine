@@ -839,7 +839,7 @@ namespace LELEngine
 			return path == null || Path.IsPathRooted(path) ? path : AssetDatabase.Resolve(path, null) ?? path;
 		}
 
-		private static bool IsGpuDriven()
+		internal static bool IsGpuDriven()
 		{
 			Renderer renderer = Game.Renderer;
 			return renderer != null && renderer.Settings.GpuDriven && GpuScene.IsSupported;
@@ -896,6 +896,7 @@ namespace LELEngine
 		{
 			long start = Stopwatch.GetTimestamp();
 			Scene scene = operation.Scene;
+			operation.TransferRoots();
 			if (operation.Mode == LoadSceneMode.Single)
 			{
 				// The assets the new scene shares with the old ones stay loaded: they are released after it joined.

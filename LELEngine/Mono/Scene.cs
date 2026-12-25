@@ -33,6 +33,8 @@ namespace LELEngine
 		/// <summary>Environment, shadow and GI settings saved with the scene (live while the scene is active).</summary>
 		public SceneSettings Settings { get; set; } = new SceneSettings();
 
+		internal Navigation.SceneNavigation.Prepared PreparedNavigation;
+
 		/// <summary>True when every component receives its callbacks (game, play mode); false in edit mode.</summary>
 		public bool IsPlaying { get; private set; }
 
@@ -346,9 +348,16 @@ namespace LELEngine
 			IsPlaying = playing;
 			LifecycleStarted = true;
 			// The scene's baked navmeshes join the world before its components start (agents look for them in OnEnable).
+			Navigation.SceneNavigation.Prepared navigation = PreparedNavigation;
+			PreparedNavigation = null;
 			try
 			{
-				Navigation.SceneNavigation.Sync(this);
+				long navStart = FrameProfiler.Timestamp;
+				Navigation.SceneNavigation.Sync(this, navigation);
+				if (navStart != 0 && Settings?.Navigation?.NavMesh != null)
+				{
+					FrameProfiler.EventSince(navStart, "navigation", "registered baked surfaces", Name);
+				}
 			}
 			catch (Exception e)
 			{
@@ -368,7 +377,7 @@ namespace LELEngine
 			{
 				try
 				{
-					Navigation.NavMesh.SettleCarving();
+					Navigation.NavMesh.SettleCarving(this, navigation);
 				}
 				catch (Exception e)
 				{
@@ -520,6 +529,7 @@ namespace LELEngine
 		/// <summary>Destroys every object of the scene now (unloading, reloading).</summary>
 		public void Unload()
 		{
+			PreparedNavigation = null;
 			Navigation.SceneNavigation.Unregister(this);
 			foreach (GameObject root in GetRootGameObjects())
 			{
@@ -581,7 +591,7 @@ namespace LELEngine
 		///     its components get OnDisable here and OnEnable there, so physics bodies and other per-scene registrations
 		///     move with them; Awake does not run again, and a pending Start runs in the target scene.
 		/// </summary>
-		internal void MoveRootTo(GameObject root, Scene target)
+		internal void MoveRootTo(GameObject root, Scene target, bool transferring = false)
 		{
 			var subtree = new List<GameObject>();
 			CollectSubtree(root, subtree);
@@ -589,7 +599,12 @@ namespace LELEngine
 			{
 				foreach (Behaviour component in node.Components)
 				{
-					TryDeactivate(component);
+					// Only a committed play-to-play transfer can keep a complete hierarchy attached.
+					// A pending Start must still be queued in the new scene.
+					if (!transferring || !component.startCalled || component is not IKeepEnabledOnSceneTransfer)
+					{
+						TryDeactivate(component);
+					}
 				}
 			}
 

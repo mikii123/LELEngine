@@ -195,6 +195,11 @@ namespace LELEngine.Rendering.Passes
 				for (int i = gpu.PlainBucketCount; i < buckets.Count; i++)
 				{
 					OpaqueBucket bucket = buckets[i];
+					if (!bucket.OnLayers(context.CullingMask))
+					{
+						continue;
+					}
+
 					ShaderProgram variant = null;
 					bool own = false;
 					if (bucket.CustomGeometryPrepass)
@@ -384,6 +389,23 @@ namespace LELEngine.Rendering.Passes
 			}
 
 			Gfx.Commands.State.Culling = FaceCulling.Back;
+		}
+
+		internal ShaderProgram PrepareProgram(Material material, ShaderProgram forward)
+		{
+			if (forward.RenderState.CustomGeometryPrepass)
+			{
+				return forward.GetPassVariant(ShaderPass.GeometryPrepass);
+			}
+
+			int maps = MapsOf(material);
+			if (maps == 0)
+			{
+				return forward.IsInstancedVariant ? instancedProgram : program;
+			}
+
+			ShaderProgram variant = mapPrograms[maps] ??= program.GetVariant(MapKeywords[maps]);
+			return forward.IsInstancedVariant ? variant.StartInstancedVariant() ?? variant.GetInstancedVariant() : variant;
 		}
 
 		// The variant for the map bits (instanced or per object); null when it does not link.

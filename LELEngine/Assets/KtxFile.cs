@@ -201,11 +201,8 @@ namespace LELEngine
 			}
 		}
 
-		/// <summary>
-		///     Uploads every level to the bound texture of <paramref name="target" /> (Texture2D, TextureCubeMap or
-		///     Texture3D) and limits sampling to them.
-		/// </summary>
-		public unsafe GpuTexture Upload(TextureKind kind, bool wholeMipChain, string name)
+		/// <summary>Allocates the texture for a whole or incremental upload.</summary>
+		internal GpuTexture CreateTexture(TextureKind kind, bool wholeMipChain, string name)
 		{
 			TextureFormat format;
 			switch (GlInternalFormat)
@@ -230,7 +227,13 @@ namespace LELEngine
 				Usage = TextureUsage.Sampled,
 				Name = name
 			};
-			GpuTexture texture = GraphicsDevice.Current.CreateTexture(descriptor);
+			return GraphicsDevice.Current.CreateTexture(descriptor);
+		}
+
+		/// <summary>Uploads the file's levels and faces in one go.</summary>
+		public unsafe GpuTexture Upload(TextureKind kind, bool wholeMipChain, string name)
+		{
+			GpuTexture texture = CreateTexture(kind, wholeMipChain, name);
 			for (int level = 0; level < Levels && level < texture.MipLevels; level++)
 			{
 				int w = Math.Max(1, Width >> level);
