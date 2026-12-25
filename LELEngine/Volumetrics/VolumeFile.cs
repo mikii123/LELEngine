@@ -102,8 +102,10 @@ namespace LELEngine.Volumetrics
 		///     Reads a file written by <see cref="Write" /> (its chunks unpacked on worker threads), or null when there is none,
 		///     it is for another density key or engine version, or it is damaged.
 		/// </summary>
-		public static VolumeFile Read(string path, string densityKey)
+		/// <param name="damaged">True when the file is there with a readable header but its data cannot be read (truncated, corrupt).</param>
+		public static VolumeFile Read(string path, string densityKey, out bool damaged)
 		{
+			damaged = false;
 			if (!File.Exists(path))
 			{
 				return null;
@@ -143,8 +145,11 @@ namespace LELEngine.Volumetrics
 
 				return file;
 			}
-			catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException || e is AggregateException)
+			catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException || e is AggregateException
+				|| e is ArgumentException)
 			{
+				// Not a file in use elsewhere: its contents are bad (a chunk's negative length is an ArgumentException).
+				damaged = e is EndOfStreamException || e is InvalidDataException || e is AggregateException || e is ArgumentException;
 				Console.WriteLine("[Volumetrics] Cannot read " + path + ": " + e.Message);
 				return null;
 			}

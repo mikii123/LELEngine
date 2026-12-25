@@ -186,3 +186,8 @@ The first live update checks the shape, lighting settings and sun again, gathers
 and finishes any remaining slices, mipmaps, occupancy and lighting. Rebuilding or changing the settings
 invalidates a staged upload. `ReleaseResources` also disposes unfinished textures when a prepared scene
 is cancelled before Awake.
+- Fixed 2026-12-25 (nightly review): a cache file in `Library/VolumeCache` whose header was fine but whose chunks
+  could not be read (truncated, corrupt) made `VolumeFile.Read` return null, so the cloud was made on the GPU, but
+  `HasFile` reads only the header, found the keys matching and never wrote the cloud over it: every open read the bad
+  file, failed and made the cloud again (110-180 ms for a storm). The editor deletes such a file now (`damaged`), as it
+  did an empty cloud's, and a chunk's negative length is caught as damage instead of faulting the read's task.

@@ -351,7 +351,24 @@ namespace LELEngine.Volumetrics
 
 		private static VolumeFile ReadFile(string path, string densityKey)
 		{
-			VolumeFile file = VolumeFile.Read(path, densityKey);
+			VolumeFile file = VolumeFile.Read(path, densityKey, out bool damaged);
+			if (damaged && Writable)
+			{
+				// Its header still matches, so HasFile would keep the cloud made instead from ever being written over it:
+				// every open read it, failed and made the cloud again.
+				Console.WriteLine("[Volumetrics] " + path + " is damaged: deleted (the cloud is made and written again)");
+				try
+				{
+					File.Delete(path);
+				}
+				catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+				{
+					// In use elsewhere: it is not read all the same.
+				}
+
+				return null;
+			}
+
 			if (file != null && file.IsEmpty)
 			{
 				// Written from a readback that failed: the cloud is made instead (and the editor writes it again).
