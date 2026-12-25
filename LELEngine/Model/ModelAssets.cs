@@ -142,6 +142,13 @@ namespace LELEngine
 			AttachBakedDistanceFields(model, assetPath);
 			lock (sync)
 			{
+				// The loading thread and the main thread may both have read the file: the first one kept wins (the other
+				// copy's meshes replaced it in the cache, so unloads and saves never released or updated the first's).
+				if (models.TryGetValue(assetPath, out Model raced))
+				{
+					return raced;
+				}
+
 				models[assetPath] = model;
 			}
 

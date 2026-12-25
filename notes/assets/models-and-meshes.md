@@ -34,3 +34,7 @@
 - Test hook: `addmodel=N;Models/Car.fbx|M;...` instantiates model files at frames N, M.
 - Mesh assets (2026-11-19): `ModelAssets.MeshExtension` ".mesh" is a model file holding imported data (`LELMODEL`),
   one node and one mesh; see `notes/rendering/mesh-baker.md`.
+- Fixed 2026-12-25 (nightly review): `ModelAssets.Load` checked its cache, then read the file outside the lock and
+  stored the model without looking again, so the loading thread (a background scene or `Resources.LoadAsync`) and the
+  main thread loading the same file each kept a `Model` of their own, the last one replacing the first in the cache:
+  unloads and `SaveMesh` released only the cached copy's geometry. The first one stored wins now, as in `TextureAssets`.
