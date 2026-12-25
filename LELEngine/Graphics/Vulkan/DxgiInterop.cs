@@ -127,6 +127,17 @@ namespace LELEngine.Graphics.Vulkan
 		[DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
 		public static extern IntPtr CreateEventW(IntPtr attributes, int manualReset, int initialState, char* name);
 
+		public const uint CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x00000002;
+		public const uint TIMER_ALL_ACCESS = 0x001F0003;
+
+		/// <summary>Null for the high resolution kind before Windows 10 1803.</summary>
+		[DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+		public static extern IntPtr CreateWaitableTimerExW(IntPtr attributes, char* name, uint flags, uint access);
+
+		/// <summary><paramref name="due" />: 100 ns units, negative from now.</summary>
+		[DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+		public static extern int SetWaitableTimer(IntPtr timer, long* due, int period, IntPtr routine, IntPtr argument, int resume);
+
 		#endregion
 
 		#region COM

@@ -165,6 +165,29 @@
   `sync_refresh` 0, the sync time 0: `refreshesCounted` false), so the repeated and never shown counts were never
   seen with real numbers; whether a real monitor's are right is for the first session from one (the desktop, 95 Hz).
   If they are 0 there too, only `shown_id` against `present_id` is left, which the place of the read blurs.
+- They are real on the desktop's monitor (2026-12-25, 94.99 Hz). 54,000 presents of heavy sessions, handed over at any
+  moment of the refresh: from 0 to 4 ms after the blank 82..97 % were shown at the next refresh, at 7 ms about half,
+  past 9.5 ms under a tenth. So frames in time are far from the late edge. The early one, the end of the blank they
+  are handed over in, no count here shows ("The mechanism" in `notes/device/dxgi-presentation.md`).
+- `compositor_frames` says nothing about the screen (2026-12-25): the count goes up by one per call of
+  `DwmGetCompositionTimingInfo`, not per frame composed (25 calls in 2.5 s on an idle desktop: 26). Its 2 once a second,
+  in every session, is `CheckDisplay`'s own second call. The column is still written.
+
+### What the monitor scans out (2026-12-25)
+
+- For a stutter that is seen while every number above is even. Windows' own display events, recorded without
+  administrator rights (the account is in Performance Log Users): `logman start NAME -ets -pf providers.txt -o x.etl`,
+  `logman stop NAME -ets`, `tracerpt x.etl -o x.csv -of CSV -y`. A second is about 5 MB. The PresentMon that comes with
+  NVIDIA FrameView ends at once without elevation.
+- The providers' file, a line each (GUID, keywords, level): DxgKrnl `{802ec45a-1e99-4b83-9920-87c98277ba9d} 0x1 4`,
+  Dwm-Core `{9e9bba3c-2e38-40cb-99f4-9e8281425164} 0x12000F 5`, Win32k `{8c416c79-d49b-4f01-a467-e56d3aa8234c} 0x1000 5`.
+- What to read: DxgKrnl 273 (VSyncDPCMultiPlane) at every refresh, the present id on each plane: the id of the refresh
+  before is the same picture shown again. 259 the flips (plane, rectangle, present id), 266 frames flipped past the
+  compositor (`PresentCount`: independent flip, an overlay plane), Dwm-Core 196 the frame of a swapchain the compositor
+  used, 24 and 172 frames it calls late itself. 181 is the start of the blank, 386 each flip as the driver gets it: its
+  last field is the interval target, 1 to wait for the next refresh, 0 to be latched at once.
+- Seen on the desktop: the driver puts single windows on an overlay plane of their own (multiplane overlay, plane 1),
+  other windows on the compositor's plane 0.
 
 ### Play session server, remote sessions for agents (2026-11-28)
 

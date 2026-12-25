@@ -9,7 +9,7 @@ namespace LELEngine.Graphics.Vulkan
 	///     The vertical blanks of the monitor a window is on (Windows: the DXGI output of the window's monitor,
 	///     <c>IDXGIOutput::WaitForVBlank</c>; found again when the window moves to another monitor), counted by a thread
 	///     of its own. Under vsync a Vulkan window presents one frame a blank (<see cref="VulkanContext" />): a frame that
-	///     is ready before the blank goes out right after it, so its frames reach the compositor at the same place of every
+	///     is ready before the blank goes out once it is over, so its frames reach the compositor at the same place of every
 	///     refresh of its own monitor, as OpenGL's swaps return there; a frame that is ready after it goes out at once.
 	///     <para>
 	///         Why after the blank: a window's presents go through the compositor, which composes on the clock of the
@@ -32,7 +32,16 @@ namespace LELEngine.Graphics.Vulkan
 	///         refresh.
 	///     </para>
 	///     <para>
-	///         <c>LEL_VULKAN_VBLANK=0</c> turns it off (presents as the swapchain paces them); <c>LEL_VULKAN_VBLANK=next</c>
+	///         Why past the blank's end and not at its beginning (2026-12-25): a window on an overlay plane is flipped by the
+	///         driver, not composed, and a present with sync interval 0 asks for the flip at once: in the blank that is the
+	///         refresh about to begin, after it the next one. Woken at the blank's beginning, the presents reached the driver
+	///         0.25..2 ms later, half of them just before the end of a blank of 0.46 ms and half just after it, so the
+	///         frames took one refresh or the other in turn: some shown twice, as many never, with every count of presents
+	///         and refreshes even. The user saw ten frames a second missing. Past its end, all of them wait for the next.
+	///     </para>
+	///     <para>
+	///         With DXGI and a single display the swapchain paces by default. <c>LEL_VULKAN_VBLANK=1</c>
+	///         forces the monitor waiter, <c>LEL_VULKAN_VBLANK=0</c> forces swapchain pacing and <c>LEL_VULKAN_VBLANK=next</c>
 	///         makes every present wait for the next blank, late or not, as it was (to compare the two on a machine).
 	///     </para>
 	/// </summary>
@@ -40,6 +49,15 @@ namespace LELEngine.Graphics.Vulkan
 	{
 		/// <summary>The longest a present waits for a blank, milliseconds (a monitor asleep: its blanks stop, the frames go on slowly).</summary>
 		private const int TimeoutMilliseconds = 100;
+
+		/// <summary>
+		///     Presents go out this share of a refresh after its blank began, within the two bounds (seconds): past the
+		///     blank's end. A blank is about 4 % of a refresh with a television's timings and 0.46 ms with a monitor's
+		///     reduced ones, whatever the rate.
+		/// </summary>
+		private const double PastTheBlank = 0.06;
+		private const double PastTheBlankLeast = 0.0006;
+		private const double PastTheBlankMost = 0.002;
 
 		private readonly IntPtr window;
 		private readonly object gate = new object();
@@ -49,9 +67,12 @@ namespace LELEngine.Graphics.Vulkan
 		private void* factory;
 		private void* output;
 		private IntPtr monitor;
+		private IntPtr timer;
 
-		// Under `gate`: the blanks counted, the count the last present came after, the monitor's blank cannot be waited for.
+		// Under `gate`: the blanks that are over, one is on now, the count the last present came after, the monitor's blank
+		// cannot be waited for.
 		private long blanks;
+		private bool inBlank;
 		private long presentedAfter;
 		private bool failed;
 
@@ -67,7 +88,7 @@ namespace LELEngine.Graphics.Vulkan
 		}
 
 		/// <summary>A waiter for the window (null with <paramref name="why" /> when there is none: not Windows, turned off, no DXGI).</summary>
-		public static VBlankWaiter TryCreate(IntPtr window, out string why)
+		public static VBlankWaiter TryCreate(IntPtr window, bool singleDisplayDxgi, out string why)
 		{
 			if (!OperatingSystem.IsWindows() || window == IntPtr.Zero)
 			{
@@ -79,6 +100,13 @@ namespace LELEngine.Graphics.Vulkan
 			if (setting == "0")
 			{
 				why = "LEL_VULKAN_VBLANK=0";
+				return null;
+			}
+
+			// With no competing output clock, the swapchain's own pacing: Present(1) and its latency object.
+			if (singleDisplayDxgi && string.IsNullOrEmpty(setting))
+			{
+				why = "single display, DXGI VSync";
 				return null;
 			}
 
@@ -100,9 +128,10 @@ namespace LELEngine.Graphics.Vulkan
 		}
 
 		/// <summary>
-		///     Returns once a vertical blank of the monitor the window is on has passed since the call before: at the next
-		///     one when none has (the frame is in time: it goes out right after the blank), at once when one has (the frame
-		///     is late: waiting for another would lose a refresh). Also after <see cref="TimeoutMilliseconds" /> without a
+		///     Returns once a vertical blank of the monitor the window is on has passed since the call before: at the end of
+		///     the next one when none has (the frame is in time: it goes out right after the blank), at once when one has
+		///     (the frame is late: waiting for another would lose a refresh), but never inside one
+		///     (<see cref="PastTheBlank" />). Also after <see cref="TimeoutMilliseconds" /> without a
 		///     blank. False at once when the monitor's output cannot be found or its wait fails (the caller presents as it
 		///     would without).
 		/// </summary>
@@ -116,7 +145,7 @@ namespace LELEngine.Graphics.Vulkan
 				}
 
 				long deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * TimeoutMilliseconds / 1000;
-				while (blanks == presentedAfter && !failed && !disposed)
+				while ((blanks == presentedAfter || inBlank) && !failed && !disposed)
 				{
 					long left = (deadline - Stopwatch.GetTimestamp()) * 1000 / Stopwatch.Frequency;
 					if (left <= 0)
@@ -173,6 +202,7 @@ namespace LELEngine.Graphics.Vulkan
 				long last = 0;
 				while (!disposed)
 				{
+					long asked = Stopwatch.GetTimestamp();
 					if (!WaitForNextBlank())
 					{
 						lock (gate)
@@ -185,14 +215,26 @@ namespace LELEngine.Graphics.Vulkan
 					}
 
 					long now = Stopwatch.GetTimestamp();
+					// A wait that does not wait (an output that is switched off may return at once) must not spin a core.
+					bool atOnce = now - asked < Stopwatch.Frequency / 20000;
+					if (!atOnce)
+					{
+						lock (gate)
+						{
+							inBlank = true;
+						}
+
+						RestUntil(now + PastItsEnd(last != 0 ? now - last : 0));
+					}
+
 					lock (gate)
 					{
+						inBlank = false;
 						blanks++;
 						Monitor.PulseAll(gate);
 					}
 
-					// A wait that does not wait (an output that is switched off may return at once) must not spin a core.
-					if (last != 0 && now - last < Stopwatch.Frequency / 2000)
+					if (atOnce)
 					{
 						Thread.Sleep(1);
 					}
@@ -204,6 +246,44 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				Release(ref output);
 				Release(ref factory);
+				if (timer != IntPtr.Zero)
+				{
+					CloseHandle(timer);
+					timer = IntPtr.Zero;
+				}
+			}
+		}
+
+		// Stopwatch ticks from a blank's beginning to where it is over for certain, by the time since the one before it
+		// (0: not known; twice a refresh where one was missed: the upper bound holds it).
+		private static long PastItsEnd(long sinceLast)
+		{
+			double refresh = sinceLast / (double)Stopwatch.Frequency;
+			return (long)(Math.Clamp(refresh * PastTheBlank, PastTheBlankLeast, PastTheBlankMost) * Stopwatch.Frequency);
+		}
+
+		// Sleeps until a moment a millisecond or two away, by half milliseconds on a high resolution timer: its grain (half
+		// a millisecond asked for comes back after 0.52..0.72, 0.9 after 1..2; Thread.Sleep may take 15.6). What is left
+		// after that, and systems without such a timer: spinning.
+		private void RestUntil(long until)
+		{
+			if (timer == IntPtr.Zero)
+			{
+				timer = CreateWaitableTimerExW(IntPtr.Zero, null, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+			}
+
+			long due = -5000;
+			long left;
+			while ((left = until - Stopwatch.GetTimestamp()) > 0 && !disposed)
+			{
+				if (left > Stopwatch.Frequency / 2500 && timer != IntPtr.Zero && SetWaitableTimer(timer, &due, 0, IntPtr.Zero, IntPtr.Zero, 0) != 0)
+				{
+					WaitForSingleObjectEx(timer, 20, 0);
+				}
+				else
+				{
+					Thread.SpinWait(20);
+				}
 			}
 		}
 

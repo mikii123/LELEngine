@@ -45,7 +45,7 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>The window's DXGI swapchain (null: it presents through the Vulkan swapchain).</summary>
 		private DxgiPresenter presenter;
 
-		/// <summary>Under vsync the window presents right after its monitor's blank (null: not on Windows, or turned off).</summary>
+		/// <summary>Optional monitor clock. When null the swapchain itself paces VSync.</summary>
 		private VBlankWaiter vblank;
 
 		/// <summary>Why the window presents through a Vulkan swapchain (null: through DXGI).</summary>
@@ -88,7 +88,10 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			presentDecided = true;
 			presenter = DxgiPresenter.TryCreate(device, nativeWindow, w, h, out notDxgi);
-			vblank = VBlankWaiter.TryCreate(nativeWindow.Win32Window, out notPaced);
+			// Select once per window. On multi-display desktops the compositor may follow
+			// a faster monitor, so keep pacing against the window's own output there.
+			bool singleDisplayDxgi = presenter != null && Glfw.GetMonitors().Length == 1;
+			vblank = VBlankWaiter.TryCreate(nativeWindow.Win32Window, singleDisplayDxgi, out notPaced);
 			DescribePresentation();
 			if (!presentReported)
 			{
@@ -144,6 +147,7 @@ namespace LELEngine.Graphics.Vulkan
 			presenter = null;
 			swapStale = true;
 			notDxgi = "a present failed: " + e.Message;
+			vblank ??= VBlankWaiter.TryCreate(nativeWindow.Win32Window, false, out notPaced);
 			DescribePresentation();
 		}
 

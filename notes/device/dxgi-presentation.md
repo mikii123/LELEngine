@@ -137,3 +137,48 @@
   `notes/profiling/play-sessions.md`); no session from the desktop with them yet.
 - Not checked: two monitors (WORKSTATION: the frames in time present as before), the Vulkan swapchain's way, a
   monitor that sleeps or is unplugged while the thread waits.
+
+### Single-display DXGI
+
+The user reported continuously rough motion with even presentation counts at 94.99 Hz. They reported
+smooth motion immediately with LEL_VULKAN_VBLANK=0, same editor and script binaries, VSync on.
+After the first 100 rows, comparing the interval before the separate CPU spike in the 20:43:17 run
+with 21:03:27, the 5th–95th percentile range of present_ms narrowed from 10.319–10.738 to
+10.438–10.616 ms. Mean rate 94.99 vs 94.95. The typical gap from present_id to shown_id increased
+from one to two. That count is not an input latency measurement. The test isolates a useful switch,
+not the precise mechanism on the monitor.
+
+At window creation use the DXGI swapchain's pacing on a single display. Other configurations retain
+the monitor waiter, including native Vulkan presentation and fallback after DXGI failure. Selection
+is per window, so recreate a window after changing the display count. Override with LEL_VULKAN_VBLANK=1
+for the monitor waiter, 0 for swapchain pacing, next for the strict next-blank experiment.
+Hidden TestGame on one 95 Hz display, two runs per mode, 105 intervals each after warm-up: automatic
+DXGI medians 10.529 and 10.525 ms. Forced waiter 10.517 and 10.525 ms. Also checked forced swapchain,
+next, native Vulkan and VSync off. Hidden runs check selection and timing, not subjective smoothness.
+No new multi-display hardware test.
+
+### The mechanism: immediate flips at the end of the blank (2026-12-25)
+
+- Measured with the display's own events ("What the monitor scans out" in `notes/profiling/play-sessions.md`): a
+  maximized window on an overlay plane at 94.99 Hz, 12 s. The waiter presents with sync interval 0, which reaches the
+  driver as a flip with interval target 0, issued 0.25..1.98 ms after the blank began (p1..p99, median 0.445). The blank
+  lasts 0.455 ms. DXGI's pacing asks for target 1: issued 0.07 ms after the blank began, waiting for the next refresh.
+- The reading: a flip with target 0 issued inside the blank is latched in it, one issued after its end a refresh later.
+  On that edge the frames change from one to the other all the time: 5..21 a second held for two refreshes and as many
+  never seen, by where in the blank the hardware's limit lies (0.30..0.46 ms). At the next blank the present id is the
+  same either way, so no count shows it, neither DXGI's nor the vsync events'. The panel itself was not measured. The
+  user saw about 10 FPS less with target 0 and nothing of it with target 1.
+- One display: DXGI's pacing by default (above). On a visible TestGame window 477 of 477 flips with target 1.
+- The waiter's way, the default with several displays, had the same edge: 87 % of a window's presents inside the blank.
+  Now `VBlankWaiter` counts a blank when it is over, not when it begins: 6 % of a refresh after its beginning, at least
+  0.6 ms and at most 2 (a high resolution timer by half milliseconds, its grain, the rest spinning), and a late frame
+  that comes inside a blank waits for its end. The present stays at interval 0: out of the blank it can only take the
+  next refresh, and a newer frame still replaces a waiting one.
+- Measured on the 95 Hz desktop with `LEL_VULKAN_VBLANK=1`, a visible window, 4 s, before / after: presents 0.19..1.6 ms
+  / 0.83..2.2 ms after the blank began (p1..p99), inside it 88 % / 0 %, one frame waiting for the display in both,
+  intervals' sd 0.13 / 0.20 ms, the same CPU time. Frames at the edge of the refresh (busy=9,11.5) and past it (12,12.3)
+  behave as before. Hidden windows, `next`, the Vulkan swapchain and VSync off run as before.
+- Not taken: the waiter with sync interval 1. Every refresh takes one frame and brings one, so a frame too many (after
+  the start, a hitch) stays in the queue: two deep from the start, up to four seen, a refresh of latency each.
+- Not checked: several displays (no such machine here), a display with a variable refresh rate (its blank lasts until
+  a frame comes, so each refresh may grow by up to the wait).

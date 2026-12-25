@@ -131,7 +131,9 @@
 - `notes/device/dxgi-presentation.md`: Vulkan windows on Windows presented through DXGI flip-model swapchains
   (`DxgiPresenter`: textures and fences shared with Direct3D 11); that alone still followed the compositor's clock (a
   75 Hz window beside a 240 Hz monitor), so under vsync presents go right after the blank of the window's monitor
-  (`VBlankWaiter`), either way; a frame ready after its blank goes out at once (2026-12-19: the blanks counted by a
+  (`VBlankWaiter`), either way; since 2026-12-25 only with several displays and past the blank's end (one display: DXGI's
+  own pacing), as presents at its very end were shown a refresh early or late in turn while every count was even; a frame
+  ready after its blank goes out at once (2026-12-19: the blanks counted by a
   thread, one frame in six had lost a refresh at the edge of a 95 Hz one; TestGame's `PacingProbe`); the fallback to
   Vulkan swapchains, its switches, `presentation` in the play sessions.
 - `notes/device/shader-compile-immutable-textures.md`: OpenGL's parallel shader compile, programs compiled together,
@@ -299,7 +301,8 @@
 - `notes/profiling/play-sessions.md`: play session recording, the play session server, other devices' sessions
   through the CLI; the display's side per frame (scan line, DWM), fixed steps, teleports, CPU and GPU memory, the
   game's own values (`FrameProbes`); what the display showed of the presents (2026-12-19: the DXGI swapchain's
-  statistics, `GraphicsContext.TryGetPresentStatistics`: frames shown twice, frames never shown).
+  statistics, `GraphicsContext.TryGetPresentStatistics`: frames shown twice, frames never shown); what the monitor scans
+  out, from Windows' display events (2026-12-25: `logman`, no administrator rights).
 - `notes/profiling/many-objects-cpu.md`: scenes of thousands of objects (2026-12-21): callbacks only to the classes
   that have them (`Behaviour.Callbacks`, the scene's callback lists), the passes' kinds sorted once
   (`BehaviourIndex`; no static scratch list keeps an index past play mode: `Forget`), local matrices put together at
