@@ -187,7 +187,13 @@ namespace LELEngine.Animation
 			// Scene order for the writes and the callbacks, whatever thread advanced them.
 			foreach (Animator animator in frame)
 			{
+				// An earlier animator's callbacks may have destroyed (the player let go) or switched off this one.
 				AnimatorPlayer player = animator.Player;
+				if (player == null || animator.IsDestroyed || !animator.isActiveAndEnabled)
+				{
+					continue;
+				}
+
 				if (player.LastError != null)
 				{
 					Debug.LogException(player.LastError, animator);

@@ -124,3 +124,21 @@
   called `Play` or `CrossFade` (which queue callbacks at once) changed the list being walked: the delivery threw, the
   lists were not cleared, and the next frame delivered everything again. They are delivered from lists of their own now;
   what a handler queues goes out with the next frame's.
+- Events of a state left by a script (nightly fix, 2026-12-21): `QueueExit` collected the leaving state's events of the
+  time last advanced whenever that time had moved, meant for a state that leaves inside `Advance` before the frame's
+  `CollectEvents`. `Play` / `CrossFade` from an event handler or a script's `Update` leave the state after that, so the
+  events of the frame before went out a second time (an "AttackEnd" handler that played Idle got AttackEnd twice).
+  `StatePlayback.EventsCollected` (cleared by `AdvanceTime`, set after the frame's collection) skips them then.
+- Animators switched off by another's callbacks (nightly fix, 2026-12-21): `AnimationSystem.UpdateAnimators` applies the
+  frame's animators in scene order after advancing them; one whose earlier animator's event handler destroyed it
+  (`DestroyImmediate`: `Animator.OnDestroy` drops the player) threw a NullReferenceException out of the loop, so the rest
+  of the animators and that frame's timelines were skipped. A destroyed, disabled or player-less animator is skipped there.
+- Simple Directional 2D weights without allocations (nightly fix, 2026-12-21): `BlendTreeMath.WeightsSimpleDirectional`
+  built a list of the ring's children and sorted it with a closure (Atan2 per comparison) at every weighting, per
+  animator and frame (worker threads too). The children never move: `RuntimeBlendTree` keeps the angle-sorted ring and the
+  centre child (`DirectionalRing`), worked out once in its constructor; the same sort, the same weights.
+- Exit time on a state's start (nightly fix, 2026-12-21): a condition-less exit-time transition of a non-looping state
+  fires when the time crosses the exit point (`ExitTimeReached`: previous < exit <= current). A state that starts on it
+  (exit time 0, or a start offset equal to it) has previous == exit on its first advance and never left. The first
+  advance (`StatePlayback.FirstAdvance`, also for states entered by a transition inside `Advance`, whose `FirstFrame` is
+  cleared before they move) counts its start as crossed. Looping states (per cycle) are unchanged.

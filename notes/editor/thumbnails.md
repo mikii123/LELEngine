@@ -17,3 +17,9 @@
   (`TextureAssets.SpriteNames`), not `LoadSprites`, which loaded every image of the project: on the same copy 266 entries,
   no image loaded, no GPU or RAM change, picking one loads that one; names equal to `LoadSprites` for a sheet and a single
   sprite. Object fields draw a whole-file sprite by its thumbnail; a sprite of a sheet still needs the sheet's texture.
+- 2026-12-25 (nightly review): `AssetThumbnails.TryGet` built the image file's absolute path (two strings) for every
+  visible row every frame before its cache lookup; it is built only for the once-a-second stamp check and new work now.
+  The cube and volume previews' lookups took a capturing lambda (a closure and a delegate per draw): static ones now.
+- 2026-12-25 (nightly review): the editor loads cube images from their bakes (`Cubemap.SetBaked`: no CPU faces), and
+  `Cubemap.CreatePreview` lays out CPU faces only, so an object field showing such a cubemap drew an empty square, cached
+  until a reimport. A cubemap without CPU faces (`HasFacePixels`) has no preview now: the field draws its icon.

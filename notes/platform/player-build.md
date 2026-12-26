@@ -73,6 +73,12 @@
   ...: cannot read Array as Vector4` in Player.log; effect graphs drew nothing). `JsonDocumentReader.EncodingsOf` takes the
   encodings from the class where the table has none, and `SchemaField.Class` carries the class a field or list declares to
   the objects in it. A recorded encoding that differs from the class's still wins.
+- Retyped fields read from blocks (nightly fix, 2026-12-21): a number array changed into a vector field (`float[]` to
+  `Vector3`) converted from JSON's number lists only; a binary document (a build) holds such arrays as bytes
+  (`SerializedArray.Bytes`) and the player kept the default. `DocumentValues.TryConvert` expands them first. A JSON
+  `$bytes` block (arrays over `BulkThreshold`) was copied in as the field's current element type (a `List<float>` made
+  `List<int>` read the floats' bits); `JsonDocumentReader.ReadFields` now converts it element by element from the type
+  the `$types` table recorded, as the binary reader does.
 - Reference (heavy test scene, Intel iGPU, warm): scene read 925 -> 47 ms (PNG decode was 898 ms of it), worst frame
   after activation 2.9 s -> ~100 ms with baked distance fields; the rest is the GI (surface cache, global SDF)
   catching up.

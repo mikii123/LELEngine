@@ -328,15 +328,20 @@ namespace LELEngine.Navigation
 
 		#region PublicMethods
 
-		// Transfer a complete prelinked world. All references inside it keep their slot and tile indices,
-		// but must have a fresh salt so old agents cannot resolve stale handles.
+		// Transfer a complete prelinked world. All references inside it keep their slot and tile indices. A tile whose
+		// polygons changed gets a fresh salt so old agents cannot resolve stale handles; a tile with the same polygons as
+		// the one it replaces (same surface data and place, same tile data) keeps that tile's salt, so the agents enabled
+		// on it keep resolving their references (the baked cuts' handoff changes only the tiles under obstacles).
 		internal void TakePrepared(NavMeshWorld prepared)
 		{
-			foreach (NavSurface old in Surfaces)
+			NavSurface[] previous = Surfaces.ToArray();
+			NavTile[][] previousTiles = new NavTile[previous.Length][];
+			for (int s = 0; s < previous.Length; s++)
 			{
-				if (old != null)
+				if (previous[s] != null)
 				{
-					old.Tiles = Array.Empty<NavTile>();
+					previousTiles[s] = previous[s].Tiles;
+					previous[s].Tiles = Array.Empty<NavTile>();
 				}
 			}
 
@@ -347,17 +352,31 @@ namespace LELEngine.Navigation
 			(edgeGrid, prepared.edgeGrid) = (prepared.edgeGrid, edgeGrid);
 			int salt = nextSalt;
 			nextSalt = nextSalt + 1 >= 0xffff ? 1 : nextSalt + 1;
+			for (int s = 0; s < Surfaces.Count; s++)
+			{
+				NavSurface surface = Surfaces[s];
+				NavSurface old = s < previous.Length ? previous[s] : null;
+				NavTile[] oldTiles = old != null && ReferenceEquals(old.Data, surface.Data) && old.LocalToWorld == surface.LocalToWorld
+					? previousTiles[s]
+					: null;
+				surface.Salt = salt;
+				for (int t = 0; t < surface.Tiles.Length; t++)
+				{
+					NavTile tile = surface.Tiles[t];
+					tile.Salt = oldTiles != null && t < oldTiles.Length && ReferenceEquals(oldTiles[t].Data, tile.Data) ? oldTiles[t].Salt : salt;
+				}
+			}
+
+			// The links after every tile has its salt: each names its target tile's.
 			foreach (NavSurface surface in Surfaces)
 			{
-				surface.Salt = salt;
 				foreach (NavTile tile in surface.Tiles)
 				{
-					tile.Salt = salt;
 					for (int i = 0; i < tile.Links.Count; i++)
 					{
 						NavLink link = tile.Links[i];
 						PolyRef target = link.Ref;
-						link.Ref = PolyRef.Encode(salt, target.Surface, target.Tile, target.Poly);
+						link.Ref = PolyRef.Encode(Surfaces[target.Surface].Tiles[target.Tile].Salt, target.Surface, target.Tile, target.Poly);
 						tile.Links[i] = link;
 					}
 				}

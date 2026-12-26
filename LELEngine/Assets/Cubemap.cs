@@ -163,6 +163,9 @@ namespace LELEngine
 		internal override TextureKind Kind => TextureKind.Cube;
 		protected override bool HasData => faces != null || floatFaces != null;
 
+		/// <summary>The faces' pixels are on the CPU (not a baked cubemap, whose faces are only in its KTX levels).</summary>
+		internal bool HasFacePixels => faces != null || floatFaces != null;
+
 		internal void SetFaces(int faceSize, byte[][] rgbaFaces, float[][] hdrFaces, bool srgb, bool mipmaps)
 		{
 			SetSize(faceSize, faceSize);

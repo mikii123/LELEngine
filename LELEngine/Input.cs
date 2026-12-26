@@ -196,7 +196,8 @@ namespace LELEngine
 
 		public static void Input_MouseWheel(MouseWheelEventArgs e)
 		{
-			mouseScrollDelta = new Vector2(e.OffsetX, e.OffsetY);
+			// Every scroll event of the frame adds up (a touchpad or a fast wheel sends several a frame; EndFrame resets it).
+			mouseScrollDelta += new Vector2(e.OffsetX, e.OffsetY);
 			UIEvents.Add(new RawInputEvent { kind = RawInputKind.MouseWheel, delta = new Vector2(e.OffsetX, e.OffsetY), position = mousePosition });
 		}
 

@@ -28,3 +28,20 @@
   from the state is taken back by it to go with the transform. The position setter now also holds the angle (and the
   rotation setter the position) until the next step: the other component went on interpolating between the steps
   before while the one set held.
+
+## 2D physics fixes (nightly review, 2026-12-26)
+
+- `Collider2D.IsTouching` / `IsTouchingLayers` read the contacts into their own buffer (`PhysicsScene2D.touchingBuffer`):
+  called from `OnCollisionStay2D` they overwrote the buffer the stay loop was reading, so the collider's remaining stay
+  events that step named the wrong collider and points.
+- A `Rigidbody2D` destroyed on its own (not its object) takes its object's joints' Box2D joints down with it
+  (`RemoveRigidbody` matches the joint's object too): `attachedRigidbody` skips the dead component, so the joint was
+  skipped, Box2D destroyed its joint with the body, and the `Joint2D` kept the dead id (motor or break settings, the
+  reaction getters used it).
+- A `Rigidbody2D` enabled under an object whose ancestor already has one (added to a child in play mode, or put back
+  after one was destroyed) takes the colliders it is now nearest to off the ancestor's body (`AddRigidbody`): only
+  colliders on their own static bodies moved, so the child's colliders stayed part of the ancestor (its mass, its
+  contacts, `attachedRigidbody`) and the new body had no shapes.
+- A joint whose `connectedBody` is in another scene's physics world (one of the two objects moved to another scene) is
+  not made until both are in one world again (`CreateJointsIfReady`): the other world's body id went into this world's
+  `b2Create*Joint`, which reads it as an index of its own bodies.

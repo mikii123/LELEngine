@@ -30,6 +30,9 @@
   there, a batch editor's hidden one too. `NativeWindow` checks for it now (GLFW's own colour depth and rate, never
   fullscreen) and `Monitors.GetPrimaryMonitor` throws instead (`Screen` answers with the window's size). Checked with
   a batch editor's test runs in such a session; a window shown without a monitor was not tried.
+  Fixed 2026-12-25 (nightly review): asking such a window for fullscreen later (`Screen.fullScreen`, Alt+Enter) threw
+  from `GetMonitorFromWindow` (no monitors to choose from) after `WindowState` already said fullscreen; the setter
+  now leaves the window as it is when there is no monitor.
 - The editor keeps Hexa.NET.ImGui (BRUTAL has no ImGuizmo); only its backend's window and graphics calls moved.
   Generated script projects reference `Brutal.*.dll` next to the editor where they referenced `OpenTK*.dll`
   (`ProjectGenerator.BrutalAssemblies`): an existing project's .csproj files are rewritten on the next open.

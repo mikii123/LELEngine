@@ -54,3 +54,7 @@
   library cache server (89.9 MB)" in 0.8 s and all 43 cache files byte-identical to the first run's; server stopped:
   one warning, local import 10.0 s; wrong key: one warning, local import. Not checked: a real team (two machines,
   CRLF vs LF metas), a slow line, the 400 MB skybox bake, Linux.
+- Fixed 2026-12-25 (nightly review): requests are sent with `ResponseHeadersRead`, so their token covers the headers
+  only; the body of an error answer (`ShortBody`) and of the upload's begin answer were read with no token, and a server
+  or proxy that sent the headers and then stalled held the importing thread (a texture, model or distance field fetch)
+  or the one sender thread forever. Both reads time out now (5 s for an error's text, the request's 20 s for the begin).

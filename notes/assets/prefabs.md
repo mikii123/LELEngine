@@ -72,3 +72,12 @@
   override. Used on a game's level: ten "obstacle off" overrides of a component its prefab no longer had, removed.
 - With none to remove, the menu item leaves the scene as it is (2026-12-18): it counts first, and pushes no undo step,
   does not mark the scene changed and keeps the redo list. Before, it always did all three, and serialized the scene twice.
+- A prefab file that cannot be written (nightly fix, 2026-12-21): `SavePrefabStage` logged the error and returned, and
+  leaving the stage (the breadcrumb, Open Scene, Play; Auto Save, or the Unsaved popup's Save) closed it all the same:
+  the scene came back from its snapshot and the stage's edits were gone. `SavePrefabStage` says whether it wrote the
+  file; after a failed save the stage stays open (Auto Save asks with the Unsaved popup: Don't Save drops the changes,
+  Cancel stays), automation's leave with `--save` throws, and Auto Save tries again after the next edit, not every frame.
+- Original Prefab of a variant's instance (nightly fix, 2026-12-21): `CreatePrefab(go, folder, false)` unpacked the
+  instance once (OutermostRoot), which relinks the root to its origin: for a variant, its base. The root stayed an
+  instance root and `SaveAsPrefabAsset` made a variant of the base. The root is unpacked until it is no instance's root;
+  prefabs nested under it stay nested.

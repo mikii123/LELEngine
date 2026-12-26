@@ -81,3 +81,7 @@
   mode reloads the scripts: a probe's types go stale there (`AddComponent("Name")`, not `AddComponent<T>`).
 - Known limits: a Timeline inside a prefab instance shows `targetId` / `targetName` as overrides (hidden fields, harmless);
   undoing a recording leaves the new .anim file behind (unused).
+- A handler that swaps the asset (nightly fix, 2026-12-21): `Timeline.Tick` read `player.IsPlaying` after `Advance`, whose
+  markers' and animation events' handlers may set `asset` (the player dropped) or destroy the timeline: a
+  NullReferenceException logged by `UpdateTimelines`, or the new asset's player taken for the one that ended. Only the
+  player that was advanced ends its playback there.

@@ -602,6 +602,16 @@ namespace LELEngine.Animation
 		public bool FirstFrame = true;
 		public long EnteredFrame;
 
+		/// <summary>
+		///     The animation events of the time last advanced (PreviousNormalizedTime to NormalizedTime) were collected: a state
+		///     left after that (Play or CrossFade from a script or a callback) has none left to fire.
+		/// </summary>
+		public bool EventsCollected;
+
+		/// <summary>The playback has advanced at least once; <see cref="FirstAdvance" />: the last advance was its first (it left its start).</summary>
+		public bool Advanced;
+		public bool FirstAdvance;
+
 		#endregion
 
 		#region Constructors
@@ -766,7 +776,7 @@ namespace LELEngine.Animation
 				RuntimeState state = Layer.FindState(old.Current.State.Id) ?? Layer.FindState(old.Current.State.FullName);
 				if (state != null)
 				{
-					Current = new StatePlayback(state, old.Current.NormalizedTime) { PreviousNormalizedTime = old.Current.PreviousNormalizedTime, FirstFrame = false, EnteredFrame = old.Current.EnteredFrame };
+					Current = new StatePlayback(state, old.Current.NormalizedTime) { PreviousNormalizedTime = old.Current.PreviousNormalizedTime, FirstFrame = false, EnteredFrame = old.Current.EnteredFrame, EventsCollected = old.Current.EventsCollected, Advanced = old.Current.Advanced };
 				}
 			}
 
@@ -816,9 +826,11 @@ namespace LELEngine.Animation
 			CollectRootMotion();
 			QueueUpdates();
 			Current.FirstFrame = false;
+			Current.EventsCollected = true;
 			if (Next != null)
 			{
 				Next.FirstFrame = false;
+				Next.EventsCollected = true;
 			}
 		}
 
@@ -917,6 +929,9 @@ namespace LELEngine.Animation
 			float multiplier = state.SpeedParameter >= 0 ? Owner.ParameterFloat(state.SpeedParameter) : 1f;
 			playback.SpeedMultiplier = multiplier;
 			playback.PreviousNormalizedTime = playback.NormalizedTime;
+			playback.EventsCollected = false;
+			playback.FirstAdvance = !playback.Advanced;
+			playback.Advanced = true;
 			if (state.MotionTimeParameter >= 0)
 			{
 				playback.NormalizedTime = Owner.ParameterFloat(state.MotionTimeParameter);
@@ -1081,6 +1096,13 @@ namespace LELEngine.Animation
 			if (perCycle)
 			{
 				return Math.Floor(current - exit) != Math.Floor(previous - exit);
+			}
+
+			// A state that starts on its exit point (exit time 0) crosses it with its first advance: the start is not behind
+			// it, and the state never left (a one-shot state stayed for good).
+			if (playback.FirstAdvance && previous == exit && current != previous)
+			{
+				return true;
 			}
 
 			return (previous < exit && current >= exit) || (previous > exit && current <= exit);
@@ -1593,8 +1615,9 @@ namespace LELEngine.Animation
 		private void QueueExit(StatePlayback playback, RuntimeState destination)
 		{
 			RuntimeState state = playback.State;
-			// The state leaves before this frame's sampling: its events of the time it still advanced fire now.
-			if (state.Motion != null && playback.NormalizedTime != playback.PreviousNormalizedTime)
+			// The state leaves before this frame's sampling: its events of the time it still advanced fire now. Left after
+			// the sampling (Play or CrossFade from a script or a callback), they went out with that frame already.
+			if (state.Motion != null && !playback.EventsCollected && playback.NormalizedTime != playback.PreviousNormalizedTime)
 			{
 				CollectExitEvents(state.Motion, playback, 1f, 0);
 			}

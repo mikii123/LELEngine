@@ -95,10 +95,23 @@ namespace LELEngine
 			return found;
 		}
 
+		// Whether a class between the type and Behaviour overrides the callback: the scene's virtual call reaches it. A
+		// method of the same name that hides the virtual one (new) is skipped, not taken as the answer: an override in a
+		// class above it is still what the call runs.
 		private static bool Overrides(Type type, string name)
 		{
-			System.Reflection.MethodInfo method = type.GetMethod(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance, Type.EmptyTypes);
-			return method != null && method.GetBaseDefinition().DeclaringType == typeof(Behaviour) && method.DeclaringType != typeof(Behaviour);
+			const System.Reflection.BindingFlags Declared = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+				| System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly;
+			for (Type t = type; t != null && t != typeof(Behaviour); t = t.BaseType)
+			{
+				System.Reflection.MethodInfo method = t.GetMethod(name, Declared, Type.EmptyTypes);
+				if (method != null && method.IsVirtual && method.GetBaseDefinition().DeclaringType == typeof(Behaviour))
+				{
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		internal override string DisplayName => "'" + (gameObject?.Name ?? "?") + "' (" + GetType().Name + ")";

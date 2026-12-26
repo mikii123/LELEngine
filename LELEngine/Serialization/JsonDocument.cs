@@ -1186,6 +1186,8 @@ namespace LELEngine.Serialization
 				return;
 			}
 
+			SchemaType recorded = null;
+			bool recordedLooked = false;
 			foreach (SerializedField field in SerializationUtility.GetFields(target.GetType()))
 			{
 				JsonElement value;
@@ -1196,6 +1198,33 @@ namespace LELEngine.Serialization
 
 				try
 				{
+					// A byte block holds the elements as they were written: an element type changed since then is converted
+					// element by element, as a short array (written as numbers) is, not copied in as the new type's bytes.
+					if (field.Tag == ValueTag.Array && value.ValueKind == JsonValueKind.Object && value.TryGetProperty(JsonDocumentFormat.BytesKey, out JsonElement block))
+					{
+						if (!recordedLooked)
+						{
+							recordedLooked = true;
+							recorded = Schema(TypeNameOf(element) ?? TypeRegistry.GetName(target.GetType()));
+						}
+
+						SchemaField stored = RecordedField(recorded, field.Name);
+						if (stored != null && stored.Tag == ValueTag.Array && stored.ElementTag != field.ElementTag && SerializationUtility.IsBlittable(stored.ElementTag))
+						{
+							var written = new SerializedArray { ElementTag = stored.ElementTag, Bytes = block.GetBytesFromBase64() };
+							if (DocumentValues.TryConvert(written, ValueTag.Array, field.FieldType, Context, out object convertedArray))
+							{
+								field.Accessor.SetBoxed(target, convertedArray);
+							}
+							else
+							{
+								Debug.LogWarning($"[Serialization] {Context?.Location}.{field.Name}: cannot read an array of {stored.ElementTag} as {field.FieldType.Name}; keeping the default");
+							}
+
+							continue;
+						}
+					}
+
 					object current = field.Tag == ValueTag.Object || field.Tag == ValueTag.Array || field.Tag == ValueTag.Dictionary ? field.Accessor.GetBoxed(target) : null;
 					object read = ReadBoxed(field.Tag, field.ElementTag, field.FieldType, current, value, depth);
 					if (!ReferenceEquals(read, current) || field.FieldType.IsValueType || read == null)
@@ -1208,6 +1237,25 @@ namespace LELEngine.Serialization
 					Debug.LogWarning($"[Serialization] {Context?.Location}.{field.Name}: cannot read {value.ValueKind} as {field.FieldType.Name} ({e.Message}); keeping the default");
 				}
 			}
+		}
+
+		// A field of a type as the "$types" table recorded it; null without the table or the field.
+		private static SchemaField RecordedField(SchemaType type, string name)
+		{
+			if (type?.Fields == null)
+			{
+				return null;
+			}
+
+			foreach (SchemaField field in type.Fields)
+			{
+				if (field.Name == name)
+				{
+					return field;
+				}
+			}
+
+			return null;
 		}
 
 		/// <summary>An Object value (an element with "$type") into <paramref name="current" /> or a new instance.</summary>

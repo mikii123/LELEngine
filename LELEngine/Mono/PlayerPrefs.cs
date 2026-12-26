@@ -34,6 +34,11 @@ namespace LELEngine
 		private static string loadedFrom;
 		private static bool dirty;
 
+		// Why the file read last must not be written over (null: it may be): it is there but could not be read (locked by
+		// another program for a moment, no access), or it was unreadable and could not be kept aside. A save would have
+		// replaced every value it holds with only those set since.
+		private static string keepFile;
+
 		#endregion
 
 		#region PublicMethods
@@ -174,6 +179,12 @@ namespace LELEngine
 					return;
 				}
 
+				if (keepFile != null)
+				{
+					Debug.LogWarning($"[PlayerPrefs] Not writing {loadedFrom}: {keepFile}, and its values would be lost; the changes of this run are not saved");
+					return;
+				}
+
 				try
 				{
 					Directory.CreateDirectory(Path.GetDirectoryName(loadedFrom) ?? ".");
@@ -202,6 +213,7 @@ namespace LELEngine
 				floats.Clear();
 				strings.Clear();
 				loadedFrom = null;
+				keepFile = null;
 				dirty = false;
 			}
 		}
@@ -286,6 +298,15 @@ namespace LELEngine
 					}
 				}
 			}
+			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+			{
+				// The file is there but cannot be read now: the values start empty and the file is left as it is.
+				Debug.LogWarning($"[PlayerPrefs] Cannot read {loadedFrom} ({e.Message}): starting without its values; the file is not written over");
+				ints.Clear();
+				floats.Clear();
+				strings.Clear();
+				keepFile = "it could not be read";
+			}
 			catch (Exception e)
 			{
 				// Kept aside, not overwritten by the next save: the values start empty.
@@ -299,7 +320,8 @@ namespace LELEngine
 				}
 				catch (Exception)
 				{
-					// The warning says enough.
+					// Not kept aside: the file itself stays.
+					keepFile = "it was unreadable and could not be copied aside";
 				}
 			}
 		}

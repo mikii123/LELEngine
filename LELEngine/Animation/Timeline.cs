@@ -327,8 +327,11 @@ namespace LELEngine.Animation
 			}
 
 			double dt = ignoreTimeScale && updateMode == AnimatorUpdateMode.Normal ? Time.unscaledDeltaTimeD : deltaTime;
-			player.Advance(dt * Math.Max(speed, 0f));
-			if (!player.IsPlaying)
+			// The markers' and events' handlers run in Advance: one may swap the asset or destroy the timeline (the player let
+			// go of, or another one made); only the player that ended here ends its playback.
+			TimelinePlayer advanced = player;
+			advanced.Advance(dt * Math.Max(speed, 0f));
+			if (player == advanced && !advanced.IsPlaying)
 			{
 				OnPlaybackEnded();
 			}

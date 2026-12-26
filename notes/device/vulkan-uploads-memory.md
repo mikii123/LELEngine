@@ -28,6 +28,12 @@
   `EditorTextureBakes.Update` (each editor frame) reimports the loaded texture in place. A failed bake logs once and
   loads the image until its files change. CPU pixels of an editor bake (`GetPixel`, `GetRawPixels`: impostor atlases,
   the sky's panorama) come from the image (`Texture2D` remembers its source; it then uploads those pixels).
+  Fixed 2026-12-25 (nightly review): `Texture.IsValid` counted only CPU pixels and an uploaded texture, so a baked
+  texture not yet uploaded (a build's `Resources.Load` into a UI `Image`, a USS `url()`, `EditorGUILayout.Image`) was
+  never drawn: the UI checks `IsValid` before asking for `Gpu`. It counts the baked KTX levels too now.
+  Also fixed then: `Texture3D.SetPixels` on a build's baked volume kept the KTX file, which uploads first, so the new
+  pixels never reached the GPU (`Texture2D`'s setters clear it already). Still open: `Cubemap.SetPixels` on a baked
+  cubemap has the same flaw, but clearing the file there leaves the other five faces without pixels.
 - `TextureBaker`: one bake of an asset at a time (a lock per cache file), files written whole (a temporary file moved
   over), the stamp file's second line the sizes and times of the image(s) and the meta file (unchanged: current
   without hashing; a checkout's new times: the contents decide and the times are noted again), the other images of a

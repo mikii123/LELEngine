@@ -73,3 +73,8 @@
   back, the rest pose after Stop); "Previous script assembly unloaded" after a play session with shakes; a `-build`
   ships the profile assets and the built player runs with them (it reads the two profiles with the scene; its shake
   was not measured there). Not verified: a real long session's feel (only measured, not watched).
+- 2026-12-23 (nightly review): `SceneManager.UnloadAll` (play mode entered or left, a script reload, a project closed,
+  the player quitting) ends the world's shakes too (`CameraShake.EndWorld`). The constant ones kept while no camera
+  listens (`PlayAt` / `PlayEverywhere` never stopped) stayed in the static list past play mode: the next play session
+  started with them playing (a hum started again on top of the old one) and they held their profiles past a script
+  reload. A scene change inside a game (`LoadScene`) keeps them as before.

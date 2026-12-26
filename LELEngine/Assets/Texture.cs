@@ -104,7 +104,9 @@ namespace LELEngine
 			}
 		}
 
-		public bool IsValid => !failed && (HasData || gpu != null);
+		// A baked texture has no CPU pixels (HasData false) but uploads from its KTX levels, as TryUpload does. HasData
+		// goes first: it completes a pending import.
+		public bool IsValid => !failed && (HasData || Ktx != null || gpu != null);
 
 		/// <summary>Linear filtering (bilinear) when scaled; off for pixel art (UI compatibility).</summary>
 		public bool filterLinear

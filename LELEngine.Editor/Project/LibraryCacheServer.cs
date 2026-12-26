@@ -607,7 +607,10 @@ namespace LELEngine.Editor
 		{
 			try
 			{
-				string text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+				// The request's token covered only the headers (ResponseHeadersRead): a body that never ends must not hold
+				// the importing thread or the sender forever.
+				using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+				string text = response.Content.ReadAsStringAsync(timeout.Token).GetAwaiter().GetResult();
 				text = text.Replace('\n', ' ').Replace('\r', ' ').Trim();
 				return text.Length > 200 ? text[..200] + "..." : text;
 			}
@@ -890,7 +893,7 @@ namespace LELEngine.Editor
 					return false;
 				}
 
-				UploadStart start = JsonSerializer.Deserialize<UploadStart>(response.Content.ReadAsStringAsync().GetAwaiter().GetResult(), Json);
+				UploadStart start = JsonSerializer.Deserialize<UploadStart>(response.Content.ReadAsStringAsync(timeout.Token).GetAwaiter().GetResult(), Json);
 				if (start == null || start.Exists)
 				{
 					Interlocked.Increment(ref alreadyStored);

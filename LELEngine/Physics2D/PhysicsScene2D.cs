@@ -76,6 +76,8 @@ namespace LELEngine
 		private readonly b2CustomFilterFcn customFilter;
 		private readonly QueryState query = new QueryState();
 		private B2ContactData[] contactBuffer = new B2ContactData[16];
+		// GetTouching's own: IsTouching called from OnCollisionStay2D must not overwrite the contacts the stay loop reads.
+		private B2ContactData[] touchingBuffer = new B2ContactData[16];
 		private B2ShapeId[] visitorBuffer = new B2ShapeId[16];
 
 		/// <summary>
@@ -209,10 +211,11 @@ namespace LELEngine
 			rigidbody.OnBodyCreated(position, angle);
 			bodies.Add(rigidbody);
 
-			// Colliders of this object and its descendants that have no nearer rigidbody move to this body.
+			// Colliders of this object and its descendants that have no nearer rigidbody move to this body: those on their
+			// own static bodies, and those on an ancestor's body (a rigidbody added to a child takes the child's colliders).
 			foreach (Collider2D collider in colliders.ToArray())
 			{
-				if (collider.attachedRigidbody == null && FindOwner(collider) == rigidbody)
+				if (collider.attachedRigidbody != rigidbody && FindOwner(collider) == rigidbody)
 				{
 					DetachCollider(collider);
 					AttachCollider(collider);
@@ -250,10 +253,13 @@ namespace LELEngine
 				DetachCollider(collider);
 			}
 
-			// Box2D destroys the joints on the body with it; they come back when both bodies exist again.
+			// Box2D destroys the joints on the body with it; they come back when both bodies exist again. The joint's own
+			// object compared too: a Rigidbody2D destroyed alone is already dead here, so attachedRigidbody no longer finds it
+			// and the joint kept the id of the joint Box2D destroyed.
 			foreach (Joint2D joint in joints)
 			{
-				if (joint.hasJoint && (joint.attachedRigidbody == rigidbody || joint.connectedBody == rigidbody))
+				if (joint.hasJoint && (ReferenceEquals(joint.gameObject, rigidbody.gameObject) || joint.attachedRigidbody == rigidbody
+						|| joint.connectedBody == rigidbody))
 				{
 					b2DestroyJoint(joint.joint, true);
 					joint.joint = default;
@@ -569,10 +575,10 @@ namespace LELEngine
 
 			foreach (B2ShapeId shape in collider.shapes)
 			{
-				int count = ContactsOf(shape);
+				int count = ContactsOf(shape, ref touchingBuffer);
 				for (int i = 0; i < count; i++)
 				{
-					ref B2ContactData data = ref contactBuffer[i];
+					ref B2ContactData data = ref touchingBuffer[i];
 					if (data.manifold.pointCount <= 0)
 					{
 						continue;
@@ -844,13 +850,15 @@ namespace LELEngine
 		private void ApplyPendingChanges()
 		{
 			// A changed layer collision matrix goes into every shape's filter.
-			int[] matrix = MatrixOf(Settings);
+			// Compared in place: every step, so no copy of the matrix is made.
+			Physics2DSettings settings = Settings;
 			bool matrixChanged = false;
 			for (int i = 0; i < 32; i++)
 			{
-				if (matrix[i] != filteredMatrix[i])
+				int mask = settings.GetLayerCollisionMask(i);
+				if (mask != filteredMatrix[i])
 				{
-					filteredMatrix[i] = matrix[i];
+					filteredMatrix[i] = mask;
 					matrixChanged = true;
 				}
 			}
@@ -924,6 +932,13 @@ namespace LELEngine
 
 				Rigidbody2D attached = joint.attachedRigidbody;
 				if (attached == null || !attached.hasBody)
+				{
+					continue;
+				}
+
+				// A connected body in another scene's world (either object moved to another scene): its id means nothing to this
+				// world (Box2D reads the index in the world it is given). The joint waits until both are in one world again.
+				if (joint.connectedBody != null && joint.connectedBody.world != this)
 				{
 					continue;
 				}
@@ -1186,7 +1201,7 @@ namespace LELEngine
 
 				foreach (B2ShapeId shape in collider.shapes.ToArray())
 				{
-					int count = ContactsOf(shape);
+					int count = ContactsOf(shape, ref contactBuffer);
 					for (int i = 0; i < count; i++)
 					{
 						B2ContactData data = contactBuffer[i];
@@ -1248,8 +1263,8 @@ namespace LELEngine
 			}
 		}
 
-		/// <summary>The shape's contacts into <see cref="contactBuffer" />; returns how many.</summary>
-		private int ContactsOf(B2ShapeId shape)
+		/// <summary>The shape's contacts into <paramref name="buffer" /> (grown when too small); returns how many.</summary>
+		private static int ContactsOf(B2ShapeId shape, ref B2ContactData[] buffer)
 		{
 			if (!b2Shape_IsValid(shape))
 			{
@@ -1262,12 +1277,12 @@ namespace LELEngine
 				return 0;
 			}
 
-			if (contactBuffer.Length < capacity)
+			if (buffer.Length < capacity)
 			{
-				contactBuffer = new B2ContactData[Math.Max(capacity, contactBuffer.Length * 2)];
+				buffer = new B2ContactData[Math.Max(capacity, buffer.Length * 2)];
 			}
 
-			return b2Shape_GetContactData(shape, contactBuffer, capacity);
+			return b2Shape_GetContactData(shape, buffer, capacity);
 		}
 
 		/// <summary>Destroyed shapes are remembered for the step after their destruction (when their end events arrive).</summary>

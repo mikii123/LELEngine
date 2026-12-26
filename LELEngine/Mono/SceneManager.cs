@@ -516,6 +516,8 @@ namespace LELEngine
 			loaded.Clear();
 			loadedSnapshot = Array.Empty<Scene>();
 			Scene.ListsGeneration++;
+			// The cameras went with the scenes; the shakes of the world they kept for the next one go with them.
+			global::CameraShake.EndWorld();
 			dontDestroyScene = null;
 			sceneAssets.Clear();
 			releaseCandidates.Clear();
