@@ -38,3 +38,7 @@
   (`RemoveRigidbody` matches the joint's object too): `attachedRigidbody` skips the dead component, so the joint was
   skipped, Box2D destroyed its joint with the body, and the `Joint2D` kept the dead id (motor or break settings, the
   reaction getters used it).
+- A `Rigidbody2D` enabled under an object whose ancestor already has one (added to a child in play mode, or put back
+  after one was destroyed) takes the colliders it is now nearest to off the ancestor's body (`AddRigidbody`): only
+  colliders on their own static bodies moved, so the child's colliders stayed part of the ancestor (its mass, its
+  contacts, `attachedRigidbody`) and the new body had no shapes.

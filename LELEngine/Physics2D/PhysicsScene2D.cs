@@ -211,10 +211,11 @@ namespace LELEngine
 			rigidbody.OnBodyCreated(position, angle);
 			bodies.Add(rigidbody);
 
-			// Colliders of this object and its descendants that have no nearer rigidbody move to this body.
+			// Colliders of this object and its descendants that have no nearer rigidbody move to this body: those on their
+			// own static bodies, and those on an ancestor's body (a rigidbody added to a child takes the child's colliders).
 			foreach (Collider2D collider in colliders.ToArray())
 			{
-				if (collider.attachedRigidbody == null && FindOwner(collider) == rigidbody)
+				if (collider.attachedRigidbody != rigidbody && FindOwner(collider) == rigidbody)
 				{
 					DetachCollider(collider);
 					AttachCollider(collider);
