@@ -40,7 +40,20 @@ namespace LELEngine
 		/// <summary>Index into <see cref="ModelData.Materials" /> of each sub-mesh (-1: the project's default material).</summary>
 		public int[] Materials = Array.Empty<int>();
 
+		/// <summary>Empty for a rigid mesh, otherwise one entry per material part, in sub-mesh order.</summary>
+		public ModelSkin[] Skins = Array.Empty<ModelSkin>();
+
 		#endregion
+	}
+
+	/// <summary>An imported material part's palette and weights. Vertex indices are relative to its first vertex.</summary>
+	public sealed class ModelSkin
+	{
+		public int FirstVertex;
+		public int VertexCount;
+		public string[] Bones = Array.Empty<string>();
+		public Matrix4[] InverseBind = Array.Empty<Matrix4>();
+		public SkinWeight[] Weights = Array.Empty<SkinWeight>();
 	}
 
 	/// <summary>A texture a model's material uses: a project file, or the bytes of a texture embedded in the model file.</summary>
@@ -243,6 +256,20 @@ namespace LELEngine
 		/// </summary>
 		public GameObject Instantiate(Scene scene, Transform parent = null)
 		{
+			return Instantiate(scene, parent, false);
+		}
+
+		/// <summary>
+		///     Instantiate at runtime with joints and one streamed renderer per weighted material part.
+		///     Rigid meshes still use MeshRenderer. The ordinary Instantiate path keeps its static behaviour.
+		/// </summary>
+		public GameObject InstantiateSkinned(Scene scene, Transform parent = null)
+		{
+			return Instantiate(scene, parent, true);
+		}
+
+		private GameObject Instantiate(Scene scene, Transform parent, bool skinned)
+		{
 			if (scene == null || Nodes.Count == 0)
 			{
 				return null;
@@ -266,9 +293,27 @@ namespace LELEngine
 
 				if (node.Mesh >= 0 && node.Mesh < Meshes.Count)
 				{
+					if (skinned && Data.Meshes[node.Mesh].Skins.Length > 0)
+					{
+						continue;
+					}
+
 					MeshRenderer renderer = go.AddComponent<MeshRenderer>();
 					renderer.SetMesh(Meshes[node.Mesh]);
 					renderer.SetMaterials(LoadMaterials(Meshes[node.Mesh]));
+				}
+			}
+
+			if (skinned)
+			{
+				try
+				{
+					BindSkins(objects);
+				}
+				catch
+				{
+					GameObject.Destroy(objects[0]);
+					throw;
 				}
 			}
 
@@ -276,5 +321,64 @@ namespace LELEngine
 		}
 
 		#endregion
+
+		// Joints may appear after the mesh in the file. Resolve them after the hierarchy exists.
+		private void BindSkins(GameObject[] objects)
+		{
+			var joints = new Dictionary<string, Transform>(StringComparer.Ordinal);
+			for (int i = 0; i < Nodes.Count; i++)
+			{
+				if (!joints.TryAdd(Nodes[i].Name, objects[i].transform))
+				{
+					joints[Nodes[i].Name] = null;
+				}
+			}
+
+			for (int i = 0; i < Nodes.Count; i++)
+			{
+				int index = Nodes[i].Mesh;
+				if (index < 0 || index >= Meshes.Count || Data.Meshes[index].Skins.Length == 0)
+				{
+					continue;
+				}
+
+				Mesh source = Meshes[index];
+				var materials = LoadMaterials(source);
+				ModelSkin[] skins = Data.Meshes[index].Skins;
+				for (int s = 0; s < skins.Length; s++)
+				{
+					ModelSkin skin = skins[s];
+					Mesh part = source;
+					if (skins.Length > 1)
+					{
+						SubMesh sub = source.SubMeshes[s];
+						uint[] indices = source.Indices.AsSpan(sub.FirstIndex, sub.IndexCount).ToArray();
+						for (int k = 0; k < indices.Length; k++)
+						{
+							indices[k] -= (uint)skin.FirstVertex;
+						}
+
+						part = new Mesh(source.name + " " + s, source.Vertices.AsSpan(skin.FirstVertex, skin.VertexCount).ToArray(), indices);
+					}
+
+					var palette = new Transform[skin.Bones.Length];
+					for (int b = 0; b < palette.Length; b++)
+					{
+						if (skin.Bones[b].Length == 0)
+						{
+							palette[b] = objects[i].transform; // Unweighted vertices stay with their mesh.
+						}
+						else if (!joints.TryGetValue(skin.Bones[b], out palette[b]) || palette[b] == null)
+						{
+							throw new InvalidDataException($"Missing or ambiguous joint '{skin.Bones[b]}' in {AssetPath}.");
+						}
+					}
+
+					var renderer = objects[i].AddComponent<SkinnedMeshRenderer>();
+					renderer.Material = materials[s];
+					renderer.Bind(part, palette, skin.Weights, skin.InverseBind);
+				}
+			}
+		}
 	}
 }

@@ -7,11 +7,18 @@ namespace LELEngine.Benchmarks
 	///     Headless benchmarks: <c>dotnet run --project LELEngine.Benchmarks -c Release -- physics2d [scenario] [steps=N]</c>.
 	///     Scenarios: pyramid, pyramids, rain, chains, queries, rays, closest, overlaps (all when none is named).
 	///     <c>-- orca [scenario] [agents=N] [steps=N] [threads=N]</c>: collision avoidance (<see cref="OrcaBenchmark" />).
+	///     <c>-- humanoid</c>: headless animation checks and IK timing.
 	/// </summary>
 	public static class Program
 	{
 		public static int Main(string[] args)
 		{
+			if (args.Length > 0 && args[0] == "humanoid")
+			{
+				HumanoidBenchmark.Run();
+				return 0;
+			}
+
 			if (args.Length > 0 && args[0] == "physics2d-scene")
 			{
 				RunPhysicsScene();
@@ -31,7 +38,7 @@ namespace LELEngine.Benchmarks
 
 			if (args.Length == 0 || args[0] != "physics2d")
 			{
-				Console.WriteLine("usage: LELEngine.Benchmarks physics2d [pyramid|pyramids|rain|chains|queries|rays|closest|overlaps] [steps=600] [workers=1] [nosleep=1] [plane=xz] | physics2d-scene | orca [circle|crossing|gap|capsules] [agents=1000] [steps=6000] [threads=1]");
+				Console.WriteLine("usage: LELEngine.Benchmarks physics2d [pyramid|pyramids|rain|chains|queries|rays|closest|overlaps] [steps=600] [workers=1] [nosleep=1] [plane=xz] | physics2d-scene | orca [circle|crossing|gap|capsules] [agents=1000] [steps=6000] [threads=1] | humanoid");
 				return 1;
 			}
 

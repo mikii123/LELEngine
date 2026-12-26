@@ -78,7 +78,9 @@ namespace LELEngine
 		// 2 (2026-10-25): vertices carry a second UV set (Vertex.texcoord2).
 		// Mesh assets (MeshExtension) are project files in this format, not a cache that an import makes again: a version
 		// after 2 has to go on reading the versions mesh assets were written in.
-		private const int FormatVersion = 2;
+		// 3 adds per-material skin palettes and weights. Keep static .mesh assets byte-compatible with 2.
+		private const int FormatVersion = 3;
+		private static bool Supported(int version) => version == 2 || version == FormatVersion;
 		private static readonly byte[] Magic = Encoding.ASCII.GetBytes("LELMODEL");
 		private static readonly object sync = new object();
 		private static readonly Dictionary<string, Model> models = new Dictionary<string, Model>(StringComparer.OrdinalIgnoreCase);
@@ -678,13 +680,14 @@ namespace LELEngine
 			}
 		}
 
-		/// <summary>Writes imported data (the cache format, also what builds ship): geometry, hierarchy, material names and assets.</summary>
+		/// <summary>Writes imported data (the cache format, also what builds ship): geometry, skin, hierarchy and materials.</summary>
 		public static void Write(Stream stream, ModelData data, string stamp)
 		{
 			using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
 			{
 				writer.Write(Magic);
-				writer.Write(FormatVersion);
+				bool skinned = data.Meshes.Exists(m => m.Skins.Length > 0);
+				writer.Write(skinned ? FormatVersion : 2);
 				writer.Write(stamp ?? "");
 				writer.Write(data.Nodes.Count);
 				foreach (ModelNode node in data.Nodes)
@@ -722,6 +725,35 @@ namespace LELEngine
 						writer.Write(mesh.SubMeshes[i].IndexCount);
 						writer.Write(i < mesh.Materials.Length ? mesh.Materials[i] : -1);
 					}
+
+					if (skinned)
+					{
+						if (mesh.Skins.Length != 0 && mesh.Skins.Length != mesh.SubMeshes.Length)
+						{
+							throw new InvalidDataException("A skin needs one palette per sub-mesh.");
+						}
+
+						writer.Write(mesh.Skins.Length);
+						foreach (ModelSkin skin in mesh.Skins)
+						{
+							if (skin.Bones.Length != skin.InverseBind.Length)
+							{
+								throw new InvalidDataException("A skin needs one inverse bind matrix per bone.");
+							}
+
+							writer.Write(skin.FirstVertex);
+							writer.Write(skin.VertexCount);
+							writer.Write(skin.Bones.Length);
+							foreach (string name in skin.Bones)
+							{
+								writer.Write(name);
+							}
+
+							writer.Write(MemoryMarshal.AsBytes(skin.InverseBind.AsSpan()));
+							writer.Write(skin.Weights.Length);
+							writer.Write(MemoryMarshal.AsBytes(skin.Weights.AsSpan()));
+						}
+					}
 				}
 			}
 		}
@@ -737,7 +769,7 @@ namespace LELEngine
 				}
 
 				int version = reader.ReadInt32();
-				if (version != FormatVersion)
+				if (!Supported(version))
 				{
 					throw new InvalidDataException("Imported model format " + version + " (expected " + FormatVersion + ")");
 				}
@@ -783,6 +815,32 @@ namespace LELEngine
 						mesh.Materials[s] = reader.ReadInt32();
 					}
 
+					if (version >= 3)
+					{
+						int count = reader.ReadInt32();
+						if (count != 0 && count != subMeshCount)
+						{
+							throw new InvalidDataException("A skin needs one palette per sub-mesh.");
+						}
+
+						mesh.Skins = new ModelSkin[count];
+						for (int s = 0; s < count; s++)
+						{
+							var skin = new ModelSkin { FirstVertex = reader.ReadInt32(), VertexCount = reader.ReadInt32() };
+							skin.Bones = new string[reader.ReadInt32()];
+							for (int b = 0; b < skin.Bones.Length; b++)
+							{
+								skin.Bones[b] = reader.ReadString();
+							}
+
+							skin.InverseBind = new Matrix4[skin.Bones.Length];
+							reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(skin.InverseBind.AsSpan()));
+							skin.Weights = new SkinWeight[reader.ReadInt32()];
+							reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(skin.Weights.AsSpan()));
+							mesh.Skins[s] = skin;
+						}
+					}
+
 					data.Meshes.Add(mesh);
 				}
 
@@ -807,7 +865,7 @@ namespace LELEngine
 				using (var reader = new BinaryReader(File.OpenRead(file), Encoding.UTF8))
 				{
 					byte[] magic = reader.ReadBytes(Magic.Length);
-					if (!magic.AsSpan().SequenceEqual(Magic) || reader.ReadInt32() != FormatVersion)
+					if (!magic.AsSpan().SequenceEqual(Magic) || !Supported(reader.ReadInt32()))
 					{
 						return null;
 					}
@@ -870,6 +928,14 @@ namespace LELEngine
 					{
 						Vertex v = mesh.Vertices[i];
 						mesh.Vertices[i] = new Vertex(v.position * scale, v.normal, v.texcoord, v.tangent, v.bitangent, v.color, v.texcoord2);
+					}
+
+					foreach (ModelSkin skin in mesh.Skins)
+					{
+						for (int i = 0; i < skin.InverseBind.Length; i++)
+						{
+							skin.InverseBind[i].Row3.Xyz *= scale;
+						}
 					}
 				}
 
@@ -1064,7 +1130,7 @@ namespace LELEngine
 				using (var reader = new BinaryReader(File.OpenRead(cacheFile), Encoding.UTF8))
 				{
 					byte[] magic = reader.ReadBytes(Magic.Length);
-					if (!magic.AsSpan().SequenceEqual(Magic) || reader.ReadInt32() != FormatVersion)
+					if (!magic.AsSpan().SequenceEqual(Magic) || !Supported(reader.ReadInt32()))
 					{
 						return true;
 					}

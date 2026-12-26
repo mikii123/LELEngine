@@ -116,9 +116,9 @@
   the states changing; `TestGame.exe anim=1` (24 animated cubes, `animcount=N`). Headless probes step a scene made
   with `SceneManager.CreateScene` through `scene.Update(dt)` (it is not in the loaded list, so
   `SceneManager.UpdateScenes` skips it). `-executeMethod` hands the method the whole command line as `args`.
-- Not done (follow-ups): skinned meshes and bone animation import from models (Assimp has the data), animating
-  material properties per renderer (`MaterialPropertyBlock` exists since 2026-10-31; the binder does not write into
-  one yet), humanoid retargeting / IK, moving the VFX canvas onto `GraphView`.
+- Follow-ups include importing animation clips from models, animating material properties per renderer
+  (`MaterialPropertyBlock` exists since 2026-10-31 but the binder does not write into one yet) and moving the VFX
+  canvas onto `GraphView`.
 - Callbacks that play states (nightly fix, 2026-12-20): `AnimatorPlayer.Apply` handed its pending lists to
   `Animator.DeliverCallbacks` itself, so an animation event or a `StateMachineBehaviour` / `StateEntered` handler that
   called `Play` or `CrossFade` (which queue callbacks at once) changed the list being walked: the delivery threw, the
@@ -142,3 +142,41 @@
   (exit time 0, or a start offset equal to it) has previous == exit on its first advance and never left. The first
   advance (`StatePlayback.FirstAdvance`, also for states entered by a transition inside `Advance`, whose `FirstFrame` is
   cleared before they move) counts its start as crossed. Looping states (per cycle) are unchanged.
+
+## Humanoid poses, retargeting and IK
+
+The `LELEngine.Animation` APIs take model-space goals. +X points forward, +Y up, +Z to anatomical right.
+The model root controls world placement and heading. A pose has 17 joints. Its arm and leg bones point along
+local +Y towards the next joint, so a procedural renderer can place a mesh at `pose[id]` and orient it with
+`pose.Rotation(id)`. The hands, feet and head use the supplied absolute orientations. A zero quaternion means
+identity. `HumanoidProportions.Default` uses metres. `StandingHeight` measures ankle to head joint.
+
+Reuse one `HumanoidPose` per actor and call `pose.Solve(goals, body)` for rigid parts. Hips specify position and
+the head target aims the trunk. Independent hip and chest yaw are radians about the spine. Each foot and hand
+has a pole point to select the bend plane for its two-link chain. Unreachable goals clamp at the nearest reachable
+distance. Blend two sets of targets with `HumanoidGoals.Lerp` before solving to preserve lengths. The solver
+doesn't move the hips automatically. Supply the hips low enough for grounded feet and keep a two-hand grip
+within both arms' reach.
+
+For weighted models, bind once in a standing rest pose, before playing clips. The model needs a separate root
+above the hips and uniformly scaled joints. Use `Model.InstantiateSkinned` for the runtime instance. The model
+import and render path are described in [Models and meshes](../assets/models-and-meshes.md).
+
+```cs
+var actor = ModelAssets.Load("Models/actor.glb").InstantiateSkinned(scene, placement);
+var rig = new HumanoidRig(actor.transform);
+// Each LateUpdate, after the source Animator has written its transforms.
+rig.RetargetFrom(sourceRig);
+// Or compute the gameplay targets using rig.Body and call rig.Apply(goals).
+```
+
+`HumanoidRig` recognizes the enum names, common Mixamo and Unreal names and left/right suffixes such as
+`upper_arm.L`. Supply a dictionary from `HumanBone` to `Transform` as the second constructor argument to override
+names. Neck and Spine are optional. Hips, Chest, Head, both arms and both legs are required. The hierarchy
+may include intermediate transforms. A mapped source exposes `ReadGoals()`. The target applies the height ratio
+and optional offset in `RetargetFrom`, then solves for its measured lengths on each side. The bind offsets keep
+the model's bone axes. Only Hips translates. Fingers, twist bones and facial expressions can use separate tracks.
+
+`dotnet run --project LELEngine.Benchmarks -c Release -- humanoid` tests reach and singularities, target blending,
+retargeting across different scales and bind axes, weighted vertices and binary model round trips. It also times
+100,000 full-body solves and reports managed allocations.

@@ -38,3 +38,19 @@
   stored the model without looking again, so the loading thread (a background scene or `Resources.LoadAsync`) and the
   main thread loading the same file each kept a `Model` of their own, the last one replacing the first in the cache:
   unloads and `SaveMesh` released only the cached copy's geometry. The first one stored wins now, as in `TextureAssets`.
+
+## Skinned models
+
+`AssimpModelBackend` version 3 retains joint names, mesh-to-joint inverse bind matrices and per-vertex influences
+for models with bones. Sub-meshes use independent palettes and contiguous vertex ranges. The importer undoes
+any geometric transform baked into the vertices when it writes the inverse bind matrices. Unit conversion scales
+their translation along with vertices and joint positions. The binary model writer adds the palettes in version 3
+for weighted models. Rigid models and existing `.mesh` files continue to use version 2.
+
+At runtime use `model.InstantiateSkinned(scene, parent)` to resolve joints after all nodes exist. Bone names
+must be unique. Each weighted material part gets a `SkinnedMeshRenderer`. `Instantiate` keeps creating rigid
+renderers as before. Binding is runtime state, so instantiate in the game script. For a procedural mesh call
+`renderer.Bind(mesh, palette, weights)` in its rest pose and set `renderer.Material`. Each `SkinWeight` stores
+the vertex index, palette index and influence. The renderer normalizes weights at bind time and deforms positions,
+normals and tangents on the CPU. The streamed `ICustomRenderer` pass has no shadow casting or GI contribution.
+See [Humanoid poses](../animation/animation-system.md#humanoid-poses-retargeting-and-ik) for animation.

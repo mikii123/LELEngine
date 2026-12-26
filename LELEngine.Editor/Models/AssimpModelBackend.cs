@@ -40,7 +40,8 @@ namespace LELEngine.Editor
 		#region PublicFields
 
 		// 2: the second UV set (texture coordinate channel 1), FBX geometric transforms in the meshes, tangents along +u / +v.
-		public int Version => 2;
+		// 3: retain joint palettes, inverse bind matrices and weights per material part.
+		public int Version => 3;
 
 		#endregion
 
@@ -264,9 +265,11 @@ namespace LELEngine.Editor
 			private int MeshOf(AiNode* node, string nodeName, NMatrix4x4 geometric)
 			{
 				var sources = new uint[node->MNumMeshes];
+				bool weighted = false;
 				for (uint i = 0; i < node->MNumMeshes; i++)
 				{
 					sources[i] = node->MMeshes[i];
+					weighted |= scene->MMeshes[sources[i]]->MNumBones > 0;
 				}
 
 				bool moved = !geometric.IsIdentity;
@@ -283,6 +286,7 @@ namespace LELEngine.Editor
 				var indices = new List<uint>();
 				var subMeshes = new List<SubMesh>();
 				var materials = new List<int>();
+				var skins = weighted ? new List<ModelSkin>() : null;
 				foreach (uint source in sources)
 				{
 					AiMesh* mesh = scene->MMeshes[source];
@@ -292,6 +296,7 @@ namespace LELEngine.Editor
 					}
 
 					uint baseVertex = (uint)vertices.Count;
+					skins?.Add(ReadSkin(mesh, (int)baseVertex, inverse));
 					for (uint v = 0; v < mesh->MNumVertices; v++)
 					{
 						Vertex vertex = ReadVertex(mesh, v);
@@ -336,11 +341,58 @@ namespace LELEngine.Editor
 					Vertices = LELEngine.Mesh.WithTangents(vertexArray, indexArray),
 					Indices = indexArray,
 					SubMeshes = subMeshes.ToArray(),
-					Materials = materials.ToArray()
+					Materials = materials.ToArray(),
+					Skins = skins?.ToArray() ?? Array.Empty<ModelSkin>()
 				};
 				data.Meshes.Add(result);
 				meshesByContent[key] = data.Meshes.Count - 1;
 				return data.Meshes.Count - 1;
+			}
+
+			private static ModelSkin ReadSkin(AiMesh* mesh, int firstVertex, NMatrix4x4 inverseGeometric)
+			{
+				var bones = new List<string>();
+				var matrices = new List<Matrix4>();
+				var weights = new List<SkinWeight>();
+				var covered = new bool[mesh->MNumVertices];
+				for (int b = 0; b < mesh->MNumBones; b++)
+				{
+					var bone = mesh->MBones[b];
+					bones.Add(bone->MName.AsString);
+					// Undo the FBX geometric transform baked into the vertices before entering joint space.
+					matrices.Add((Matrix4)NMatrix4x4.Transpose(bone->MOffsetMatrix * inverseGeometric));
+					for (int w = 0; w < bone->MNumWeights; w++)
+					{
+						VertexWeight weight = bone->MWeights[w];
+						if (weight.MVertexId < covered.Length && weight.MWeight > 0 && float.IsFinite(weight.MWeight))
+						{
+							covered[weight.MVertexId] = true;
+							weights.Add(new SkinWeight((int)weight.MVertexId, b, weight.MWeight));
+						}
+					}
+				}
+
+				// A node can have both rigid and weighted primitives. Unweighted vertices use the mesh frame.
+				int rigid = bones.Count;
+				for (int i = 0; i < covered.Length; i++)
+				{
+					if (!covered[i])
+					{
+						weights.Add(new SkinWeight(i, rigid, 1));
+					}
+				}
+
+				if (Array.IndexOf(covered, false) >= 0)
+				{
+					bones.Add("");
+					matrices.Add(Matrix4.Identity);
+				}
+
+				return new ModelSkin
+				{
+					FirstVertex = firstVertex, VertexCount = covered.Length, Bones = bones.ToArray(),
+					InverseBind = matrices.ToArray(), Weights = weights.ToArray()
+				};
 			}
 
 			private static Vertex ReadVertex(AiMesh* mesh, uint v)
