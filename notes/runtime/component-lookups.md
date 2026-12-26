@@ -42,3 +42,6 @@
   after one was destroyed) takes the colliders it is now nearest to off the ancestor's body (`AddRigidbody`): only
   colliders on their own static bodies moved, so the child's colliders stayed part of the ancestor (its mass, its
   contacts, `attachedRigidbody`) and the new body had no shapes.
+- A joint whose `connectedBody` is in another scene's physics world (one of the two objects moved to another scene) is
+  not made until both are in one world again (`CreateJointsIfReady`): the other world's body id went into this world's
+  `b2Create*Joint`, which reads it as an index of its own bodies.

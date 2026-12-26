@@ -934,6 +934,13 @@ namespace LELEngine
 					continue;
 				}
 
+				// A connected body in another scene's world (either object moved to another scene): its id means nothing to this
+				// world (Box2D reads the index in the world it is given). The joint waits until both are in one world again.
+				if (joint.connectedBody != null && joint.connectedBody.world != this)
+				{
+					continue;
+				}
+
 				B2BodyId bodyA = attached.body;
 				B2BodyId bodyB = joint.connectedBody != null ? joint.connectedBody.body : GroundBody;
 				if (bodyB.index1 == 0 || bodyA == bodyB)
