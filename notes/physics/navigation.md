@@ -251,7 +251,11 @@
   agent types and rotations still match. Every prelinked cut is checked even if its obstacle never registered.
   Surface changes during callbacks and additive loads use ordinary registration and per-tile matching.
   `TakePrepared` assigns fresh salts and updates references on links, preserving the live world object
-  held by queries and the crowd. Unloaded tiles cannot receive late carver results.
+  held by queries and the crowd. Unloaded tiles cannot receive late carver results. Since 2026-12-26 (nightly review)
+  a tile whose polygons are the ones it replaces (same surface data and transform at the slot, same tile data) keeps
+  the old tile's salt: the cuts' handoff after OnEnable gave every tile a fresh one, so every agent's corridor went
+  stale until the crowd's first update (`agent.Raycast` answered "no wall", `agent.Move` did nothing in that frame's
+  Start and Update), not only the agents on cut tiles.
 - The hitch profiler separates background linking, base registration and settling (including the second
   handoff). It reports checked tiles, reused cuts and actual rebuild requests. The older count labelled
   every dirty tile as rebuilt even when the tile went straight back to its base.
