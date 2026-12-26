@@ -850,13 +850,15 @@ namespace LELEngine
 		private void ApplyPendingChanges()
 		{
 			// A changed layer collision matrix goes into every shape's filter.
-			int[] matrix = MatrixOf(Settings);
+			// Compared in place: every step, so no copy of the matrix is made.
+			Physics2DSettings settings = Settings;
 			bool matrixChanged = false;
 			for (int i = 0; i < 32; i++)
 			{
-				if (matrix[i] != filteredMatrix[i])
+				int mask = settings.GetLayerCollisionMask(i);
+				if (mask != filteredMatrix[i])
 				{
-					filteredMatrix[i] = matrix[i];
+					filteredMatrix[i] = mask;
 					matrixChanged = true;
 				}
 			}
