@@ -28,3 +28,9 @@
   from the state is taken back by it to go with the transform. The position setter now also holds the angle (and the
   rotation setter the position) until the next step: the other component went on interpolating between the steps
   before while the one set held.
+
+## 2D physics fixes (nightly review, 2026-12-26)
+
+- `Collider2D.IsTouching` / `IsTouchingLayers` read the contacts into their own buffer (`PhysicsScene2D.touchingBuffer`):
+  called from `OnCollisionStay2D` they overwrote the buffer the stay loop was reading, so the collider's remaining stay
+  events that step named the wrong collider and points.

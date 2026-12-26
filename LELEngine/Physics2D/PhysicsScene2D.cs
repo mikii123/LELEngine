@@ -76,6 +76,8 @@ namespace LELEngine
 		private readonly b2CustomFilterFcn customFilter;
 		private readonly QueryState query = new QueryState();
 		private B2ContactData[] contactBuffer = new B2ContactData[16];
+		// GetTouching's own: IsTouching called from OnCollisionStay2D must not overwrite the contacts the stay loop reads.
+		private B2ContactData[] touchingBuffer = new B2ContactData[16];
 		private B2ShapeId[] visitorBuffer = new B2ShapeId[16];
 
 		/// <summary>
@@ -569,10 +571,10 @@ namespace LELEngine
 
 			foreach (B2ShapeId shape in collider.shapes)
 			{
-				int count = ContactsOf(shape);
+				int count = ContactsOf(shape, ref touchingBuffer);
 				for (int i = 0; i < count; i++)
 				{
-					ref B2ContactData data = ref contactBuffer[i];
+					ref B2ContactData data = ref touchingBuffer[i];
 					if (data.manifold.pointCount <= 0)
 					{
 						continue;
@@ -1186,7 +1188,7 @@ namespace LELEngine
 
 				foreach (B2ShapeId shape in collider.shapes.ToArray())
 				{
-					int count = ContactsOf(shape);
+					int count = ContactsOf(shape, ref contactBuffer);
 					for (int i = 0; i < count; i++)
 					{
 						B2ContactData data = contactBuffer[i];
@@ -1248,8 +1250,8 @@ namespace LELEngine
 			}
 		}
 
-		/// <summary>The shape's contacts into <see cref="contactBuffer" />; returns how many.</summary>
-		private int ContactsOf(B2ShapeId shape)
+		/// <summary>The shape's contacts into <paramref name="buffer" /> (grown when too small); returns how many.</summary>
+		private static int ContactsOf(B2ShapeId shape, ref B2ContactData[] buffer)
 		{
 			if (!b2Shape_IsValid(shape))
 			{
@@ -1262,12 +1264,12 @@ namespace LELEngine
 				return 0;
 			}
 
-			if (contactBuffer.Length < capacity)
+			if (buffer.Length < capacity)
 			{
-				contactBuffer = new B2ContactData[Math.Max(capacity, contactBuffer.Length * 2)];
+				buffer = new B2ContactData[Math.Max(capacity, buffer.Length * 2)];
 			}
 
-			return b2Shape_GetContactData(shape, contactBuffer, capacity);
+			return b2Shape_GetContactData(shape, buffer, capacity);
 		}
 
 		/// <summary>Destroyed shapes are remembered for the step after their destruction (when their end events arrive).</summary>
