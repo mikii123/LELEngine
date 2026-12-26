@@ -143,6 +143,13 @@ namespace LELEngine.UIElements
 		public List<TimeValue> transitionDelay;
 		public List<EasingFunction> transitionTimingFunction;
 
+		// One named keyframe animation per element.
+		public string animationName;
+		public TimeValue animationDuration;
+		public TimeValue animationDelay;
+		public EasingMode animationTimingFunction;
+		public float animationIterationCount = 1f;
+
 		/// <summary>Inherited values (shared with the ancestors that did not override them).</summary>
 		public InheritedStyle inherited = InheritedStyle.Default;
 

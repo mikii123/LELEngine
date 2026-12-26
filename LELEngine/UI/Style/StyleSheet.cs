@@ -138,6 +138,9 @@ namespace LELEngine.UIElements
 		#endregion
 	}
 
+	/// <summary>One stop in a named USS animation. Offsets run from zero to one.</summary>
+	internal readonly record struct StyleKeyframe(float Offset, StyleDeclaration[] Declarations);
+
 	/// <summary>Selectors sharing one declaration block.</summary>
 	public sealed class StyleRule
 	{
@@ -169,6 +172,8 @@ namespace LELEngine.UIElements
 		public string name;
 
 		public List<StyleRule> rules = new List<StyleRule>();
+
+		internal readonly Dictionary<string, StyleKeyframe[]> keyframes = new(StringComparer.Ordinal);
 
 		/// <summary>Sheets this one @imports; their rules apply before this sheet's.</summary>
 		public List<StyleSheet> imports = new List<StyleSheet>();
@@ -206,6 +211,7 @@ namespace LELEngine.UIElements
 		public void Reparse(string text)
 		{
 			rules.Clear();
+			keyframes.Clear();
 			imports.Clear();
 			errors.Clear();
 			new StyleSheetParser(this, text).Parse();

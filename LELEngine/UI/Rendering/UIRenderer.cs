@@ -373,7 +373,9 @@ namespace LELEngine.UIElements.Rendering
 			Texture backgroundTexture = style.backgroundImage.texture;
 			if (backgroundTexture != null && backgroundTexture.IsValid)
 			{
-				AddBackgroundImage(element, style, backgroundTexture, backgroundTexture.width, backgroundTexture.height, false, w, h);
+				// Imported textures start at the bottom, UI images and runtime pixel buffers at the top.
+				AddBackgroundImage(element, style, backgroundTexture, backgroundTexture.width, backgroundTexture.height,
+					backgroundTexture is Texture2D { bottomUp: true }, w, h);
 			}
 			else if (style.backgroundImage.renderTexture is LELEngine.Rendering.RenderTexture renderTexture && renderTexture.Gpu != null)
 			{

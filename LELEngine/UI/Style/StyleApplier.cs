@@ -341,6 +341,11 @@ namespace LELEngine.UIElements
 				case StylePropertyId.TransitionDuration: to.transitionDuration = from.transitionDuration; break;
 				case StylePropertyId.TransitionDelay: to.transitionDelay = from.transitionDelay; break;
 				case StylePropertyId.TransitionTimingFunction: to.transitionTimingFunction = from.transitionTimingFunction; break;
+				case StylePropertyId.AnimationName: to.animationName = from.animationName; break;
+				case StylePropertyId.AnimationDuration: to.animationDuration = from.animationDuration; break;
+				case StylePropertyId.AnimationDelay: to.animationDelay = from.animationDelay; break;
+				case StylePropertyId.AnimationTimingFunction: to.animationTimingFunction = from.animationTimingFunction; break;
+				case StylePropertyId.AnimationIterationCount: to.animationIterationCount = from.animationIterationCount; break;
 			}
 		}
 
@@ -457,6 +462,22 @@ namespace LELEngine.UIElements
 				case StylePropertyId.TransitionDelay: return TimeListValue(v, start, count, ref s.transitionDelay);
 				case StylePropertyId.TransitionTimingFunction: return EasingListValue(v, start, count, ref s.transitionTimingFunction);
 
+				// Keyframes
+				case StylePropertyId.AnimationName:
+					if (count != 1 || (v[start].type != StyleValueType.Identifier && !v[start].IsKeyword(StyleKeyword.None))) return false;
+					s.animationName = v[start].text;
+					return true;
+				case StylePropertyId.AnimationDuration:
+					if (count != 1 || !v[start].IsTime || v[start].number < 0f) return false;
+					s.animationDuration = v[start].ToTime();
+					return true;
+				case StylePropertyId.AnimationDelay:
+					if (count != 1 || !v[start].IsTime) return false;
+					s.animationDelay = v[start].ToTime();
+					return true;
+				case StylePropertyId.AnimationTimingFunction: return count == 1 && Enum(v, start, ref s.animationTimingFunction);
+				case StylePropertyId.AnimationIterationCount: return count == 1 && Iterations(v[start], ref s.animationIterationCount);
+
 				// Shorthands
 				case StylePropertyId.Margin: return FourLengths(v, start, count, ref s.marginTop, ref s.marginRight, ref s.marginBottom, ref s.marginLeft, true);
 				case StylePropertyId.Padding: return FourLengths(v, start, count, ref s.paddingTop, ref s.paddingRight, ref s.paddingBottom, ref s.paddingLeft, false);
@@ -465,6 +486,7 @@ namespace LELEngine.UIElements
 				case StylePropertyId.BorderColor: return FourColors(v, start, count, ref s.borderTopColor, ref s.borderRightColor, ref s.borderBottomColor, ref s.borderLeftColor);
 				case StylePropertyId.Flex: return FlexShorthand(v, start, count, s);
 				case StylePropertyId.Transition: return TransitionShorthand(v, start, count, s);
+				case StylePropertyId.Animation: return AnimationShorthand(v, start, count, s);
 				case StylePropertyId.BackgroundPosition: return BackgroundPositionShorthand(v, start, count, s);
 				case StylePropertyId.UnityTextOutline: return TextOutlineShorthand(v, start, count, inherited);
 				case StylePropertyId.All: return false;
@@ -1183,6 +1205,50 @@ namespace LELEngine.UIElements
 			s.transitionDuration = durations;
 			s.transitionDelay = delays;
 			s.transitionTimingFunction = easings;
+			return true;
+		}
+
+		private static bool Iterations(StyleValue value, ref float iterations)
+		{
+			if (value.type == StyleValueType.Identifier && value.text == "infinite") iterations = float.PositiveInfinity;
+			else if (value.type == StyleValueType.Float && value.number >= 0f) iterations = value.number;
+			else return false;
+			return true;
+		}
+
+		private static bool AnimationShorthand(StyleValue[] v, int start, int count, ComputedStyle s)
+		{
+			TimeValue duration = default, delay = default;
+			int times = 0;
+			float iterations = 1f;
+			EasingMode easing = EasingMode.Ease;
+			string name = null;
+			bool hasName = false, hasIterations = false, hasEasing = false;
+			for (int i = start; i < start + count; i++)
+			{
+				StyleValue token = v[i];
+				if (token.IsTime)
+				{
+					if (times == 0 && token.number >= 0f) duration = token.ToTime();
+					else if (times == 1) delay = token.ToTime();
+					else return false;
+					times++;
+				}
+				else if (!hasIterations && Iterations(token, ref iterations)) hasIterations = true;
+				else if (!hasEasing && Enum(v, i, ref easing)) hasEasing = true;
+				else if (!hasName && (token.type == StyleValueType.Identifier || token.IsKeyword(StyleKeyword.None)))
+				{
+					name = token.text;
+					hasName = true;
+				}
+				else return false;
+			}
+
+			s.animationName = name;
+			s.animationDuration = duration;
+			s.animationDelay = delay;
+			s.animationTimingFunction = easing;
+			s.animationIterationCount = iterations;
 			return true;
 		}
 

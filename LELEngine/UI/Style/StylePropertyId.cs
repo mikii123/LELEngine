@@ -101,6 +101,13 @@ namespace LELEngine.UIElements
 		TransitionDelay,
 		TransitionTimingFunction,
 
+		// Keyframe animation
+		AnimationName,
+		AnimationDuration,
+		AnimationDelay,
+		AnimationTimingFunction,
+		AnimationIterationCount,
+
 		// Shorthands (never stored; expanded when applied)
 		Margin,
 		Padding,
@@ -109,6 +116,7 @@ namespace LELEngine.UIElements
 		BorderRadius,
 		Flex,
 		Transition,
+		Animation,
 		BackgroundPosition,
 		UnityTextOutline,
 		All,
@@ -275,6 +283,11 @@ namespace LELEngine.UIElements
 			Add(StylePropertyId.TransitionDuration, "transition-duration", StyleEffect.None);
 			Add(StylePropertyId.TransitionDelay, "transition-delay", StyleEffect.None);
 			Add(StylePropertyId.TransitionTimingFunction, "transition-timing-function", StyleEffect.None);
+			Add(StylePropertyId.AnimationName, "animation-name", StyleEffect.None);
+			Add(StylePropertyId.AnimationDuration, "animation-duration", StyleEffect.None);
+			Add(StylePropertyId.AnimationDelay, "animation-delay", StyleEffect.None);
+			Add(StylePropertyId.AnimationTimingFunction, "animation-timing-function", StyleEffect.None);
+			Add(StylePropertyId.AnimationIterationCount, "animation-iteration-count", StyleEffect.None);
 
 			Add(StylePropertyId.Margin, "margin", L, StyleAnimationKind.None, false, true);
 			Add(StylePropertyId.Padding, "padding", L, StyleAnimationKind.None, false, true);
@@ -283,6 +296,7 @@ namespace LELEngine.UIElements
 			Add(StylePropertyId.BorderRadius, "border-radius", R, StyleAnimationKind.None, false, true);
 			Add(StylePropertyId.Flex, "flex", L, StyleAnimationKind.None, false, true);
 			Add(StylePropertyId.Transition, "transition", StyleEffect.None, StyleAnimationKind.None, false, true);
+			Add(StylePropertyId.Animation, "animation", StyleEffect.None, StyleAnimationKind.None, false, true);
 			Add(StylePropertyId.BackgroundPosition, "background-position", R, StyleAnimationKind.None, false, true);
 			Add(StylePropertyId.UnityTextOutline, "-unity-text-outline", R | I, StyleAnimationKind.None, false, true);
 			Add(StylePropertyId.All, "all", L | T | I, StyleAnimationKind.None, false, true);
@@ -345,6 +359,7 @@ namespace LELEngine.UIElements
 				case StylePropertyId.BorderRadius: return new[] { StylePropertyId.BorderTopLeftRadius, StylePropertyId.BorderTopRightRadius, StylePropertyId.BorderBottomRightRadius, StylePropertyId.BorderBottomLeftRadius };
 				case StylePropertyId.Flex: return new[] { StylePropertyId.FlexGrow, StylePropertyId.FlexShrink, StylePropertyId.FlexBasis };
 				case StylePropertyId.Transition: return new[] { StylePropertyId.TransitionProperty, StylePropertyId.TransitionDuration, StylePropertyId.TransitionTimingFunction, StylePropertyId.TransitionDelay };
+				case StylePropertyId.Animation: return new[] { StylePropertyId.AnimationName, StylePropertyId.AnimationDuration, StylePropertyId.AnimationTimingFunction, StylePropertyId.AnimationDelay, StylePropertyId.AnimationIterationCount };
 				case StylePropertyId.BackgroundPosition: return new[] { StylePropertyId.BackgroundPositionX, StylePropertyId.BackgroundPositionY };
 				case StylePropertyId.UnityTextOutline: return new[] { StylePropertyId.UnityTextOutlineWidth, StylePropertyId.UnityTextOutlineColor };
 				default: return Array.Empty<StylePropertyId>();

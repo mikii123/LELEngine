@@ -164,7 +164,8 @@ namespace LELEngine.UIElements
 				inline.ApplyTo(target, parentStyle);
 			}
 
-			ComputedStyle displayed = panel.transitions.OnStyleChanged(element, displayedOld, oldTarget, target);
+			StyleKeyframe[] frames = target.animationName != null ? FindKeyframes(element, target) : null;
+			ComputedStyle displayed = panel.transitions.OnStyleChanged(element, displayedOld, oldTarget, target, frames, parentStyle);
 			element.computedStyle = displayed;
 
 			StyleEffect effect = StyleDiff.Compute(displayedOld, displayed);
@@ -179,6 +180,24 @@ namespace LELEngine.UIElements
 					element.SendEvent(evt);
 				}
 			}
+		}
+
+		// Like selectors, @keyframes are scoped to this element's sheets, including their imports.
+		// A display:none subtree drops its animations. Showing it starts them together on the panel clock.
+		private StyleKeyframe[] FindKeyframes(VisualElement element, ComputedStyle target)
+		{
+			if (target.animationDuration.value <= 0f || target.animationIterationCount <= 0f || target.display == DisplayStyle.None) return null;
+			for (VisualElement p = element.m_PhysicalParent; p != null; p = p.m_PhysicalParent)
+			{
+				if ((p.transitionState?.target ?? p.computedStyle).display == DisplayStyle.None) return null;
+			}
+
+			for (int i = expandedSheets.Count - 1; i >= 0; i--)
+			{
+				if (expandedSheets[i].keyframes.TryGetValue(target.animationName, out StyleKeyframe[] frames)) return frames;
+			}
+
+			return null;
 		}
 
 		internal static void ApplyEffect(VisualElement element, StyleEffect effect)

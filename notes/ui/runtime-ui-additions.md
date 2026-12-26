@@ -22,6 +22,13 @@ texture read back), see the port's `PORTING.md` "UI".
   href inheritance, objectBoundingBox / userSpaceOnUse), opacities, caps / joins, fill rules; scanline coverage with
   4 sub-scanlines; raster scale clamp(256 / longest side, 1, 8), at most 1024 px; straight-alpha RGBA. Hooked by
   `UIAssets.TextureExtensions` (".svg") and `TextureAssets.LoadForUI`. Not covered: text, clip paths, filters, masks.
+- Asset fields of type `Texture` and `Texture2D` also accept SVG files. They use the same
+  top-down texture and reload cache as a UI url. The editor rasterizes their thumbnails on
+  the thumbnail worker. Keep SVG out of `TextureAssets.ImageExtensions` so it ships as source
+  and skips bitmap import, sprite sheets, cubemaps and volume baking.
+- Background images in `UIRenderer` follow `Texture2D.bottomUp`. Imported images and their
+  baked forms start at the bottom, UI images and runtime pixel buffers start at the top.
+  Supply artwork in its normal orientation in either case.
 - Cameras rendering into textures: `Camera.targetTexture` (a `RenderTexture`, not serialized) and
   `Camera.backgroundColor` (alpha 0 = transparent). `Renderer.RenderFrame` first renders every enabled camera with a
   target through a child `TargetRenderer` of its own (`AddTargetTexturePasses`: shadows, opaque, transparent, post
@@ -152,6 +159,35 @@ texture read back), see the port's `PORTING.md` "UI".
   empty text one line high; `TextGenerator`'s empty path aligns its one caret position like a line of text
   (`AlignX` / `AlignY`, shared with the regular path). Checked in a batch editor: a focused empty 20 px field, caret
   centred to within a pixel; typed text and a masked password unchanged.
+
+## USS keyframes
+
+An element can run one named animation on the panel clock. An example that repeats every
+two seconds with a short delay follows.
+
+```css
+@keyframes pulse {
+    from, to { opacity: 0; }
+    50% { opacity: 1; scale: 1.2; }
+}
+.indicator { animation: pulse 2s linear 100ms infinite; }
+```
+
+- The longhands are `animation-name`, `animation-duration`, `animation-timing-function`,
+  `animation-delay` and `animation-iteration-count`. The defaults are no animation, zero
+  duration, ease, zero delay and one iteration. Negative delays start part way through.
+  A finite animation returns to the ordinary style when it ends.
+- The last matching definition in the element's sheet chain wins, including imports.
+  `KeyframeAnimation` resolves variables and shorthands into separate stops for each
+  interpolable property on style resolution. Missing endpoints use the underlying value.
+  The panel samples those stops through the existing easing and interpolation functions.
+  A running transition on the same property takes precedence. Transforms and opacity
+  leave layout and geometry alone.
+- The panel requests continuous updates only while work remains. Detaching an element or
+  setting `display: none` on it or an ancestor stops the animation. Showing it starts again.
+  Changing a variable keeps the current time. Reparsing the sheet replaces its keyframes.
+  Runtime panel checks cover shared definitions, independent base values, delays, sparse
+  keyframes, variable changes, finite and infinite iteration, hiding and removal.
 
 ## Geometry after a visibility change
 

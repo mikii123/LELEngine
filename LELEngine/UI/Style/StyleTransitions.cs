@@ -4,11 +4,12 @@ using LELEngine.Mathematics;
 
 namespace LELEngine.UIElements
 {
-	/// <summary>Per-element transition state: the style being animated towards and the running interpolations.</summary>
+	/// <summary>One private style for the element's keyframes and transitions, leaving its shared target intact.</summary>
 	internal sealed class StyleTransitionState
 	{
 		public ComputedStyle target;
 		public ComputedStyle animated;
+		public KeyframeAnimation animation;
 		public readonly List<RunningTransition> running = new List<RunningTransition>(4);
 	}
 
@@ -72,24 +73,26 @@ namespace LELEngine.UIElements
 		///     The element's target style changed: starts transitions for the animatable properties that differ and
 		///     returns the style the element shows now (the animated copy, or the new target when nothing animates).
 		/// </summary>
-		public ComputedStyle OnStyleChanged(VisualElement element, ComputedStyle displayedOld, ComputedStyle oldTarget, ComputedStyle newTarget)
+		public ComputedStyle OnStyleChanged(VisualElement element, ComputedStyle displayedOld, ComputedStyle oldTarget,
+			ComputedStyle newTarget, StyleKeyframe[] frames, ComputedStyle parent)
 		{
 			StyleTransitionState state = element.transitionState;
 			bool hasDefinitions = newTarget.HasTransitions;
-			if (!hasDefinitions && state == null)
+			if (!hasDefinitions && frames == null)
 			{
-				return newTarget;
-			}
-
-			if (!hasDefinitions)
-			{
-				Cancel(element);
+				if (state != null) Cancel(element);
 				return newTarget;
 			}
 
 			long now = panel.timeMs;
-			bool anyStarted = false;
-			if (!ReferenceEquals(oldTarget, newTarget))
+			KeyframeAnimation animation = KeyframeAnimation.Resolve(state?.animation, frames, newTarget, parent, now);
+			if (!hasDefinitions && state?.running.Count > 0)
+			{
+				Cancel(element);
+				state = null;
+			}
+
+			if (hasDefinitions && !ReferenceEquals(oldTarget, newTarget))
 			{
 				for (int i = 0; i < animatableProperties.Length; i++)
 				{
@@ -136,7 +139,6 @@ namespace LELEngine.UIElements
 						delayMs = delay * 1000f,
 						easing = easing
 					});
-					anyStarted = true;
 					using (TransitionRunEvent evt = TransitionRunEvent.GetPooled(new StylePropertyName(StylePropertyRegistry.GetName(id)), 0))
 					{
 						evt.target = element;
@@ -145,7 +147,8 @@ namespace LELEngine.UIElements
 				}
 			}
 
-			if (state == null || state.running.Count == 0)
+			if (animation != null) state ??= element.transitionState = new StyleTransitionState();
+			if (state == null || (state.running.Count == 0 && animation == null))
 			{
 				if (state != null)
 				{
@@ -156,11 +159,11 @@ namespace LELEngine.UIElements
 				return newTarget;
 			}
 
+			state.animation = animation;
 			state.target = newTarget;
 			state.animated = newTarget.Clone();
-			state.animated.inherited = newTarget.inherited;
-			bool inheritedAnimated = false;
-			for (int i = 0; i < state.running.Count; i++)
+			bool inheritedAnimated = animation?.AnimatesInherited == true;
+			for (int i = 0; !inheritedAnimated && i < state.running.Count; i++)
 			{
 				if (StylePropertyRegistry.IsInherited(state.running[i].id))
 				{
@@ -174,14 +177,15 @@ namespace LELEngine.UIElements
 				state.animated.inherited = newTarget.inherited.Clone();
 			}
 
-			// Write the current values so the element does not jump before the first Update.
+			// Transitions take precedence over keyframes on the same property.
+			animation?.Sample(state.animated, now);
 			for (int i = 0; i < state.running.Count; i++)
 			{
 				RunningTransition run = state.running[i];
 				StyleAnimation.Set(state.animated, run.id, Interpolate(run, Progress(run, now)));
 			}
 
-			if (anyStarted && !animating.Contains(element))
+			if ((state.running.Count > 0 || animation is { Finished: false }) && !animating.Contains(element))
 			{
 				animating.Add(element);
 			}
@@ -189,7 +193,7 @@ namespace LELEngine.UIElements
 			return state.animated;
 		}
 
-		/// <summary>Advances every running transition to the current time.</summary>
+		/// <summary>Advances keyframes and transitions to the panel's current time.</summary>
 		public void Update(long nowMs)
 		{
 			if (animating.Count == 0)
@@ -215,7 +219,7 @@ namespace LELEngine.UIElements
 					continue;
 				}
 
-				StyleEffect effect = StyleEffect.None;
+				StyleEffect effect = state.animation?.Sample(state.animated, nowMs) ?? StyleEffect.None;
 				for (int i = state.running.Count - 1; i >= 0; i--)
 				{
 					if (element.transitionState != state)
@@ -266,10 +270,11 @@ namespace LELEngine.UIElements
 					continue;
 				}
 
-				if (element.transitionState == state && state.running.Count == 0)
+				if (element.transitionState == state && state.running.Count == 0 && state.animation is not { Finished: false })
 				{
 					element.computedStyle = state.target;
-					element.transitionState = null;
+					// Keep a completed animation's start time across unrelated style changes.
+					if (state.animation == null) element.transitionState = null;
 					// By identity: a callback may have moved it in the list.
 					animating.Remove(element);
 				}

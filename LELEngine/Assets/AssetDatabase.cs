@@ -915,8 +915,8 @@ namespace LELEngine
 			RegisterAssetType(typeof(Mesh), ModelAssets.Extensions, (type, path, sub) => ModelAssets.LoadMesh(path, sub));
 			RegisterAssetType(typeof(Shaders.Material), new[] { ".material" }, (type, path, sub) => InternalStorage.GetOrCreateMaterial(path));
 			RegisterAssetType(typeof(Shaders.ShaderProgram), new[] { ".shader" }, (type, path, sub) => InternalStorage.GetOrCreateShader(path));
-			RegisterAssetType(typeof(Texture), TextureAssets.ImageExtensions, TextureAssets.Load);
-			RegisterAssetType(typeof(Texture2D), TextureAssets.ImageExtensions, TextureAssets.Load);
+			RegisterAssetType(typeof(Texture), TextureAssets.Texture2DExtensions, TextureAssets.Load);
+			RegisterAssetType(typeof(Texture2D), TextureAssets.Texture2DExtensions, TextureAssets.Load);
 			RegisterAssetType(typeof(Texture3D), TextureAssets.ImageExtensions, TextureAssets.Load);
 			RegisterAssetType(typeof(Cubemap), TextureAssets.ImageExtensions, TextureAssets.Load);
 			RegisterAssetType(typeof(Sprite), TextureAssets.ImageExtensions, TextureAssets.Load);

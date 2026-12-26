@@ -62,7 +62,7 @@ namespace LELEngine.Editor
 			gpu = null;
 			uv0 = NVector2.Zero;
 			uv1 = NVector2.One;
-			if (assetPath == null || !TextureAssets.IsImageFile(assetPath))
+			if (!TextureAssets.IsImageFile(assetPath) && !TextureAssets.IsVectorImage(assetPath))
 			{
 				return false;
 			}
@@ -205,8 +205,7 @@ namespace LELEngine.Editor
 				ImageData image = ReadCached(cacheFile, thumbnail.Stamp);
 				if (image == null)
 				{
-					ImageData decoded = TextureAssets.Decode(file, false);
-					image = Shrink(decoded.IsHdr ? decoded.ToLdr() : decoded);
+					image = Shrink(TextureAssets.DecodeForUI(file, null, file));
 					WriteCached(cacheFile, thumbnail.Stamp, image);
 				}
 

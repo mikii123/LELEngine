@@ -349,6 +349,9 @@ namespace LELEngine
 
 		public static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".gif", ".psd", ".hdr" };
 
+		// SVGs are UI textures. They keep their vector source in a build and have no bitmap importer.
+		internal static readonly string[] Texture2DExtensions = [.. ImageExtensions, ".svg"];
+
 		/// <summary>Raised when a reimport had to replace the texture object (its shape changed): holders swap their references.</summary>
 		public static event Action<string, Texture, Texture> TextureReplaced;
 
@@ -402,6 +405,11 @@ namespace LELEngine
 		/// <summary>Asset loader: the texture of the file as its imported shape, or one of its sprites.</summary>
 		public static object Load(Type type, string assetPath, string subAsset)
 		{
+			if (IsVectorImage(assetPath))
+			{
+				return subAsset == null && (type == typeof(Texture) || type == typeof(Texture2D)) ? LoadTexture(assetPath) : null;
+			}
+
 			Entry entry = GetOrLoad(assetPath);
 			if (entry == null)
 			{
@@ -447,8 +455,16 @@ namespace LELEngine
 		/// <summary>The texture of an image file as imported (any shape), or null.</summary>
 		public static Texture LoadTexture(string assetPath)
 		{
+			if (IsVectorImage(assetPath))
+			{
+				string key = Normalize(assetPath);
+				return LoadForUI(AssetDatabase.ToAbsolute(key), key);
+			}
+
 			return GetOrLoad(assetPath)?.Texture;
 		}
+
+		internal static bool IsVectorImage(string path) => path != null && path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
 
 		/// <summary>The sprites of an image file (Multiple mode), or the single sprite.</summary>
 		public static IReadOnlyList<Sprite> LoadSprites(string assetPath)
@@ -1227,10 +1243,10 @@ namespace LELEngine
 		}
 
 		/// <summary>A UI image: vector images rasterized (see SvgRasterizer), the rest decoded as they are, in LDR.</summary>
-		private static ImageData DecodeForUI(string absolute, byte[] file, string name)
+		internal static ImageData DecodeForUI(string absolute, byte[] file, string name)
 		{
-			ImageData image = string.Equals(Path.GetExtension(absolute), ".svg", StringComparison.OrdinalIgnoreCase)
-				? SvgRasterizer.Rasterize(System.Text.Encoding.UTF8.GetString(file), name)
+			ImageData image = IsVectorImage(absolute)
+				? SvgRasterizer.Rasterize(file == null ? File.ReadAllText(absolute) : System.Text.Encoding.UTF8.GetString(file), name)
 				: Decode(absolute, false, file);
 			return image.IsHdr ? image.ToLdr() : image;
 		}

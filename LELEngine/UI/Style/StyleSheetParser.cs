@@ -152,10 +152,15 @@ namespace LELEngine.UIElements
 
 		private void ParseAtRule()
 		{
-			int start = position;
 			position++;
 			string name = ReadIdentifier();
 			SkipWhitespaceAndComments();
+			if (string.Equals(name, "keyframes", StringComparison.OrdinalIgnoreCase))
+			{
+				ParseKeyframes();
+				return;
+			}
+
 			if (string.Equals(name, "import", StringComparison.OrdinalIgnoreCase))
 			{
 				int end = text.IndexOf(';', position);
@@ -209,6 +214,74 @@ namespace LELEngine.UIElements
 				}
 				else if (c == ';' && depth == 0) break;
 				else if (c == '\n') line++;
+			}
+		}
+
+		private void ParseKeyframes()
+		{
+			string name = ReadIdentifier();
+			SkipWhitespaceAndComments();
+			if (name.Length == 0 || position >= text.Length || text[position] != '{')
+			{
+				Error("Expected @keyframes name { ... }");
+				return;
+			}
+
+			position++;
+			var frames = new List<StyleKeyframe>();
+			var offsets = new List<float>();
+			while (true)
+			{
+				SkipWhitespaceAndComments();
+				if (position >= text.Length)
+				{
+					Error("Unclosed @keyframes " + name);
+					return;
+				}
+
+				if (text[position] == '}')
+				{
+					position++;
+					sheet.keyframes[name] = frames.ToArray();
+					return;
+				}
+
+				offsets.Clear();
+				while (position < text.Length)
+				{
+					char c = text[position];
+					if (char.IsDigit(c) || c == '.')
+					{
+						StyleValue offset = ReadNumber();
+						if (offset.unit == StyleUnit.Percent && offset.number >= 0f && offset.number <= 100f)
+							offsets.Add(offset.number / 100f);
+						else Error("Expected a percentage between 0% and 100%");
+					}
+					else
+					{
+						string stop = ReadIdentifier();
+						if (stop == "from") offsets.Add(0f);
+						else if (stop == "to") offsets.Add(1f);
+						else Error("Expected from, to or a percentage");
+					}
+
+					SkipWhitespaceAndComments();
+					if (position >= text.Length || text[position] != ',') break;
+					position++;
+					SkipWhitespaceAndComments();
+				}
+
+				if (position >= text.Length || text[position] != '{')
+				{
+					Error("Expected '{' after keyframe offset");
+					return;
+				}
+
+				position++;
+				var declarations = new List<StyleDeclaration>();
+				ParseDeclarations(declarations, true);
+				StyleDeclaration[] block = declarations.ToArray();
+				foreach (float offset in offsets) frames.Add(new StyleKeyframe(offset, block));
 			}
 		}
 

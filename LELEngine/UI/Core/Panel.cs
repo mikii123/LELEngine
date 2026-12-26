@@ -70,7 +70,7 @@ namespace LELEngine.UIElements
 		/// <summary>Time of the last update, in milliseconds (transitions and schedulers run on it).</summary>
 		public long timeMs { get; private set; }
 
-		/// <summary>Transitions or scheduled callbacks are running: the panel changes without input (on-demand hosts keep rendering).</summary>
+		/// <summary>Keyframes, transitions or scheduled callbacks can change the panel without input.</summary>
 		public bool needsContinuousUpdate => transitions.activeCount > 0 || activeSchedulers.Count > 0;
 
 		/// <summary>Pointer capture state of this panel.</summary>
