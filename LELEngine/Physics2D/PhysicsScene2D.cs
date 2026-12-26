@@ -252,10 +252,13 @@ namespace LELEngine
 				DetachCollider(collider);
 			}
 
-			// Box2D destroys the joints on the body with it; they come back when both bodies exist again.
+			// Box2D destroys the joints on the body with it; they come back when both bodies exist again. The joint's own
+			// object compared too: a Rigidbody2D destroyed alone is already dead here, so attachedRigidbody no longer finds it
+			// and the joint kept the id of the joint Box2D destroyed.
 			foreach (Joint2D joint in joints)
 			{
-				if (joint.hasJoint && (joint.attachedRigidbody == rigidbody || joint.connectedBody == rigidbody))
+				if (joint.hasJoint && (ReferenceEquals(joint.gameObject, rigidbody.gameObject) || joint.attachedRigidbody == rigidbody
+						|| joint.connectedBody == rigidbody))
 				{
 					b2DestroyJoint(joint.joint, true);
 					joint.joint = default;

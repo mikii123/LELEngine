@@ -34,3 +34,7 @@
 - `Collider2D.IsTouching` / `IsTouchingLayers` read the contacts into their own buffer (`PhysicsScene2D.touchingBuffer`):
   called from `OnCollisionStay2D` they overwrote the buffer the stay loop was reading, so the collider's remaining stay
   events that step named the wrong collider and points.
+- A `Rigidbody2D` destroyed on its own (not its object) takes its object's joints' Box2D joints down with it
+  (`RemoveRigidbody` matches the joint's object too): `attachedRigidbody` skips the dead component, so the joint was
+  skipped, Box2D destroyed its joint with the body, and the `Joint2D` kept the dead id (motor or break settings, the
+  reaction getters used it).
