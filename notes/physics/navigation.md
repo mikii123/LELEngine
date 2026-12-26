@@ -255,3 +255,7 @@
 - The hitch profiler separates background linking, base registration and settling (including the second
   handoff). It reports checked tiles, reused cuts and actual rebuild requests. The older count labelled
   every dirty tile as rebuilt even when the tile went straight back to its base.
+- The alternate world replaces the base only when an enabled obstacle that carves is registered
+  (`Prepared.UseInitialCuts`, nightly review 2026-12-26): obstacles that only steer avoidance register with the carver
+  too, and with only those the handoff was made for `Settle` to put every cut tile back to its base (and every agent's
+  polygon reference went stale with the fresh salts for nothing).

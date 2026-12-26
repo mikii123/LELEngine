@@ -463,11 +463,27 @@ namespace LELEngine.Navigation
 
 			internal void UseInitialCuts(Scene scene)
 			{
-				if (initial != null && installedVersion == NavMesh.World.Version && NavMesh.Carver.Obstacles.Count > 0
+				if (initial != null && installedVersion == NavMesh.World.Version && AnyCarving()
 					&& initial.MatchesAsset(scene.Settings?.Navigation?.NavMesh))
 				{
 					initial.Install(scene);
 				}
+			}
+
+			// Obstacles that only steer avoidance register with the carver too: with none that carves, the second world
+			// would only be handed over for Settle to put every cut tile back to its base.
+			private static bool AnyCarving()
+			{
+				IReadOnlyList<NavMeshObstacle> obstacles = NavMesh.Carver.Obstacles;
+				for (int i = 0; i < obstacles.Count; i++)
+				{
+					if (obstacles[i].carving && obstacles[i].isActiveAndEnabled)
+					{
+						return true;
+					}
+				}
+
+				return false;
 			}
 		}
 
