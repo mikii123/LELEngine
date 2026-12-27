@@ -25,4 +25,16 @@
     <ProjectReference Include="..\LELEngine\LELEngine.csproj" />
   </ItemGroup>
 
+  <!-- What of the .NET runtime a game never uses stays out of the self-contained player, its deps file included: the
+       debugger's libraries, the reader of Windows PDBs, the crash dump tool and the garbage collectors only an
+       environment variable switches to. Assemblies all stay: a game's scripts are compiled after the player is. -->
+  <Target Name="LeaveOutRuntimeTools" AfterTargets="ResolveRuntimePackAssets">
+    <ItemGroup>
+      <RuntimeTool Include="@(RuntimePackAsset)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^(lib)?(mscordaccore.*|mscordbi|clrgc|clrgcexp|createdump|Microsoft\.DiaSymReader\.Native\..*)$'))" />
+      <RuntimePackAsset Remove="@(RuntimeTool)" />
+      <!-- The SDK has listed them for copying by now. -->
+      <ReferenceCopyLocalPaths Remove="@(RuntimeTool)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

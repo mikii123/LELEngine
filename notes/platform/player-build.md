@@ -1,3 +1,31 @@
+## The build's folder (2026-12-27)
+
+The user's ask: check what a build ships for junk and tidy its folder ("jest tam pierdylion dllek"): 235 files lay next
+to the executable.
+
+- Layout: `<Name>.exe`, `Data/` (the assets), `NOTICE.txt` and `Licenses/`, and `Bin/` (`GameBuilder.BinariesFolder`)
+  with everything that runs: the player, the engine, .NET, native libraries, `Shaders/`, `BuiltinAssets/`, `Game.dll`,
+  boot.json, ProjectSettings.asset, Splash.bmp. Player.log is written next to the executable, as before (the folder
+  that holds the data folder is the game's).
+- How: the .NET app host holds the path of the assembly it starts in a zero-filled buffer of 1024 bytes; `AppHost.Redirect`
+  writes `Bin\LELEngine.Player.dll` there (`/` in a Linux host). .NET takes the assembly's folder as the app's, so
+  `AppContext.BaseDirectory` is `Bin/` and nothing else had to learn the layout; boot.json's `DataFolder` is `../Data`.
+  A macOS host is signed at its publish and would not start changed: such a build keeps the old layout.
+- A build into an existing folder deletes its `Bin/` (when a player is in it) and `Data/`; `PlayerFiles.RemoveLoosePlayer`
+  takes away an old layout's files by the deps file that lies there and by name, other files in the folder stay.
+- Junk found and stopped: `CopyPlayer` (a development editor's `Player/`) and the self-contained publish only ever added
+  files, so assemblies of packages the engine had dropped a month before still shipped in framework-dependent builds; both now remove what
+  the player no longer has. `LELEngine.dll.config` (a template's App.config) is gone. The .NET runtime's debugger libraries,
+  PDB reader, crash dump tool and spare garbage collectors stay out of the self-contained player and its deps file
+  (`LeaveOutRuntimeTools`, 7 files, 7.4 MB; the SDK lists them twice, `ReferenceCopyLocalPaths` too). A portable player's native
+  libraries of other platforms (`runtimes/`) are not shipped.
+- Left in on purpose: about 110 .NET assemblies (18 MB) nothing references. A game's scripts are compiled after the player and
+  .NET loads some assemblies by name, so a wrong guess is a crash in a rare path.
+- Checked on Windows: a large game with scripts (ReadyToRun, built over an old-layout build, then run: menu frame looked at, another
+  scene loaded), a scratch project framework-dependent, then self-contained Debug into the same folder, then over an old
+  layout with a file of the user's in it (kept). An editor published for linux-x64 with win-x64 players has clean
+  players. Not run: a build made by the Linux editor, a Linux player.
+
 ## Player build output
 
 - The build's scenes (`ProjectInfo.BuildScenes`, Project Settings > Build "Scenes in the build") change only by that

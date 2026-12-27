@@ -174,9 +174,129 @@ namespace LELEngine.Editor
 			}
 		}
 
+		/// <summary>
+		///     Deletes from <paramref name="output" /> the player of an earlier build that lies next to the executable (all
+		///     builds did until the binaries got their own folder): the files its deps file names, those of the players here,
+		///     the player's folders and <paramref name="gameFiles" />. The licenses stay where they are.
+		/// </summary>
+		public static void RemoveLoosePlayer(string output, IEnumerable<string> gameFiles, Action<string> log)
+		{
+			if (!IsPlayer(output))
+			{
+				return;
+			}
+
+			var stale = new HashSet<string>(HostLibraries, StringComparer.OrdinalIgnoreCase);
+			stale.UnionWith(gameFiles);
+			stale.UnionWith(DependencyFiles(output));
+			foreach (string player in new[] { FrameworkDependentFolder, SelfContainedFolder })
+			{
+				if (IsPlayer(player))
+				{
+					foreach (string file in Directory.GetFiles(player))
+					{
+						stale.Add(Path.GetFileName(file));
+					}
+				}
+			}
+
+			int removed = 0;
+			foreach (string name in stale)
+			{
+				if (IsNotice(name))
+				{
+					continue;
+				}
+
+				// An assembly's configuration file goes with it.
+				foreach (string file in new[] { Path.Combine(output, name), Path.Combine(output, name + ".config") })
+				{
+					if (File.Exists(file))
+					{
+						File.Delete(file);
+						removed++;
+					}
+				}
+			}
+
+			foreach (string name in new[] { "Shaders", "BuiltinAssets", RuntimesFolder })
+			{
+				string folder = Path.Combine(output, name);
+				if (Directory.Exists(folder))
+				{
+					removed += Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length;
+					Directory.Delete(folder, true);
+				}
+			}
+
+			log($"Removed {removed} files of an earlier build from next to the executable.");
+		}
+
+		/// <summary>The notices a game ships in sight, next to its executable: the engine's NOTICE.txt and Licenses/.</summary>
+		public static bool IsNotice(string relative)
+		{
+			return string.Equals(relative, "NOTICE.txt", StringComparison.OrdinalIgnoreCase) || IsUnder(relative, "Licenses");
+		}
+
+		/// <summary>
+		///     Whether a file of a portable player (`dotnet build`'s Player/) is a native library of another platform than
+		///     the one its app host runs on, this machine's.
+		/// </summary>
+		public static bool IsForOtherPlatform(string relative)
+		{
+			if (!IsUnder(relative, RuntimesFolder))
+			{
+				return false;
+			}
+
+			string platform = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[1];
+			string own = RuntimeInformation.RuntimeIdentifier;
+			// "win-x64", or one it falls back to: "win", "unix", "any".
+			return !string.Equals(platform, own, StringComparison.OrdinalIgnoreCase) && platform.Contains('-');
+		}
+
 		#endregion
 
 		#region PrivateMethods
+
+		private const string RuntimesFolder = "runtimes";
+
+		private static bool IsUnder(string relative, string folder)
+		{
+			return relative.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <summary>The names of the assemblies and native libraries the deps file of the player in <paramref name="folder" /> lists.</summary>
+		private static IEnumerable<string> DependencyFiles(string folder)
+		{
+			var names = new List<string>();
+			try
+			{
+				using JsonDocument deps = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, AssemblyName + ".deps.json")));
+				foreach (JsonProperty target in deps.RootElement.GetProperty("targets").EnumerateObject())
+				{
+					foreach (JsonProperty library in target.Value.EnumerateObject())
+					{
+						foreach (string kind in new[] { "runtime", "native" })
+						{
+							if (library.Value.TryGetProperty(kind, out JsonElement files))
+							{
+								foreach (JsonProperty file in files.EnumerateObject())
+								{
+									names.Add(Path.GetFileName(file.Name));
+								}
+							}
+						}
+					}
+				}
+			}
+			catch (Exception e) when (e is IOException || e is JsonException || e is KeyNotFoundException || e is InvalidOperationException || e is UnauthorizedAccessException)
+			{
+				// Unreadable: the files of this editor's players go all the same.
+			}
+
+			return names;
+		}
 
 		private static bool IsPlayer(string folder)
 		{
@@ -264,6 +384,12 @@ namespace LELEngine.Editor
 			};
 			start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
 			start.Environment["DOTNET_NOLOGO"] = "1";
+
+			// Emptied first: a publish leaves the files of an earlier one, and builds ship every file of the folder.
+			if (Directory.Exists(SelfContainedFolder))
+			{
+				Directory.Delete(SelfContainedFolder, true);
+			}
 
 			var output = new List<string>();
 			using (var process = new Process { StartInfo = start })

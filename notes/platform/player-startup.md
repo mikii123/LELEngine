@@ -1,6 +1,7 @@
 ## Player startup and splash screen
 
-- `LELEngine.Player/Program.cs`: boot.json (source-generated STJ, `BootConfigJson`), the window opens hidden without
+- `LELEngine.Player/Program.cs`: boot.json (source-generated STJ, `BootConfigJson`; next to LELEngine.Player.dll, a
+  build's `Bin/`, its paths relative to that folder; Player.log goes next to the executable), the window opens hidden without
   its renderer (`GameWindowOptions`), `Window.Show` puts the splash screen up as the first image (cloaked by DWM
   until presented: a swap on a hidden window is dropped and the window shows white), then `GameLoader` loads on a
   background thread: asset index, project settings and Game.dll while the window opens, then (the main thread hands

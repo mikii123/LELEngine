@@ -76,8 +76,9 @@
   (`CopyPlayer`, without `bin/.../<rid>/` and `publish/`); a development editor publishes `PlayerSelfContained/` from
   the sources (path in the `LELEngine.PlayerProject` assembly metadata, absent when publishing) the first time a build
   asks for it and again when `Player/` changed (`PlayerSelfContained.stamp`). Project setting `BuildSelfContained`
-  (Project.json, Build tab "Self-contained", batch `-selfContained [true|false]`) picks the player (`PlayerFiles`);
-  a build deletes the other player's files from the output first. `GameBuilder` renames the player's app host
+  (Project.json, Build tab "Self-contained", batch `-selfContained [true|false]`) picks the player (`PlayerFiles`).
+  A build's folder holds the executable, `Data/`, `NOTICE.txt`, `Licenses/` and `Bin/` with everything that runs
+  (`notes/platform/player-build.md`, "The build's folder"). `GameBuilder` renames the player's app host
   (`LELEngine.Player.exe`, or `LELEngine.Player` for a Linux / macOS player) to the game's name. A player published
   with a runtime identifier is compiled ahead of time (ReadyToRun, 2026-11-19: the publish restores the SDK's
   crossgen package from NuGet once, and an editor's publish copies it to `Crossgen/` next to the editor); the project's
@@ -104,7 +105,8 @@
 - `notes/platform/player-build.md`: the build's scenes only by the Build settings' list (a saved scene no longer joins
   it, 2026-12-21); what `GameBuilder` ships (`BuildDependencies`), always included shaders, batch builds;
   a build's memory (images' headers only in a run that draws nothing), JSON without types converted by the classes
-  (2026-12-19).
+  (2026-12-19); the build's folder (2026-12-27): the executable, `Data/`, `Licenses/` and everything that runs in
+  `Bin/` (`AppHost`), no stale or debugger files in the players.
 - `notes/platform/build-preprocess.md`: the editor scripts' build steps (`IPreprocessBuild`): run before a build, they
   ship changed copies of assets (`BuildPreprocess.Edit`) while the project's own stay as they are.
 - `notes/platform/frame-pacing-vsync.md`: frame pacing and vsync (a game's "stuttering", 2026-11-12); since 2026-12-14

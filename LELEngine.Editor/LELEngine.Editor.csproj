@@ -51,6 +51,13 @@
       <PlayerFiles Include="..\LELEngine.Player\bin\$(Configuration)\$(TargetFramework)\**\*" Exclude="..\LELEngine.Player\bin\$(Configuration)\$(TargetFramework)\win-*\**;..\LELEngine.Player\bin\$(Configuration)\$(TargetFramework)\linux-*\**;..\LELEngine.Player\bin\$(Configuration)\$(TargetFramework)\osx-*\**;..\LELEngine.Player\bin\$(Configuration)\$(TargetFramework)\publish\**" />
     </ItemGroup>
     <Copy SourceFiles="@(PlayerFiles)" DestinationFiles="@(PlayerFiles->'$(OutDir)Player\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <!-- What the player no longer has (a package or a file taken out of the engine) goes from the copy too: game builds
+         ship every file of it. -->
+    <ItemGroup>
+      <StalePlayerFiles Include="$(OutDir)Player\**\*" />
+      <StalePlayerFiles Remove="@(PlayerFiles->'$(OutDir)Player\%(RecursiveDir)%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <Delete Files="@(StalePlayerFiles)" />
   </Target>
 
   <!-- Publish: the players are published next to the editor, so one `dotnet publish` gives an editor ready to build

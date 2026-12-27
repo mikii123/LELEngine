@@ -6,7 +6,8 @@ namespace LELEngine
 {
 	/// <summary>
 	///     boot.json of a game build, read by LELEngine.Player: where the assets are, which assembly holds the game
-	///     scripts, the first scene and the window. Written by the editor's build pipeline.
+	///     scripts, the first scene and the window. Written by the editor's build pipeline. It lies next to
+	///     LELEngine.Player.dll (a build's Bin/ folder), and its paths are relative to that folder.
 	/// </summary>
 	public sealed class BootConfig
 	{
@@ -14,16 +15,16 @@ namespace LELEngine
 
 		public const string FileName = "boot.json";
 
-		/// <summary>Asset root relative to the executable.</summary>
+		/// <summary>Asset root ("../Data" in a build with a Bin/ folder); the folder that holds it is the game's, with the executable and Player.log.</summary>
 		public string DataFolder { get; set; } = "Data";
 
-		/// <summary>Game scripts assembly relative to the executable (null: no scripts).</summary>
+		/// <summary>Game scripts assembly (null: no scripts).</summary>
 		public string GameAssembly { get; set; } = "Game.dll";
 
 		/// <summary>Asset path (relative to the data folder) of the scene loaded at startup.</summary>
 		public string StartScene { get; set; }
 
-		/// <summary>The project's settings document relative to the executable (physics, lighting quality; see <see cref="LELEngine.ProjectSettings" />).</summary>
+		/// <summary>The project's settings document (physics, lighting quality; see <see cref="LELEngine.ProjectSettings" />).</summary>
 		public string ProjectSettings { get; set; } = LELEngine.ProjectSettings.FileName;
 
 		public string Title { get; set; } = "LELEngine";
@@ -83,7 +84,7 @@ namespace LELEngine
 		/// <summary>Background color, display RGB 0..1.</summary>
 		public float[] BackgroundColor { get; set; } = { 0f, 0f, 0f };
 
-		/// <summary>The logo composited over the background color: an uncompressed 24-bit BMP relative to the executable (null: no logo).</summary>
+		/// <summary>The logo composited over the background color: an uncompressed 24-bit BMP next to boot.json (null: no logo).</summary>
 		public string Image { get; set; }
 
 		/// <summary>The image fits into this fraction of the window's width and height.</summary>

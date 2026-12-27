@@ -44,24 +44,36 @@ namespace LELEngine.Editor
 	///     Produces a runnable game folder:
 	///     <code>
 	///     Output/
-	///       &lt;Name&gt;.exe + LELEngine.Player.dll, engine and BRUTAL assemblies, native GLFW and GLAD (runtimes/), and the
-	///                         .NET runtime when the build is self-contained (see <see cref="PlayerFiles" />)
-	///       Shaders/Engine/   engine shader library
-	///       Game.dll          the scripts, compiled in the chosen configuration
+	///       &lt;Name&gt;.exe        starts Bin/LELEngine.Player.dll (<see cref="AppHost" />)
+	///       NOTICE.txt, Licenses/
 	///       Data/             the assets the build uses, with their .meta files: the scenes, everything in Resources
 	///                         folders and what those use (<see cref="BuildDependencies" />; Library/BuildReport.txt
 	///                         lists what went in and what was left out). Documents binary, models imported, images
 	///                         baked to KTX, models' GI distance fields next to them (.sdf)
-	///       ProjectSettings.asset  physics and lighting quality (binary)
-	///       Splash.bmp        the splash screen's logo baked over its background color (when it has one)
-	///       boot.json         start scene, window title, graphics API, splash screen
+	///       Bin/              the player, engine and BRUTAL assemblies, the native libraries, and the .NET runtime when
+	///                         the build is self-contained (see <see cref="PlayerFiles" />)
+	///         Shaders/Engine/        engine shader library
+	///         Game.dll               the scripts, compiled in the chosen configuration
+	///         ProjectSettings.asset  physics and lighting quality (binary)
+	///         Splash.bmp             the splash screen's logo baked over its background color (when it has one)
+	///         boot.json              start scene, window title, graphics API, splash screen
 	///     </code>
+	///     A macOS player's executable cannot be pointed at another folder: what is in Bin/ lies next to it there.
 	///     Runs on a background thread; <paramref name="log" /> is called from it. The editor scripts' build steps
 	///     (<see cref="IPreprocessBuild" />) ran before it, on the main thread (<see cref="BuildPreprocess.Run" />): the
 	///     assets they changed ship as their copies (<see cref="BuildSettings.EditedDocuments" />).
 	/// </summary>
 	internal static class GameBuilder
 	{
+		#region PublicFields
+
+		/// <summary>The folder of a build with everything that runs: the player, the engine, .NET, the scripts, the boot configuration.</summary>
+		public const string BinariesFolder = "Bin";
+
+		public const string DataFolder = "Data";
+
+		#endregion
+
 		#region PublicMethods
 
 		public static bool Build(ProjectInfo project, BuildSettings settings, Action<string> log)
@@ -132,22 +144,46 @@ namespace LELEngine.Editor
 
 			// 2. Player and engine.
 			log(settings.SelfContained ? $"Copying the player (self-contained, {PlayerFiles.SelfContainedRuntime})..." : "Copying the player (framework-dependent)...");
-			PlayerFiles.RemoveOtherPlayer(output, playerSource, log);
 			// The player's app host: LELEngine.Player.exe on Windows, LELEngine.Player (no extension) when it was
 			// published for Linux or macOS (the editor's PlayerRuntimeIdentifier).
 			string host = File.Exists(Path.Combine(playerSource, PlayerFiles.AssemblyName + ".exe")) ? PlayerFiles.AssemblyName + ".exe" : PlayerFiles.AssemblyName;
 			string executable = ProjectGenerator.ProjectName(project) + Path.GetExtension(host);
+			bool ownFolder = AppHost.CanRedirect(Path.Combine(playerSource, host));
+			string binaries = ownFolder ? Path.Combine(output, BinariesFolder) : output;
+			if (ownFolder)
+			{
+				PlayerFiles.RemoveLoosePlayer(output, new[]
+				{
+					ProjectGenerator.AssemblyName + ".dll", ProjectGenerator.AssemblyName + ".pdb", BootConfig.FileName, ProjectSettings.FileName, SplashScreen.ImageFileName
+				}, log);
+				if (File.Exists(Path.Combine(binaries, PlayerFiles.AssemblyName + ".dll")))
+				{
+					// An earlier build's: whatever this one does not have must not stay.
+					Directory.Delete(binaries, true);
+				}
+			}
+			else
+			{
+				PlayerFiles.RemoveOtherPlayer(output, playerSource, log);
+			}
+
 			foreach (string file in Directory.GetFiles(playerSource, "*", SearchOption.AllDirectories))
 			{
 				string relative = Path.GetRelativePath(playerSource, file);
-				if (relative.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) && settings.Release)
+				if (relative.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) && settings.Release || PlayerFiles.IsForOtherPlatform(relative))
 				{
 					continue;
 				}
 
 				// The executable takes the game's name; it still starts LELEngine.Player.dll.
-				string target = string.Equals(relative, host, StringComparison.Ordinal) ? executable : relative;
-				Copy(file, Path.Combine(output, target));
+				string target = string.Equals(relative, host, StringComparison.Ordinal) ? Path.Combine(output, executable)
+					: Path.Combine(PlayerFiles.IsNotice(relative) ? output : binaries, relative);
+				Copy(file, target);
+			}
+
+			if (ownFolder)
+			{
+				AppHost.Redirect(Path.Combine(output, executable), PlayerFiles.AssemblyName + ".dll", BinariesFolder);
 			}
 
 			// 3. Scripts (and the packages they use).
@@ -157,12 +193,12 @@ namespace LELEngine.Editor
 				{
 					string name = Path.GetFileName(file);
 					bool symbols = name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase);
-					if ((symbols && settings.Release) || File.Exists(Path.Combine(output, name)) && !name.StartsWith(ProjectGenerator.AssemblyName + ".", StringComparison.OrdinalIgnoreCase))
+					if ((symbols && settings.Release) || File.Exists(Path.Combine(binaries, name)) && !name.StartsWith(ProjectGenerator.AssemblyName + ".", StringComparison.OrdinalIgnoreCase))
 					{
 						continue;
 					}
 
-					Copy(file, Path.Combine(output, name));
+					Copy(file, Path.Combine(binaries, name));
 				}
 
 				// 3b. Compile Ahead Of Time (the build setting): the scripts are compiled for the player's platform, as the
@@ -171,7 +207,7 @@ namespace LELEngine.Editor
 				if (settings.ReadyToRun)
 				{
 					string scriptsAssembly = ProjectGenerator.AssemblyName + ".dll";
-					string error = ReadyToRunCompiler.Compile(Path.Combine(scriptsOutput, scriptsAssembly), Path.Combine(output, scriptsAssembly), output, playerSource, log);
+					string error = ReadyToRunCompiler.Compile(Path.Combine(scriptsOutput, scriptsAssembly), Path.Combine(binaries, scriptsAssembly), binaries, playerSource, log);
 					if (error != null)
 					{
 						log("Error: " + error + " Nothing more was written (Compile Ahead Of Time is on in the build settings).");
@@ -234,7 +270,7 @@ namespace LELEngine.Editor
 			}
 
 			log("Copying assets...");
-			string data = Path.Combine(output, "Data");
+			string data = Path.Combine(output, DataFolder);
 			if (Directory.Exists(data))
 			{
 				// Files of an earlier build the scenes no longer use must not stay loadable.
@@ -388,7 +424,7 @@ namespace LELEngine.Editor
 			}
 
 			// 5. Project settings (physics, lighting quality), binary like the assets; the defaults when the project has none.
-			string projectSettingsTarget = Path.Combine(output, ProjectSettings.FileName);
+			string projectSettingsTarget = Path.Combine(binaries, ProjectSettings.FileName);
 			if (File.Exists(project.ProjectSettingsFile))
 			{
 				Documents.ConvertFile(project.ProjectSettingsFile, projectSettingsTarget, DocumentFormat.Binary);
@@ -399,7 +435,7 @@ namespace LELEngine.Editor
 			}
 
 			// 6. Splash screen: in boot.json and Splash.bmp, so the player shows it before it reads any asset.
-			SplashScreenConfig splash = BakeSplashScreen(project, output, log);
+			SplashScreenConfig splash = BakeSplashScreen(project, binaries, log);
 
 			// 7. Boot configuration. The graphics API is in it too: the player opens its window, on that API, before it
 			//    reads the project settings.
@@ -407,7 +443,7 @@ namespace LELEngine.Editor
 			log("Graphics API: " + graphicsApi + ".");
 			new BootConfig
 			{
-				DataFolder = "Data",
+				DataFolder = ownFolder ? "../" + DataFolder : DataFolder,
 				GameAssembly = hasScripts ? ProjectGenerator.AssemblyName + ".dll" : null,
 				StartScene = settings.StartScene,
 				ProjectSettings = ProjectSettings.FileName,
@@ -415,7 +451,7 @@ namespace LELEngine.Editor
 				RunInBackground = project.RunInBackground,
 				GraphicsApi = graphicsApi.ToString(),
 				SplashScreen = splash
-			}.Save(Path.Combine(output, BootConfig.FileName));
+			}.Save(Path.Combine(binaries, BootConfig.FileName));
 
 			log($"Done: {Path.Combine(output, executable)} ({copied} asset files).");
 			return true;

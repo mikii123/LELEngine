@@ -9,7 +9,7 @@ using LELEngine.Windowing;
 namespace LELEngine.Player
 {
 	/// <summary>
-	///     Runs a game build: reads boot.json next to the executable, opens the window with the splash screen as its
+	///     Runs a game build: reads boot.json next to its own assembly, opens the window with the splash screen as its
 	///     first image, and meanwhile loads the game in the background (<see cref="GameLoader" />: the data folder's
 	///     index, the project settings, the scripts assembly, the renderer, the start scene). The start scene replaces
 	///     the splash screen once it has loaded and the splash screen's time is up; then the game loop runs. A window
@@ -50,7 +50,9 @@ namespace LELEngine.Player
 			mainStartUtc = DateTime.UtcNow;
 			string baseDirectory = AppContext.BaseDirectory;
 			BootConfig boot = BootConfig.Load(Path.Combine(baseDirectory, BootConfig.FileName));
-			using (StreamWriter log = OpenLog(baseDirectory, boot.Title))
+			// The game's folder, with the executable, is the one that holds its data (the assemblies are in Bin/ there).
+			string gameFolder = Path.GetFullPath(Path.Combine(baseDirectory, boot.DataFolder, ".."));
+			using (StreamWriter log = OpenLog(gameFolder, boot.Title))
 			{
 				if (log != null)
 				{
@@ -81,11 +83,11 @@ namespace LELEngine.Player
 		///     Player.log next to the executable; in the user's local app data when the game folder is read-only
 		///     (installed under Program Files).
 		/// </summary>
-		private static StreamWriter OpenLog(string baseDirectory, string title)
+		private static StreamWriter OpenLog(string gameFolder, string title)
 		{
 			string[] folders =
 			{
-				baseDirectory,
+				gameFolder,
 				Application.PersistentDataPathFor(title)
 			};
 
