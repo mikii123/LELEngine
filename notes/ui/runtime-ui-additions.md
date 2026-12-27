@@ -196,3 +196,32 @@ When inherited visibility becomes visible, `StyleDiff.Compute` must request a re
 the transform update. Unchanged children can otherwise reappear without text or images.
 Checked in a batch panel with a label repainted under a hidden parent. Revealing the parent
 alone left the label without a mesh before the fix and rebuilt it afterwards.
+
+An element hidden with `display: none` can still acquire children. When a temporary layout
+measures them between two draws, they already have meshes or nonzero sizes. `HideSubtree`
+must follow dirty descendant paths even if the parent is already hidden, and consume the
+transform flags along those paths. Otherwise later inserts can stop propagating early and
+leave new elements at the origin with full opacity. Changing display also invalidates the
+transform for a parent whose own rectangle remains zero while children overflow it.
+
+## Large animated panels
+
+- `InlineStyle.Changed` marks the element alone for local properties such as opacity, transform and
+  width. The existing layout and world transform passes propagate their effects. A class, sheet or
+  inherited change upgrades any pending local request to a full subtree walk. A child declaring
+  explicit `inherit` for a normally local property needs its parent's value too. Keep those cascades
+  out of the cache keyed by inherited style. Display changes must still start or stop animations
+  below a hidden parent, so track named animations even while they are hidden.
+- `StyleResolver.MatchSimple` records state dependencies after matching type, name and classes,
+  including unsuccessful pseudo tests and ancestors used by child and descendant selectors.
+  Reset those bits only when resolving the whole subtree. This avoids restyling a large list when
+  the pointer crosses an unrelated ancestor.
+- A cached flex subtree keeps its rounded child coordinates if its absolute unrounded origin has
+  stayed fixed. Revisit children after a layout pass or a fractional shift of that origin.
+- Set `VisualElement.inert` to take an entire group out of picking and focus while it slides or
+  fades. Its styled enabled state stays intact. A hidden ancestor blocks keyboard focus.
+  Setting inline display to Flex and focusing a child in the same callback still works.
+- A camera with `retainTargetRenderer` keeps its renderer and passes while disabled. The default
+  still releases them. `Renderer.RequestTargetRender` draws a texture camera once before the next
+  screen view and coalesces requests with a regular draw. Clear or replace the target to drop the
+  retained output. Renderer disposal and scene invalidation clear the requests and resources.

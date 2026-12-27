@@ -83,9 +83,6 @@ namespace LELEngine.UIElements
 		internal bool transformDirty = true;
 		internal bool pickingDirty = true;
 
-		/// <summary>Pseudo states any selector of the panel's sheets uses (changes of other states skip restyling).</summary>
-		internal PseudoStates usedPseudoStates = (PseudoStates)~0;
-
 		/// <summary>Version of the sheet set: bumped when a sheet is attached anywhere in the tree (style caches reset).</summary>
 		internal int styleSheetVersion;
 
@@ -297,7 +294,6 @@ namespace LELEngine.UIElements
 		{
 			styleSheetVersion++;
 			styleResolver.ClearCache();
-			usedPseudoStates = (PseudoStates)~0;
 		}
 
 		internal void OnElementAttached(VisualElement element)
@@ -633,7 +629,7 @@ namespace LELEngine.UIElements
 
 		private static VisualElement PickRecursive(VisualElement element, Vector2 point, List<VisualElement> picked)
 		{
-			if (element.resolvedStyleDisplayNone || !element.resolvedStyleVisible)
+			if (element.inert || element.resolvedStyleDisplayNone || !element.resolvedStyleVisible)
 			{
 				return null;
 			}
@@ -813,6 +809,15 @@ namespace LELEngine.UIElements
 				evt.target = element;
 				evt.pointerId = pointerId;
 				element.SendEvent(evt);
+			}
+		}
+
+		internal void ReleaseSubtree(VisualElement root)
+		{
+			for (int i = 0; i < capturing.Length; i++)
+			{
+				VisualElement owner = capturing[i];
+				if (owner != null && (owner == root || root.Contains(owner))) Release(owner, i);
 			}
 		}
 

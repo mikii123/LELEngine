@@ -64,6 +64,9 @@ namespace LELEngine.UIElements
 	/// </summary>
 	public sealed class ComputedStyle
 	{
+		// A normally local property was explicitly taken from the parent's style.
+		internal bool usesExplicitInherit;
+
 		#region PublicFields
 
 		public static readonly ComputedStyle Default = new ComputedStyle();

@@ -48,7 +48,7 @@ namespace LELEngine.UIElements
 			cache.Clear();
 		}
 
-		/// <summary>Resolves every dirty element (shallowest first) with its whole subtree.</summary>
+		/// <summary>Resolves dirty elements shallowest first. A local change leaves dirty children in the queue.</summary>
 		public void UpdateDirty(List<VisualElement> dirty)
 		{
 			if (dirty.Count > 1)
@@ -56,7 +56,6 @@ namespace LELEngine.UIElements
 				dirty.Sort((a, b) => a.depth.CompareTo(b.depth));
 			}
 
-			ComputeUsedPseudoStates();
 			for (int i = 0; i < dirty.Count; i++)
 			{
 				VisualElement element = dirty[i];
@@ -66,7 +65,7 @@ namespace LELEngine.UIElements
 				}
 
 				BuildSheetChain(element.m_PhysicalParent);
-				ResolveSubtree(element, element.m_PhysicalParent?.computedStyle);
+				ResolveSubtree(element, element.m_PhysicalParent?.transitionState?.target ?? element.m_PhysicalParent?.computedStyle, element.restyleDescendants);
 			}
 		}
 
@@ -91,7 +90,7 @@ namespace LELEngine.UIElements
 			sheetChain.Reverse();
 		}
 
-		private void ResolveSubtree(VisualElement element, ComputedStyle parentStyle)
+		private void ResolveSubtree(VisualElement element, ComputedStyle parentStyle, bool descendants)
 		{
 			int pushed = 0;
 			if (element.styleSheetList != null)
@@ -103,16 +102,24 @@ namespace LELEngine.UIElements
 				}
 			}
 
-			ResolveElement(element, parentStyle);
+			// A full walk will rediscover dependencies from descendant selectors too.
+			if (descendants)
+			{
+				element.selectorStates = PseudoStates.None;
+				element.childrenUseExplicitInherit = false;
+				element.hasAnimatedDescendants = false;
+			}
+			element.restyleDescendants = false;
 			element.dirtyFlags &= ~VersionChangeType.Styles;
+			ResolveElement(element, parentStyle);
 
 			List<VisualElement> children = element.m_Children;
-			if (children != null)
+			if (descendants && children != null)
 			{
 				ComputedStyle style = element.transitionState?.target ?? element.computedStyle;
 				for (int i = 0; i < children.Count; i++)
 				{
-					ResolveSubtree(children[i], style);
+					ResolveSubtree(children[i], style, true);
 				}
 			}
 
@@ -145,7 +152,8 @@ namespace LELEngine.UIElements
 					cache.Clear();
 				}
 
-				cache[hash] = new CacheEntry(matches, parentInherited, cascaded);
+				// The cache key contains inherited values only. Explicit inherit can read other properties.
+				if (!cascaded.usesExplicitInherit) cache[hash] = new CacheEntry(matches, parentInherited, cascaded);
 			}
 
 			element.cascadedStyle = cascaded;
@@ -164,6 +172,15 @@ namespace LELEngine.UIElements
 				inline.ApplyTo(target, parentStyle);
 			}
 
+			if (target.usesExplicitInherit && element.m_PhysicalParent != null)
+				element.m_PhysicalParent.childrenUseExplicitInherit = true;
+
+			if (target.animationName != null)
+			{
+				// Remember hidden animations too, so showing an ancestor starts them.
+				for (VisualElement p = element.m_PhysicalParent; p != null && !p.hasAnimatedDescendants; p = p.m_PhysicalParent)
+					p.hasAnimatedDescendants = true;
+			}
 			StyleKeyframe[] frames = target.animationName != null ? FindKeyframes(element, target) : null;
 			ComputedStyle displayed = panel.transitions.OnStyleChanged(element, displayedOld, oldTarget, target, frames, parentStyle);
 			element.computedStyle = displayed;
@@ -335,12 +352,6 @@ namespace LELEngine.UIElements
 				return false;
 			}
 
-			PseudoStates states = element.pseudoStates;
-			if ((states & part.pseudoMask) != part.pseudoMask || (states & part.negatedPseudoMask) != 0)
-			{
-				return false;
-			}
-
 			string[] classes = part.classes;
 			if (classes.Length > 0)
 			{
@@ -359,7 +370,11 @@ namespace LELEngine.UIElements
 				}
 			}
 
-			return true;
+			// Record both successful and potential matches on the element that owns the state,
+			// including an ancestor in a compound selector. A class or name change rematches it.
+			element.selectorStates |= part.pseudoMask | part.negatedPseudoMask;
+			PseudoStates states = element.pseudoStates;
+			return (states & part.pseudoMask) == part.pseudoMask && (states & part.negatedPseudoMask) == 0;
 		}
 
 		private long HashMatches(InheritedStyle parentInherited)
@@ -458,64 +473,6 @@ namespace LELEngine.UIElements
 			return inline.Has(StylePropertyId.UnityTextOutline) || inline.Has(StylePropertyId.All) || inline.Has(StylePropertyId.Custom);
 		}
 
-		/// <summary>Which pseudo states any selector in the panel uses (hover changes on elements no selector cares about skip restyling).</summary>
-		private void ComputeUsedPseudoStates()
-		{
-			PseudoStates used = PseudoStates.None;
-			var visited = new HashSet<StyleSheet>();
-			var stack = new Stack<VisualElement>();
-			stack.Push(panel.visualTree);
-			while (stack.Count > 0)
-			{
-				VisualElement e = stack.Pop();
-				if (e.styleSheetList != null)
-				{
-					foreach (StyleSheet sheet in e.styleSheetList)
-					{
-						CollectPseudo(sheet, visited, ref used);
-					}
-				}
-
-				if (e.m_Children != null)
-				{
-					foreach (VisualElement child in e.m_Children)
-					{
-						// Sheets are almost always attached near the root; stop descending past depth 3 for speed.
-						if (child.depth <= 3)
-						{
-							stack.Push(child);
-						}
-					}
-				}
-			}
-
-			panel.usedPseudoStates = used | PseudoStates.Disabled | PseudoStates.Focus;
-		}
-
-		private static void CollectPseudo(StyleSheet sheet, HashSet<StyleSheet> visited, ref PseudoStates used)
-		{
-			if (sheet == null || !visited.Add(sheet))
-			{
-				return;
-			}
-
-			foreach (StyleSheet import in sheet.imports)
-			{
-				CollectPseudo(import, visited, ref used);
-			}
-
-			foreach (StyleRule rule in sheet.rules)
-			{
-				foreach (StyleSelector selector in rule.selectors)
-				{
-					foreach (SimpleSelector part in selector.parts)
-					{
-						used |= part.pseudoMask | part.negatedPseudoMask;
-					}
-				}
-			}
-		}
-
 		#endregion
 
 		#region NestedTypes
@@ -601,7 +558,8 @@ namespace LELEngine.UIElements
 				effect |= StyleEffect.Repaint;
 			}
 
-			if (a.opacity != b.opacity || a.overflow != b.overflow || a.unityOverflowClipBox != b.unityOverflowClipBox || !a.translate.Equals(b.translate)
+			// Even a zero-size container can show or hide absolutely positioned children.
+			if (a.display != b.display || a.opacity != b.opacity || a.overflow != b.overflow || a.unityOverflowClipBox != b.unityOverflowClipBox || !a.translate.Equals(b.translate)
 				|| !a.rotate.Equals(b.rotate) || !a.scale.Equals(b.scale) || !a.transformOrigin.Equals(b.transformOrigin))
 			{
 				effect |= StyleEffect.Transform;

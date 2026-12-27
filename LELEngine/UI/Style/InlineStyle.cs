@@ -248,7 +248,10 @@ namespace LELEngine.UIElements
 		private void Changed(StylePropertyId id)
 		{
 			version++;
-			element.IncrementVersion(VersionChangeType.Styles);
+			// Inline values cannot change selector matches. Layout and transforms already
+			// propagate on their own passes. Display also controls descendant keyframes.
+			element.MarkStylesDirty((id == StylePropertyId.Display && element.hasAnimatedDescendants) || element.childrenUseExplicitInherit ||
+				(StylePropertyRegistry.GetEffect(id) & StyleEffect.Inherited) != 0);
 		}
 
 		private static bool HasVariables(StyleValue[] values)

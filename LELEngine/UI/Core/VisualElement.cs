@@ -124,7 +124,42 @@ namespace LELEngine.UIElements
 
 		public override FocusController focusController => elementPanel?.focusController;
 
-		public override bool canGrabFocus => focusable && enabledInHierarchy && resolvedStyleVisible && !resolvedStyleDisplayNone;
+		/// <summary>Skip the whole subtree for picking and focus while leaving its enabled styles unchanged.</summary>
+		public bool inert
+		{
+			get => m_Inert;
+			set
+			{
+				if (m_Inert == value) return;
+				m_Inert = value;
+				if (value && elementPanel != null)
+				{
+					if (focusController?.focusedElement is VisualElement focused && (focused == this || Contains(focused)))
+						focused.Blur();
+					elementPanel?.pointerCapture.ReleaseSubtree(this);
+				}
+				IncrementVersion(VersionChangeType.Picking);
+			}
+		}
+
+		public override bool canGrabFocus
+		{
+			get
+			{
+				if (!focusable || !enabledInHierarchy) return false;
+				for (VisualElement e = this; e != null; e = e.m_PhysicalParent)
+				{
+					if (e.inert || !e.resolvedStyleVisible) return false;
+					// Opening a menu and focusing its first control can happen in the same
+					// callback, before the next style pass has seen the new inline display.
+					if (e.hiddenForFocus) return false;
+				}
+				return true;
+			}
+		}
+
+		internal bool hiddenForFocus => (dirtyFlags & VersionChangeType.Styles) != 0 && inlineStyle?.Has(StylePropertyId.Display) == true
+			? inlineStyle.display.value == DisplayStyle.None : resolvedStyleDisplayNone;
 
 		/// <summary>Pseudo-classes the element currently has (:hover, :active, :focus, :disabled, :checked, :root).</summary>
 		public PseudoStates pseudoStates
@@ -139,8 +174,8 @@ namespace LELEngine.UIElements
 
 				PseudoStates changed = m_PseudoStates ^ value;
 				m_PseudoStates = value;
-				// Only restyle when a selector of the panel cares about the changed state.
-				if (elementPanel == null || (elementPanel.usedPseudoStates & changed) != 0)
+				// Includes selectors on descendants that tested this element as an ancestor.
+				if ((selectorStates & changed) != 0)
 				{
 					IncrementVersion(VersionChangeType.Styles);
 				}
@@ -160,6 +195,10 @@ namespace LELEngine.UIElements
 		internal int depth;
 
 		internal VersionChangeType dirtyFlags;
+		internal PseudoStates selectorStates;
+		internal bool restyleDescendants;
+		internal bool childrenUseExplicitInherit;
+		internal bool hasAnimatedDescendants;
 		internal bool hasDirtyLayoutDescendant;
 		internal bool hasDirtyTransformDescendant;
 
@@ -202,6 +241,7 @@ namespace LELEngine.UIElements
 		private string m_Name;
 		private PickingMode m_PickingMode = PickingMode.Position;
 		private bool m_EnabledSelf = true;
+		private bool m_Inert;
 		private PseudoStates m_PseudoStates;
 		private List<string> m_ClassList;
 		private Action<MeshGenerationContext> m_GenerateVisualContent;
@@ -517,16 +557,21 @@ namespace LELEngine.UIElements
 
 		#region InternalMethods
 
+		internal void MarkStylesDirty(bool descendants)
+		{
+			// A class, sheet or inherited property may change after a local change was queued.
+			restyleDescendants |= descendants;
+			if ((dirtyFlags & VersionChangeType.Styles) != 0) return;
+			dirtyFlags |= VersionChangeType.Styles;
+			elementPanel?.MarkStylesDirty(this);
+		}
+
 		/// <summary>Records a change: the panel's next update runs the passes the change needs.</summary>
 		internal void IncrementVersion(VersionChangeType change)
 		{
 			if ((change & (VersionChangeType.Styles | VersionChangeType.StyleSheet)) != 0)
 			{
-				if ((dirtyFlags & VersionChangeType.Styles) == 0)
-				{
-					dirtyFlags |= VersionChangeType.Styles;
-					elementPanel?.MarkStylesDirty(this);
-				}
+				MarkStylesDirty(true);
 			}
 
 			if ((change & VersionChangeType.Text) != 0)

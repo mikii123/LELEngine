@@ -30,6 +30,9 @@ namespace LELEngine.UIElements
 		public float lastOwnerWidth = float.NaN, lastOwnerHeight = float.NaN;
 		public float lastLayoutWidth, lastLayoutHeight;
 		public bool lastLayoutValid;
+		// A cached subtree still needs pixel rounding when its absolute origin moves.
+		public float roundedFromX, roundedFromY;
+		public bool roundChildren;
 
 		/// <summary>Measurement cache: results of measuring the node under given constraints.</summary>
 		public int measureCacheCount;

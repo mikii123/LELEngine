@@ -217,6 +217,7 @@ namespace LELEngine.UIElements
 
 		private static bool Inherit(ComputedStyle target, ComputedStyle parent, StylePropertyId id)
 		{
+			if (!StylePropertyRegistry.IsInherited(id)) target.usesExplicitInherit = true;
 			if (parent == null)
 			{
 				return ResetToInitial(target, null, id);

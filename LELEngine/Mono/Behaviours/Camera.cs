@@ -102,6 +102,9 @@ public sealed class Camera : Behaviour
 	/// </summary>
 	[System.NonSerialized] public LELEngine.Rendering.RenderTexture targetTexture;
 
+	/// <summary>Keep the texture renderer while temporarily disabled. Clear on leaving the view to release its resources.</summary>
+	[System.NonSerialized] public bool retainTargetRenderer;
+
 	/// <summary>Clear color of <see cref="targetTexture" /> (alpha included); the screen's clear color comes from the scene.</summary>
 	[System.NonSerialized] public Color4 backgroundColor = new Color4(0f, 0f, 0f, 0f);
 

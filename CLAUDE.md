@@ -232,6 +232,9 @@
   (`ProjectSettings/Audio.lelaudio`, no audio project to make or choose).
 - `notes/ui/runtime-ui-additions.md`: `Time.timeScale`, panel navigation, Painter2D, SVG texture references, image row order, render textures in the UI,
   layout fixes, drop downs, USS transitions and named keyframe animations, scheduled items resumed after they ended.
+  See “Large animated panels” for local style changes, pointer state dependencies, layout rounding,
+  inert groups and reusable texture camera renderers.
+  “Geometry after a visibility change” covers elements added under hidden parents.
 - `notes/ui/text-distance-field.md`: UI text: distance field range, shadows and outlines.
 
 ### assets: import, files, caches

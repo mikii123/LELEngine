@@ -387,6 +387,7 @@ namespace LELEngine.UIElements
 				data.lastLayoutWidth = data.rawWidth;
 				data.lastLayoutHeight = data.rawHeight;
 				data.lastLayoutValid = true;
+				data.roundChildren = true;
 				data.dirty = false;
 				node.hasDirtyLayoutDescendant = false;
 				node.dirtyFlags &= ~VersionChangeType.Layout;
@@ -1381,6 +1382,14 @@ namespace LELEngine.UIElements
 				data.rect = rounded;
 				node.OnLayoutChanged(old, rounded);
 			}
+
+			// A cache hit kept all child positions. Compare unrounded origins because a
+			// fractional shift can move a child's edge without moving the parent pixel.
+			if (!data.roundChildren && data.roundedFromX == absoluteNodeLeft && data.roundedFromY == absoluteNodeTop)
+				return;
+			data.roundChildren = false;
+			data.roundedFromX = absoluteNodeLeft;
+			data.roundedFromY = absoluteNodeTop;
 
 			List<VisualElement> children = node.m_Children;
 			if (children == null)

@@ -200,7 +200,7 @@ namespace LELEngine.UIElements
 			Add(StylePropertyId.AlignItems, "align-items", L);
 			Add(StylePropertyId.AlignSelf, "align-self", L);
 			Add(StylePropertyId.Bottom, "bottom", L, StyleAnimationKind.Length);
-			Add(StylePropertyId.Display, "display", L, StyleAnimationKind.Discrete);
+			Add(StylePropertyId.Display, "display", L | T, StyleAnimationKind.Discrete);
 			Add(StylePropertyId.FlexBasis, "flex-basis", L, StyleAnimationKind.Length);
 			Add(StylePropertyId.FlexDirection, "flex-direction", L);
 			Add(StylePropertyId.FlexGrow, "flex-grow", L, StyleAnimationKind.Float);

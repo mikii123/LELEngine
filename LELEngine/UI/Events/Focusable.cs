@@ -227,7 +227,7 @@ namespace LELEngine.UIElements
 
 		private void Collect(VisualElement element)
 		{
-			if (element.resolvedStyleDisplayNone || !element.enabledInHierarchy)
+			if (element.inert || element.hiddenForFocus || !element.enabledInHierarchy)
 			{
 				return;
 			}

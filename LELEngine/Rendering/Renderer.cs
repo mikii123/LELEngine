@@ -168,6 +168,7 @@ namespace LELEngine.Rendering
 		private readonly List<RenderPass> passes = new List<RenderPass>();
 		private readonly Dictionary<Camera, TargetRenderer> targetRenderers = new Dictionary<Camera, TargetRenderer>();
 		private readonly Dictionary<Camera, int> targetFrame = new Dictionary<Camera, int>();
+		private readonly HashSet<Camera> requestedTargets = new();
 		private readonly List<Camera> staleTargets = new List<Camera>();
 		private bool isTargetRenderer;
 
@@ -1092,6 +1093,64 @@ namespace LELEngine.Rendering
 			AddPass(new PostProcessPass());
 		}
 
+		/// <summary>Render a texture camera once before the next screen image, even while disabled.
+		/// A request for an already active camera is covered by its regular draw.</summary>
+		public void RequestTargetRender(Camera camera)
+		{
+			if (camera != null && camera.targetTexture != null) requestedTargets.Add(camera);
+		}
+
+		private void RenderTargetCamera(Camera camera, IReadOnlyList<MeshRenderer> renderers, RenderQueue queue)
+		{
+			RenderTexture texture = camera.targetTexture;
+			if (texture.Gpu == null || texture.Width <= 0 || texture.Height <= 0)
+			{
+				return;
+			}
+
+			TargetRenderer target;
+			if (!targetRenderers.TryGetValue(camera, out target))
+			{
+				target = new TargetRenderer();
+				targetRenderers[camera] = target;
+			}
+
+			if (target.Texture != texture || target.Output == null || target.Output.Width != texture.Width || target.Output.Height != texture.Height)
+			{
+				target.Output?.Delete();
+				target.Output = new Framebuffer(texture.Width, texture.Height);
+				target.Output.AttachColor(texture);
+				target.Output.Validate();
+				target.Texture = texture;
+				if (target.Renderer == null)
+				{
+					target.Renderer = new Renderer(texture.Width, texture.Height) { isTargetRenderer = true };
+					target.Renderer.AddTargetTexturePasses();
+				}
+				else
+				{
+					target.Renderer.Resize(texture.Width, texture.Height);
+				}
+
+				target.Renderer.OutputTarget = target.Output;
+			}
+
+			RenderSettings settings = target.Renderer.Settings;
+			settings.ClearColor = camera.backgroundColor;
+			settings.KeepClearColor = true;
+			settings.PreserveAlpha = true;
+			settings.Tonemap = Settings.Tonemap;
+			settings.Exposure = Settings.Exposure;
+			settings.GpuDriven = Settings.GpuDriven;
+			settings.FrustumCulling = Settings.FrustumCulling;
+			settings.RenderUI = false;
+			settings.DebugPrimitives = false;
+			// The camera's own (none unless asked): the window's super sampling is not the texture's.
+			settings.SuperSampling = camera.targetSuperSampling;
+			target.Renderer.RenderFrame(camera, renderers, Array.Empty<Behaviour>(), queue);
+			targetFrame[camera] = FrameIndex;
+		}
+
 		/// <summary>
 		///     Renders every enabled camera of the frame that has a <see cref="Camera.targetTexture" /> into it, each
 		///     through a renderer of its own (<see cref="AddTargetTexturePasses" />), before the screen's frame. The
@@ -1100,7 +1159,7 @@ namespace LELEngine.Rendering
 		private void RenderTargetCameras(Camera screenCamera, IReadOnlyList<MeshRenderer> renderers, IReadOnlyList<Behaviour> behaviours, RenderQueue queue)
 		{
 			IReadOnlyList<Camera> cameras = behaviours != null ? BehaviourIndex.Of(behaviours).Cameras : null;
-			if (targetRenderers.Count == 0 && !AnyTargetCamera(cameras))
+			if (requestedTargets.Count == 0 && targetRenderers.Count == 0 && !AnyTargetCamera(cameras))
 			{
 				return;
 			}
@@ -1114,57 +1173,24 @@ namespace LELEngine.Rendering
 						continue;
 					}
 
-					RenderTexture texture = camera.targetTexture;
-					if (texture.Gpu == null || texture.Width <= 0 || texture.Height <= 0)
-					{
-						continue;
-					}
-
-					TargetRenderer target;
-					if (!targetRenderers.TryGetValue(camera, out target))
-					{
-						target = new TargetRenderer();
-						targetRenderers[camera] = target;
-					}
-
-					if (target.Texture != texture || target.Output == null || target.Output.Width != texture.Width || target.Output.Height != texture.Height)
-					{
-						target.Output?.Delete();
-						target.Output = new Framebuffer(texture.Width, texture.Height);
-						target.Output.AttachColor(texture);
-						target.Output.Validate();
-						target.Texture = texture;
-						if (target.Renderer == null)
-						{
-							target.Renderer = new Renderer(texture.Width, texture.Height) { isTargetRenderer = true };
-							target.Renderer.AddTargetTexturePasses();
-						}
-						else
-						{
-							target.Renderer.Resize(texture.Width, texture.Height);
-						}
-
-						target.Renderer.OutputTarget = target.Output;
-					}
-
-					RenderSettings settings = target.Renderer.Settings;
-					settings.ClearColor = camera.backgroundColor;
-					settings.KeepClearColor = true;
-					settings.PreserveAlpha = true;
-					settings.Tonemap = Settings.Tonemap;
-					settings.Exposure = Settings.Exposure;
-					settings.GpuDriven = Settings.GpuDriven;
-					settings.FrustumCulling = Settings.FrustumCulling;
-					settings.RenderUI = false;
-					settings.DebugPrimitives = false;
-					// The camera's own (none unless asked): the window's super sampling is not the texture's.
-					settings.SuperSampling = camera.targetSuperSampling;
-					target.Renderer.RenderFrame(camera, renderers, Array.Empty<Behaviour>(), queue);
-					targetFrame[camera] = FrameIndex;
+					RenderTargetCamera(camera, renderers, queue);
 				}
 			}
 
-			// Cameras gone, disabled or without a texture any more: free their renderers.
+			if (requestedTargets.Count > 0)
+			{
+				foreach (Camera camera in requestedTargets)
+				{
+					if (camera == screenCamera || camera.IsDestroyed || camera.targetTexture == null) continue;
+					if (targetFrame.TryGetValue(camera, out int frame) && frame == FrameIndex) continue;
+					RenderTargetCamera(camera, renderers, queue);
+				}
+
+				requestedTargets.Clear();
+			}
+
+			// A temporarily hidden camera can keep its passes without drawing. Never retain a
+			// destroyed camera, a deleted texture or an output that has been replaced.
 			if (targetRenderers.Count > 0)
 			{
 				staleTargets.Clear();
@@ -1173,7 +1199,8 @@ namespace LELEngine.Rendering
 					Camera camera = pair.Key;
 					int lastFrame;
 					bool rendered = targetFrame.TryGetValue(camera, out lastFrame) && lastFrame == FrameIndex;
-					if (!rendered && (camera.IsDestroyed || camera.targetTexture == null || !camera.isActiveAndEnabled))
+					if (!rendered && (camera.IsDestroyed || camera.targetTexture?.Gpu == null ||
+						camera.targetTexture != pair.Value.Texture || (!camera.isActiveAndEnabled && !camera.retainTargetRenderer)))
 					{
 						staleTargets.Add(camera);
 					}
@@ -1219,6 +1246,7 @@ namespace LELEngine.Rendering
 				target.Release();
 			}
 
+			requestedTargets.Clear();
 			targetRenderers.Clear();
 			targetFrame.Clear();
 			staleTargets.Clear();

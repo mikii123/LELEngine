@@ -32,15 +32,19 @@ namespace LELEngine.UIElements
 
 		/// <summary>
 		///     A subtree under a display: none element: its elements keep their last layout, so the renderer gets opacity 0
-		///     for each of them (once; shown again, the whole subtree recomputes).
+		///     for each of them. A hidden branch may acquire new children between two transform passes.
 		/// </summary>
 		private static void HideSubtree(VisualElement element)
 		{
-			if (element.hiddenByDisplay)
+			element.dirtyFlags &= ~VersionChangeType.Transform;
+			if (element.hiddenByDisplay && !element.hasDirtyTransformDescendant)
 			{
 				return;
 			}
 
+			// Consume the whole dirty path, including hidden descendants. The next insertion
+			// must be able to propagate its dirt all the way up to the panel again.
+			element.hasDirtyTransformDescendant = false;
 			element.hiddenByDisplay = true;
 			element.worldOpacity = 0f;
 			element.renderDataDirty = true;
@@ -105,8 +109,6 @@ namespace LELEngine.UIElements
 					VisualElement child = children[i];
 					if (child.resolvedStyleDisplayNone)
 					{
-						child.dirtyFlags &= ~VersionChangeType.Transform;
-						child.hasDirtyTransformDescendant = false;
 						// Its subtree keeps its last transforms; the renderer must not draw it any more.
 						HideSubtree(child);
 						continue;
