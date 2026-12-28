@@ -188,6 +188,9 @@ two seconds with a short delay follows.
   Changing a variable keeps the current time. Reparsing the sheet replaces its keyframes.
   Runtime panel checks cover shared definitions, independent base values, delays, sparse
   keyframes, variable changes, finite and infinite iteration, hiding and removal.
+- A zero duration (nightly fix, 2026-12-28): `animation: pulse` without a time, or `animation-duration: 0s`, divided the
+  elapsed time by zero in `KeyframeAnimation.Sample`. Its first sample, at its own start (0 / 0), set every animated
+  property to NaN for a frame. A zero duration now ends the animation at once, as CSS does: the ordinary style shows.
 
 ## Geometry after a visibility change
 
