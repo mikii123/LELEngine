@@ -1,5 +1,16 @@
 ## Scene loading
 
+### Objects detached during unload
+
+An earlier root's destruction callback may return a later root's child to a pool.
+The newly detached root is missing from the original root list. `Scene.Unload`
+finishes objects still owned by the scene before clearing destroy queues and
+disposing physics. It also checks ownership before destroying a root from the
+original list, since callbacks may move it into a surviving scene. Keep normal
+resource release for inactive components. In particular, disabled visual effects
+retain their GPU buffers until disposal, so skipping a detached effect could
+retain a script assembly through the shared counter pool.
+
 - `LELEngine/Mono/SceneManager.cs` (+ `SceneLoadOperation.cs`), Unity-like. `LoadScene(path, mode)` loads and
   activates now. `LoadSceneAsync(path, mode, allowActivation)` reads on a loading thread (the scene document and its
   assets inside an `AssetLoadScope`, no GL calls), then `SceneManager.Update()` prepares the recorded assets on the

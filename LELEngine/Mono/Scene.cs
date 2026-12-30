@@ -533,8 +533,13 @@ namespace LELEngine
 			Navigation.SceneNavigation.Unregister(this);
 			foreach (GameObject root in GetRootGameObjects())
 			{
-				DestroyNow(root);
+				// An earlier callback may have moved a later root into a surviving scene.
+				if (root.scene == this) DestroyNow(root);
 			}
+
+			// A callback can detach a pooled effect from a later root. It was absent from
+			// the snapshot and is no longer in the subtree. Finish it before dropping the queues.
+			if (objects.Count != 0) FinishUnload();
 
 			destroyQueue.Clear();
 			componentDestroyQueue.Clear();
@@ -810,6 +815,34 @@ namespace LELEngine
 		private static bool IsRoot(GameObject go)
 		{
 			return go.transform == null || go.transform.parent == null;
+		}
+
+		private void FinishUnload()
+		{
+			// Don't start new behaviours spawned during final cleanup. Follow the remaining
+			// hierarchy even if a callback already destroyed the parent of a late child.
+			SuspendActivation();
+			try
+			{
+				while (objects.Count != 0)
+				{
+					GameObject root = objects[0];
+					if (root.destroyed)
+					{
+						objects.RemoveAt(0);
+						continue;
+					}
+					while (root.transform?.parent?.gameObject is GameObject parent && !parent.destroyed && parent.scene == this)
+					{
+						root = parent;
+					}
+					DestroyNow(root);
+				}
+			}
+			finally
+			{
+				ResumeActivation();
+			}
 		}
 
 		// ---------------------------------------------------------------- frame phases (UpdateScenes)
