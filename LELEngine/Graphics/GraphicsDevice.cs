@@ -131,8 +131,20 @@ namespace LELEngine.Graphics
 	/// </summary>
 	public abstract class GraphicsDevice
 	{
-		/// <summary>The API the device will be made for; changing it after the first window has no effect.</summary>
-		public static GraphicsApi RequestedApi { get; set; } = GraphicsApi.OpenGL;
+		/// <summary>The startup API when neither a project nor the host selects one.</summary>
+		public const GraphicsApi DefaultApi = GraphicsApi.Vulkan;
+
+		private static GraphicsApi? requestedApi;
+
+		/// <summary>
+		///     Standalone hosts inherit the loaded project unless they explicitly select an API before opening
+		///     the first window. Reading this setting does not create a device.
+		/// </summary>
+		public static GraphicsApi RequestedApi
+		{
+			get => requestedApi ?? ProjectSettings.Current?.Graphics?.GraphicsApi ?? DefaultApi;
+			set => requestedApi = value;
+		}
 
 		/// <summary>
 		///     The device is made with a queue for asynchronous compute where the GPU has one
@@ -317,7 +329,7 @@ namespace LELEngine.Graphics
 					api = GraphicsApi.OpenGL;
 					return true;
 				default:
-					api = GraphicsApi.OpenGL;
+					api = DefaultApi;
 					return false;
 			}
 		}

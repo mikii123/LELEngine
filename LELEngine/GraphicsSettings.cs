@@ -59,7 +59,7 @@ namespace LELEngine
 		///     player's command line overrides), and the editor runs a project on its API. A machine that cannot make a
 		///     Vulkan device runs the game on OpenGL instead.
 		/// </summary>
-		public Graphics.GraphicsApi GraphicsApi = Graphics.GraphicsApi.OpenGL;
+		public Graphics.GraphicsApi GraphicsApi = Graphics.GraphicsDevice.DefaultApi;
 
 		/// <summary>
 		///     A built game waits for the display's refresh to show a frame (no tearing, frames shown evenly, the game's

@@ -96,7 +96,7 @@ namespace LELEngine.Editor
 					return 1;
 				}
 
-				// The chooser's window makes the graphics device (graphics=, else OpenGL).
+				// The chooser uses the engine default unless graphics= was given.
 				LELEngine.Graphics.GraphicsDevice.RequestedApi = ProjectGraphicsApi.Requested(args, null);
 				string chosen = LauncherWindow.Choose(null);
 				if (chosen == null)

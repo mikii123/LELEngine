@@ -17,7 +17,7 @@ namespace LELEngine.Editor
 	///     always quits when done. Exit code: 0 success, 1 a step failed (bad arguments, compile errors, an exception
 	///     or a false / non-zero result of the method, a failed build); a non-zero int returned by the method becomes
 	///     the exit code.
-	///     The OpenGL context (materials compile their shaders when loaded) is created only when a step needs it, in a
+	///     The graphics context (materials compile their shaders when loaded) is created only when a step needs it, in a
 	///     hidden window.
 	/// </summary>
 	internal static class BatchMode

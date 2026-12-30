@@ -17,7 +17,7 @@ namespace LELEngine.Editor
 	{
 		#region PublicMethods
 
-		/// <summary>The API a project's saved settings ask for: OpenGL when it has none or they cannot be read.</summary>
+		/// <summary>Use the engine default when the project's settings are absent or unreadable.</summary>
 		public static GraphicsApi Of(string projectRoot)
 		{
 			try
@@ -25,22 +25,22 @@ namespace LELEngine.Editor
 				string file = ProjectInfo.Load(projectRoot).ProjectSettingsFile;
 				if (!File.Exists(file))
 				{
-					return GraphicsApi.OpenGL;
+					return GraphicsDevice.DefaultApi;
 				}
 
 				// Read without using the settings (ProjectSettings.Load would make them the current ones).
 				var settings = Documents.ReadObject(File.ReadAllBytes(file), typeof(ProjectSettings), new ProjectSettings()) as ProjectSettings;
-				return settings?.Graphics?.GraphicsApi ?? GraphicsApi.OpenGL;
+				return settings?.Graphics?.GraphicsApi ?? GraphicsDevice.DefaultApi;
 			}
 			catch (Exception)
 			{
-				return GraphicsApi.OpenGL;
+				return GraphicsDevice.DefaultApi;
 			}
 		}
 
 		/// <summary>
 		///     The API the editor's device is to be made for: graphics=opengl|vulkan on the command line (-graphics in batch
-		///     mode) wins, else the project's setting, else OpenGL.
+		///     mode) wins, else the project's setting, else the engine default.
 		/// </summary>
 		public static GraphicsApi Requested(string[] args, string projectRoot)
 		{
@@ -55,7 +55,7 @@ namespace LELEngine.Editor
 				Console.WriteLine($"[Editor] Unknown graphics API '{text}': the project's");
 			}
 
-			return string.IsNullOrEmpty(projectRoot) ? GraphicsApi.OpenGL : Of(projectRoot);
+			return string.IsNullOrEmpty(projectRoot) ? GraphicsDevice.DefaultApi : Of(projectRoot);
 		}
 
 		/// <summary>

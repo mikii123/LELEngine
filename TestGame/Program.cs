@@ -89,7 +89,7 @@ namespace TestGame
 				}
 				else
 				{
-					Console.WriteLine($"[TestGame] Unknown graphics API '{graphics}': OpenGL");
+					Console.WriteLine($"[TestGame] Unknown graphics API '{graphics}'. Using {LELEngine.Graphics.GraphicsDevice.RequestedApi}.");
 				}
 			}
 

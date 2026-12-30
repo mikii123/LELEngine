@@ -61,7 +61,9 @@ framework (GLFW, OpenGL and Vulkan bindings); renders on OpenGL 4.3+ or Vulkan 1
 
 ## Building and running
 
-Requirements: the .NET 10 SDK, Windows, a GPU with OpenGL 4.3 or newer.
+For desktop development on Windows, use the .NET 10 SDK and a GPU supporting Vulkan 1.3 or OpenGL 4.3+.
+Vulkan is the default. The editor and player respect the project's Graphics API setting and fall back to
+OpenGL when Vulkan is unavailable.
 
 ```bash
 dotnet build LELEngine.sln -c Release
@@ -133,3 +135,10 @@ LELEngine.Editor.Console -batchmode -projectPath MyGame -runTests -testResults r
 ```
 
 `-testFilter` and `-testCategory` pick tests, `-testResults` writes JUnit XML, the exit code is 1 when a test fails.
+
+On Linux without a GPU, the batch editor can use Mesa software rendering with Xvfb. The override applies
+only to the build host. The exported player keeps the project's Graphics API.
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./LELEngine.Editor -batchmode -graphics opengl -projectPath MyGame -runTests
+```

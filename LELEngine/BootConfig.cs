@@ -39,7 +39,7 @@ namespace LELEngine
 		///     The graphics API the game starts on, "OpenGL" or "Vulkan" (the project's Graphics setting when it was
 		///     built): the window is made before the project settings are read.
 		/// </summary>
-		public string GraphicsApi { get; set; } = "OpenGL";
+		public string GraphicsApi { get; set; } = Graphics.GraphicsDevice.DefaultApi.ToString();
 
 		/// <summary>What the window shows while the start scene loads (null: black, no minimum duration).</summary>
 		public SplashScreenConfig SplashScreen { get; set; }

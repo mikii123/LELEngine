@@ -60,6 +60,8 @@ namespace LELEngine.Shaders
 				return 2;
 			}
 
+			// Compile for the parent's OpenGL context even if it got there by falling back from Vulkan.
+			GraphicsDevice.RequestedApi = GraphicsApi.OpenGL;
 			Window.InitializeGlfw();
 			// A hidden window of its own: the graphics device is made with it, as the game's is with its window.
 			NativeWindow window;

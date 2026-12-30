@@ -38,10 +38,15 @@
 - Conventions on every API: clip space y up and z from -1 to 1, the first row of a texture or target is the lowest,
   counter-clockwise front faces. Shaders stay GLSL as written for OpenGL (loose uniforms, samplers without bindings,
   blocks and images with `binding = N`); the Vulkan device compiles them itself (below).
-- Choosing the API (the user's ask: in Project Settings > Graphics): `GraphicsSettings.GraphicsApi` (OpenGL by
-  default; the combo under Rendering). Builds write it into boot.json (`BootConfig.GraphicsApi`: the player's window
-  comes before the project settings are read); the player and TestGame take `graphics=opengl|vulkan`; the editor runs a
-  project on its API (`ProjectGraphicsApi`; `graphics=` on its command line, `-graphics` in batch mode, wins).
+- Vulkan is the engine default (`GraphicsDevice.DefaultApi`) for new projects, the launcher, missing settings,
+  older boot.json files without an API and standalone hosts. Keep OpenGL = 0 and Vulkan = 1 for saved data.
+  Until a host explicitly sets `GraphicsDevice.RequestedApi`, it reads the live project's Graphics API.
+  Loading settings alone does not initialize GLFW or a device. Check `CurrentApi` after opening the first window.
+- Project Settings > Graphics selects the project's API. Builds write that setting to boot.json because the
+  player opens its window before it reads the project settings. A valid `graphics=opengl|vulkan` argument
+  takes precedence in the editor, player and TestGame. The batch editor also takes `-graphics opengl` or
+  `-graphics vulkan`. This changes the editor's device only. On a Linux build host without a GPU, run
+  the batch editor under Xvfb with Mesa, `LIBGL_ALWAYS_SOFTWARE=1` and `-graphics opengl`.
   `Window.Open` makes the first window: a Vulkan device that cannot be made on the machine
   (`GraphicsApiUnavailableException`; the device's `Destroy()` releases what it made, the window is destroyed) is
   replaced by OpenGL (`GraphicsDevice.FellBackFrom`; Player.log `[Player] Graphics API OpenGL (Vulkan is not available
@@ -49,7 +54,7 @@
   project chooser (or after Close Project) on another API opens in a new editor process, and Restart Editor (under the
   combo while the setting and the running device differ) closes the editor and starts it again on the same project; it
   refuses while anything is unsaved (`EditorApplication.RestartEditor`). The shader compile helper process runs on
-  OpenGL only (it exists for OpenGL drivers that hold a process while it compiles).
+  OpenGL only. It explicitly requests the parent's GL backend before creating its hidden context.
 - The OpenGL device (`Graphics/OpenGL`): commands run as they are given. A state cache (what the context was last
   told: render state, program, vertex array, framebuffer, textures and samplers per unit, buffer ranges, viewport,
   scissor) is the only thing that sets OpenGL state, so it is always right. A pass binds a framebuffer object made for

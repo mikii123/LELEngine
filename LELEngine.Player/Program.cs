@@ -165,14 +165,22 @@ namespace LELEngine.Player
 			// The graphics API the game was built for (Project Settings > Graphics, in boot.json: the window comes before
 			// the project settings are read); graphics=opengl / vulkan wins.
 			string graphics = GetValue(args, "graphics");
-			if (Graphics.GraphicsDevice.TryParseApi(graphics ?? boot.GraphicsApi, out Graphics.GraphicsApi api))
+			Graphics.GraphicsApi api;
+			if (graphics == null || !Graphics.GraphicsDevice.TryParseApi(graphics, out api))
 			{
-				Graphics.GraphicsDevice.RequestedApi = api;
+				if (graphics != null)
+				{
+					Log($"Unknown graphics API '{graphics}' on the command line. Using {BootConfig.FileName}.");
+					graphics = null;
+				}
+
+				if (!Graphics.GraphicsDevice.TryParseApi(boot.GraphicsApi, out api))
+				{
+					Log($"Unknown graphics API '{boot.GraphicsApi}' in {BootConfig.FileName}. Using {api}.");
+				}
 			}
-			else
-			{
-				Log($"Unknown graphics API '{graphics ?? boot.GraphicsApi}'" + (graphics != null ? " (command line)" : " in " + BootConfig.FileName) + ": OpenGL");
-			}
+
+			Graphics.GraphicsDevice.RequestedApi = api;
 
 			// The window opens hidden and at its final size and state; it appears with the splash screen drawn, so its
 			// first image is never blank. The engine's shaders compile later, on the loader thread.
