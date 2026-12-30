@@ -63,6 +63,10 @@
   its own stamp in `BuildResult.GameSources`. If scripts and UI change together, the editor waits
   for a successful game build before applying the UI, after the domain swap and before restoring
   the scene. A tests-only build lets the existing documents take the UI changes once idle.
+  That deferred reload is import work (`UIReloadReady`, 2026-12-29 nightly fix): an editor that is not in front (an
+  automated one) runs it at the next command, and `IsBusy` holds `wait idle` until it is done. Before, a tests-only
+  build that waited for play mode or a test run to end left the reload stuck: by then imports were paused again and no
+  command resumed them, so the documents kept the old UXML and USS until another file changed.
 - `UIDocument.RebuildTree` tracks UXML cloned during the build, including in custom controls
   constructed before attachment. `UIAssets.ReloadChanged` parses the changed files together, then
   `UIRuntime.ReloadDocuments` rebuilds each affected document once. A style-only edit invalidates

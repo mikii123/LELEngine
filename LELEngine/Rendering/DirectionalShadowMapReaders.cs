@@ -97,17 +97,20 @@ namespace LELEngine.Rendering
 
 			// VolumetricRuntime gates sampling the scene's cascades on ReceiveShadows. A volume's
 			// own self-shadowing and local lights do not need the directional shadow atlas.
-			foreach (Volumetrics.VolumetricObjectBase volume in Volumetrics.VolumetricRuntime.Objects)
+			// Indexed loops: a foreach over these IReadOnlyLists would box an enumerator every frame.
+			IReadOnlyList<Volumetrics.VolumetricObjectBase> volumes = Volumetrics.VolumetricRuntime.Objects;
+			for (int i = 0; i < volumes.Count; i++)
 			{
-				if (volume.ReceiveShadows)
+				if (volumes[i].ReceiveShadows)
 				{
 					return "clouds (volumetric objects)";
 				}
 			}
 
-			foreach (VFX.VfxInstance instance in VFX.VfxRuntime.Instances)
+			IReadOnlyList<VFX.VfxInstance> instances = VFX.VfxRuntime.Instances;
+			for (int i = 0; i < instances.Count; i++)
 			{
-				if (instance.ReadsShadowMaps)
+				if (instances[i].ReadsShadowMaps)
 				{
 					return "lit particles";
 				}
@@ -117,8 +120,9 @@ namespace LELEngine.Rendering
 			IReadOnlyList<MeshRenderer> transparent = context.TransparentRenderers;
 			if (transparent != null)
 			{
-				foreach (MeshRenderer renderer in transparent)
+				for (int i = 0; i < transparent.Count; i++)
 				{
+					MeshRenderer renderer = transparent[i];
 					if (renderer.ReceiveShadows && ReadsMapsOnly(renderer, true, stamp))
 					{
 						return "transparent surfaces whose shader does not trace";
@@ -134,8 +138,9 @@ namespace LELEngine.Rendering
 			IReadOnlyList<MeshRenderer> opaque = context.Renderers;
 			if (opaque != null)
 			{
-				foreach (MeshRenderer renderer in opaque)
+				for (int i = 0; i < opaque.Count; i++)
 				{
+					MeshRenderer renderer = opaque[i];
 					if (renderer.ReceiveShadows && ReadsMapsOnly(renderer, false, stamp))
 					{
 						return "surfaces whose shader reads only the maps";
@@ -154,9 +159,10 @@ namespace LELEngine.Rendering
 				return "transparent casters";
 			}
 
-			foreach (VFX.VfxInstance instance in VFX.VfxRuntime.Instances)
+			IReadOnlyList<VFX.VfxInstance> instances = VFX.VfxRuntime.Instances;
+			for (int i = 0; i < instances.Count; i++)
 			{
-				if (instance.HasShadowCasters)
+				if (instances[i].HasShadowCasters)
 				{
 					return "particle casters";
 				}
@@ -176,8 +182,9 @@ namespace LELEngine.Rendering
 			IReadOnlyList<MeshRenderer> opaque = context.Renderers;
 			if (opaque != null)
 			{
-				foreach (MeshRenderer renderer in opaque)
+				for (int i = 0; i < opaque.Count; i++)
 				{
+					MeshRenderer renderer = opaque[i];
 					if (!renderer.CastShadows)
 					{
 						continue;

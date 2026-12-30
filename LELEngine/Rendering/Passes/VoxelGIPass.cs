@@ -145,6 +145,8 @@ namespace LELEngine.Rendering.Passes
 		// Variants by the mips the bounce reads, indexed by VoxelMipMode (compiled in, see Engine/VoxelRadiance.glsl); the
 		// last three trace the scene's triangles where the first read the distance field (Lighting.VoxelRayTracingActive).
 		private static readonly string[] MipModeDefines = { "LEL_VOXEL_ISO", "LEL_VOXEL_ANISO", "LEL_VOXEL_SH" };
+		// The conservative coverage program's defines: made once, not at every voxelization (PrepareTable's argument).
+		private static readonly string[] ConservativeDefines = { "LEL_VOXEL_CONSERVATIVE" };
 		private readonly ComputeShader[] inject = new ComputeShader[6];
 		private readonly ComputeShader[] bounce = new ComputeShader[6];
 
@@ -542,8 +544,10 @@ namespace LELEngine.Rendering.Passes
 		{
 			staticRenderers.Clear();
 			dynamicRenderers.Clear();
-			foreach (MeshRenderer renderer in renderers)
+			// Indexed: a foreach over IReadOnlyList boxes an enumerator every frame.
+			for (int r = 0; r < renderers.Count; r++)
 			{
+				MeshRenderer renderer = renderers[r];
 				if (!renderer.ContributesToGI || renderer.Materials.Count == 0 || renderer.Mesh == null)
 				{
 					continue;
@@ -933,7 +937,7 @@ namespace LELEngine.Rendering.Passes
 			bool conservative = ConservativeVoxelization(gi);
 			ShaderProgram program = CoverageProgram(conservative);
 			program = (conservative
-				? PrepareTable(table, renderers, ref voxelizeConservativeInstanced, "Engine/VoxelizeCoverage.shader", new[] { "LEL_VOXEL_CONSERVATIVE" })
+				? PrepareTable(table, renderers, ref voxelizeConservativeInstanced, "Engine/VoxelizeCoverage.shader", ConservativeDefines)
 				: PrepareTable(table, renderers, ref voxelizeCoverageInstanced, "Engine/VoxelizeCoverage.shader", Array.Empty<string>())) ?? program;
 
 			CommandList commands = Gfx.Commands;
@@ -1020,8 +1024,9 @@ namespace LELEngine.Rendering.Passes
 			}
 
 			long stamp = Material.NewStamp();
-			foreach (MeshRenderer renderer in renderers)
+			for (int r = 0; r < renderers.Count; r++)
 			{
+				MeshRenderer renderer = renderers[r];
 				for (int i = 0; i < renderer.SubMeshCount; i++)
 				{
 					Material material = renderer.GetMaterial(i);
@@ -1057,8 +1062,9 @@ namespace LELEngine.Rendering.Passes
 			tableMaterials.Clear();
 			tableMaterialSlots.Clear();
 			long stamp = Material.NewStamp();
-			foreach (MeshRenderer renderer in renderers)
+			for (int r = 0; r < renderers.Count; r++)
 			{
+				MeshRenderer renderer = renderers[r];
 				int instance = -1;
 				for (int i = 0; i < renderer.SubMeshCount; i++)
 				{

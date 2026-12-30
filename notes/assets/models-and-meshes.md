@@ -54,3 +54,8 @@ renderers as before. Binding is runtime state, so instantiate in the game script
 the vertex index, palette index and influence. The renderer normalizes weights at bind time and deforms positions,
 normals and tangents on the CPU. The streamed `ICustomRenderer` pass has no shadow casting or GI contribution.
 See [Humanoid poses](../animation/animation-system.md#humanoid-poses-retargeting-and-ik) for animation.
+- Skinning only when a bone moved (nightly fix, 2026-12-28): `SkinnedMeshRenderer.PrepareDraw` is asked once per
+  camera and frame (`ICustomRenderer`) and skinned every vertex on the CPU each time: the Game and Scene views, a camera
+  stack and a character standing still all paid for it again. It keeps the bone matrices it last skinned with (relative
+  to the renderer's transform) and the bounds; a draw whose matrices are all equal hands back the vertices already
+  written. A destroyed or degenerate bone still draws nothing and skins again the next time.

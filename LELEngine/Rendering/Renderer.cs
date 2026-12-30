@@ -1158,7 +1158,8 @@ namespace LELEngine.Rendering
 		/// </summary>
 		private void RenderTargetCameras(Camera screenCamera, IReadOnlyList<MeshRenderer> renderers, IReadOnlyList<Behaviour> behaviours, RenderQueue queue)
 		{
-			IReadOnlyList<Camera> cameras = behaviours != null ? BehaviourIndex.Of(behaviours).Cameras : null;
+			// The list itself, not IReadOnlyList: a foreach over the interface boxes an enumerator every frame.
+			List<Camera> cameras = behaviours != null ? BehaviourIndex.Of(behaviours).Cameras : null;
 			if (requestedTargets.Count == 0 && targetRenderers.Count == 0 && !AnyTargetCamera(cameras))
 			{
 				return;
@@ -1219,7 +1220,7 @@ namespace LELEngine.Rendering
 			}
 		}
 
-		private static bool AnyTargetCamera(IReadOnlyList<Camera> cameras)
+		private static bool AnyTargetCamera(List<Camera> cameras)
 		{
 			if (cameras == null)
 			{

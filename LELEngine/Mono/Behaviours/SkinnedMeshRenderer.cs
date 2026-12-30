@@ -24,6 +24,11 @@ public sealed class SkinnedMeshRenderer : Behaviour, ICustomRenderer
 	private Sample[] samples;
 	private Mesh output;
 
+	// The vertices in output were skinned with the matrices in current, inside skinnedMin / skinnedMax: a draw whose
+	// bones have not moved since (another camera of the frame, a character at rest) keeps them.
+	private bool skinned;
+	private Vector3 skinnedMin, skinnedMax;
+
 	private struct Sample
 	{
 		public Vector3 Position, Normal, Tangent, Bitangent;
@@ -88,6 +93,7 @@ public sealed class SkinnedMeshRenderer : Behaviour, ICustomRenderer
 		current = new Matrix4[palette.Length];
 		inverse = new Matrix4[palette.Length];
 		samples = new Sample[count];
+		skinned = false;
 		output = Mesh.Dynamic(source.name + " (skinned)", new Vertex[count], source.Indices);
 		output.SetDrawnCounts(count, source.Indices.Length);
 	}
@@ -109,19 +115,35 @@ public sealed class SkinnedMeshRenderer : Behaviour, ICustomRenderer
 		}
 
 		Matrix4 toModel = model.Inverted();
+		bool moved = !skinned;
 		for (int i = 0; i < bones.Length; i++)
 		{
 			if (bones[i].IsDestroyed)
 			{
+				skinned = false;
 				return false;
 			}
 
-			current[i] = bind[i] * bones[i].LocalToWorld * toModel;
-			if (current[i].Determinant == 0f)
+			Matrix4 frame = bind[i] * bones[i].LocalToWorld * toModel;
+			if (frame.Determinant == 0f)
 			{
+				skinned = false;
 				return false;
 			}
 
+			moved |= frame != current[i];
+			current[i] = frame;
+		}
+
+		if (!moved)
+		{
+			boundsMin = skinnedMin;
+			boundsMax = skinnedMax;
+			return true;
+		}
+
+		for (int i = 0; i < bones.Length; i++)
+		{
 			inverse[i] = current[i].Inverted();
 		}
 
@@ -157,6 +179,9 @@ public sealed class SkinnedMeshRenderer : Behaviour, ICustomRenderer
 			mesh.Vertices[i] = new Vertex(sum.Position, normal, v.texcoord, tangent, bitangent, v.color, v.texcoord2);
 		}
 
+		skinned = true;
+		skinnedMin = boundsMin;
+		skinnedMax = boundsMax;
 		return true;
 	}
 }
