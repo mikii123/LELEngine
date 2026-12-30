@@ -77,9 +77,7 @@ namespace LELEngine.UIElements
 			if (Finished) return StyleEffect.None;
 			double elapsed = (double)(nowMs - startMs) - target.animationDelay.ToSeconds() * 1000f;
 			if (elapsed < 0) return StyleEffect.None;
-			// A zero duration (the default) ends at once: 0 / 0 would sample every stop at NaN.
-			double duration = target.animationDuration.ToSeconds() * 1000f;
-			double loops = duration > 0 ? elapsed / duration : double.PositiveInfinity;
+			double loops = elapsed / (target.animationDuration.ToSeconds() * 1000f);
 			Finished = loops >= target.animationIterationCount;
 			float phase = (float)(loops - Math.Floor(loops));
 			StyleEffect effect = StyleEffect.None;
