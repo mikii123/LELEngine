@@ -1,10 +1,42 @@
 ## Audio (FMOD-like events, banks, Audio Studio)
 
+### Event priority and stealing
+
+- The Event Deck groups Priority (0 most important, 256 least), Max Instances
+  (0 unlimited) and Stealing. The mixer keeps audible higher-priority voices
+  real first, then compares estimated gain and start order. Paused instances
+  do not compete for real voices. Virtual voices keep advancing. The live
+  instance selector shows the instance priority and its tooltip compares it
+  to the event default. The mixer also reports the virtual voice count.
+- Call `EventInstance.SetPriority(int?)` before Start for per-play admission,
+  or while playing to update existing voices. Null restores the Studio setting.
+  The mixer evaluates the limit on each event independently. Same-instance
+  restarts and fading victims are excluded from the count. Paused victims
+  retire immediately. A higher-priority incumbent is protected. Oldest uses
+  start order, Quietest estimates level before the first block, Furthest uses
+  listener distance and None refuses the new instance at capacity. LowestPriority
+  steals the least important eligible instance, oldest first on ties.
+  Automation commands include priority=, maxinstances= and stealing=.
+
+### Audio Studio window cost
+
+- The browser indexes event folders on project or version changes and counts
+  live instances once per tree. Filter results and display text are cached.
+  A list clipper submits visible asset rows and retains an active drag or menu.
+  An isolated, warm ImGui benchmark of both lists at 870 clips and 66 events
+  fell from about 1,022 KiB allocated per frame to under 0.05 KiB.
+- The window skips UI work and presentation when minimized, or on Windows
+  when the focused main editor fully covers its client area. In the background,
+  an exposed window uses up to 30 Hz for live activity and 5 Hz while idle.
+  Input, automation, modal work and captures can request a frame. Preview
+  transport still advances on skipped draws. The profiler measures Audio Studio
+  separately from the main editor UI.
+
 - Runtime in `LELEngine/Audio`: `AudioModel.cs` (the data model: `AudioEvent`, `AudioTrack`, instruments Single /
   Multi / Scatterer / Event / Snapshot, markers Destination / Transition / TransitionRegion / Loop / Tempo /
   SustainPoint, `TransitionTimeline` (on a transition: `Length`, `SourceLength`, `DestinationStart`, `AudioFade`s),
   `AudioSnapshot` (mixer snapshot: `SnapshotBusValue`s with a volume and effect values, `Intensity` envelope),
-  `AudioParameter`, `AudioBus`, `AudioBank`, effects LowPass / HighPass / Reverb / Delay, automation curves, AHDSR
+  `AudioParameter`, `AudioBus`, `AudioBank`, effects LowPass / HighPass / HighShelf / Reverb / Delay, automation curves, AHDSR
   envelopes, `BeatGrid`), `AudioProject.cs` (the project's audio: `ProjectSettings/Audio.lelaudio`, a JSON document
   part of every project, `AudioProject.Current`; see "Audio built into every project" below; `AudioImporter` meta
   settings of audio files; `AudioSettings` in `ProjectSettings.Audio`), `AudioClip.cs` (wav / ogg
@@ -24,7 +56,7 @@
   reads volatile fields; the audio thread owns every `EventPlayback`; "Audio streaming" fills `StreamingReader` ring
   buffers (prefetched when an instance is created). The mixer renders sub-blocks of 256 frames; inside a sub-block the
   instance splits at every boundary (instrument start / end, marker, loop end, quantization point), so loops and
-  bar-quantized transitions are sample accurate. Voices beyond `MaxVoices` go virtual (quietest first). Every stop or
+  bar-quantized transitions are sample accurate. Voices beyond `MaxVoices` go virtual by priority and gain. Every stop or
   retrigger has at least a 4 ms fade (no clicks); `Stop(Immediate)` fades over 2 ms.
 - Semantics (as FMOD): timelocked (sync) instruments start at the offset the cursor enters at and stop when it
   leaves; async ones play whole from their start; parameter sheet instruments trigger when the parameter enters
@@ -99,7 +131,7 @@
   addsingleto=Track,Clip,Start,Length[,loop], addtransitionclip=Track,Clip,Start,Length, addloop=, addtempo=,
   adddest=Name,Pos, addtransition=Pos,DestName, addregion=Start,Length,DestName[,Quantization],
   addtransitiontimeline[=MarkerName] (opens it inline), closetransition, transition=Length,Source,Dest,FadeOut,FadeIn,
-  selectmarker=Name, selecttrack=Name, addeffect=lowpass|highpass|reverb|delay, solo=Track, beats=0|1, snap=0|1,
+  selectmarker=Name, selecttrack=Name, addeffect=lowpass|highpass|highshelf|reverb|delay, solo=Track, beats=0|1, snap=0|1,
   loop=0|1, addparam=, sheet=, param=Name:Value, newsnapshot=, selectsnapshot=, snapshotbus=Bus,dB, snapshotstart,
   snapshotstop, addsnapshotinstrument=Name,Start,Length, play, stop, undo, redo, save, buildbanks=, zoom=, scroll=,
   report (also the open transition timeline, pieces, live instances), mouse= / click= / drag=x1,y1,x2,y2 (injected
@@ -181,3 +213,70 @@
   foreach while `ReplaceEvent` triggered instruments now under the cursor; a nested event's instrument added its instance
   to that list, the walk threw ("Command RegisterEvent failed") and the event's other instances kept the old
   description. It walks the instances there were by index now.
+
+## Matching playlist rows across instruments (2026-12-29)
+
+- Use the Multi instrument's **Selection Group** in the Deck to keep an intro, loop and release
+  on the same take. Set the same group name on all three and arrange their playlists in matching
+  row order. Leave the field empty for independent draws. Group names are case-sensitive within
+  an event. Each group draws on first use, including a seek directly into a later region.
+  The first member in track and instrument order supplies the mode and weights. Each member
+  retains its own sound, gain, pitch and envelope.
+- `EventCompiler.LinkPlaylists` keeps only rows with a resolved clip in every member and warns
+  about incomplete groups. `CompiledPlaylistEntry.Slot` is the original zero-based row.
+  `EventPlayback` keeps the choice across loops, seeks, transitions and live edits. A new Start
+  clears it. If an edit removes that row, the next trigger picks a new complete row.
+- **Random (no repeat)** on Multi and Scatterer excludes the last row across instances of the
+  same event in the mixer. A linked group shares that history. Each other instrument has its
+  own. Weights apply to the remaining rows. A single positive row repeats. If all weights are
+  zero, the draw is uniform among the remaining rows.
+- Verified with an offline mixer probe using distinct PCM for each row. Across 400 grouped
+  starts and 220 independent starts, draws avoided adjacent repeats when possible and two
+  playlists of three each produced all nine pairs. Checked initial offsets, seeks, 40 live
+  track reorderings, removal of an active row, missing clips, unequal lengths, zero weights,
+  silent groups, cloning and both JSON and binary round trips.
+
+## Releasing a loop and voice priority (2026-12-29)
+
+- Use Async and Loop together for an instrument spanning a Loop Region. The existing
+  voice continues across the timeline jump. A Transition Region covering the intro
+  and loop can branch on a parameter to a destination at the start of the release.
+  Use Quantization None and Crossfade 0 for immediate playback of the destination.
+  The mixer evaluates the region before rendering the block after a parameter change
+  and at its exact entry sample. A short source release reaches silence within the
+  block at its requested length, subject to the 4 ms minimum.
+- The voice limit now uses the event's Priority, including on the first block and
+  after a live edit. Audible voices come first, lower priority numbers win, then
+  the more audible voice wins. Unregistering an event or bank clears its playlist
+  history. An offline test checked preemption under a three-voice limit and
+  compared the output with the source samples through loop wraps and transitions
+  both before and after the loop starts.
+
+## Shared pitch variation per event start
+
+- Event → Playback → Pitch Rand sets `AudioEvent.PitchRandomSemitones` from zero to
+  twelve semitones in either direction. Zero leaves pitch and the random stream
+  unchanged. Each start draws one shared offset before triggering instruments.
+  Voices and nested events inherit the ratio, including later triggers and loops.
+  An instance's SetPitch and instrument-level pitch controls apply independently.
+- Pitch changes sample speed. The timeline retains its timing. Enable Async for
+  one-shot instruments whose full decay should play even at the lowest pitch.
+  Verified shared playback rates, variation across starts, full tails and SetPitch
+  in an offline mixer after a bank round trip.
+
+## Independent listener transforms and High Shelf
+
+- An Audio Listener can take position and velocity from `PositionSource` and forward
+  and up from `OrientationSource`. Each field falls back independently to the
+  component's own transform when empty or destroyed. The first velocity sample
+  after a source change is zero. Use `AudioListener.Position` for early range checks.
+- Add **High Shelf** to a track or bus to adjust treble with a smooth transition
+  around Frequency. Gain runs from −24 to +24 dB and 0 dB passes the input unchanged.
+  The response uses the existing stereo biquad. The runner smooths changes in gain
+  and frequency without discarding its history. The same parameters are available
+  to track automation and bus snapshots. The editor command is `addeffect=highshelf`.
+- Verified the editor build and offline mix with both project data and bank files.
+  Sweeping a blending snapshot across a bus with a 2.4 kHz shelf and −9 dB target
+  left 125 Hz unchanged relative to the bus, cut 2.4 kHz by 4.5 dB and 10 kHz
+  by 8.98 dB, then returned to dry. Moving the orientation source alone did not
+  cause listener velocity or distance changes.

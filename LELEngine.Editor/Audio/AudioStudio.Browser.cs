@@ -15,8 +15,19 @@ namespace LELEngine.Editor.Audio
 		private string eventsSearch = "";
 		private string assetsSearch = "";
 		private readonly HashSet<string> collapsedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		private AudioProject browserProject;
+		private int browserVersion;
+		private EventFolder eventRoot;
+		private readonly List<EventRow> eventRows = new();
+		private readonly List<EventRow> matchingEvents = new();
+		private string eventFilter;
 		private List<string> audioAssets;
 		private int audioAssetsVersion = -1;
+		private List<string> indexedAssets;
+		private readonly List<string> matchingAssets = new();
+		private readonly Dictionary<string, AssetRow> assetRows = new(StringComparer.Ordinal);
+		private string assetFilter;
+		private int activeAssetRow = -1;
 		private string draggedEventId;
 		private static string draggedClipPath;
 		private EventInstance assetPreview;
@@ -47,8 +58,8 @@ namespace LELEngine.Editor.Audio
 						if (Project.Events.Count == 0 && Project.Folders.Count == 0)
 						{
 							ImGui.PushTextWrapPos(0f);
-						ImGui.TextDisabled("No events yet: + Event, or right click here.");
-						ImGui.PopTextWrapPos();
+							ImGui.TextDisabled("No events yet: + Event, or right click here.");
+							ImGui.PopTextWrapPos();
 						}
 
 						DrawEventTree();
@@ -72,100 +83,146 @@ namespace LELEngine.Editor.Audio
 			ImGui.End();
 		}
 
-		private void DrawEventTree()
+		private sealed class EventFolder
 		{
-			bool searching = !string.IsNullOrWhiteSpace(eventsSearch);
-			if (searching)
+			public readonly string Path;
+			public readonly string Label;
+			public readonly string Menu;
+			public readonly List<EventFolder> Children = new();
+			public readonly List<EventRow> Events = new();
+
+			public EventFolder(string path)
 			{
-				foreach (AudioEvent audioEvent in Project.Events)
-				{
-					if (audioEvent.Path.IndexOf(eventsSearch, StringComparison.OrdinalIgnoreCase) >= 0)
-					{
-						DrawEventLeaf(audioEvent, true);
-					}
-				}
-
-				return;
+				Path = path;
+				Label = path.Substring(path.LastIndexOf('/') + 1) + "##folder_" + path;
+				Menu = "##folder_menu_" + path;
 			}
-
-			DrawFolder("", 0);
 		}
 
-		/// <summary>Draws the subfolders and events directly inside a folder path ("" for the root).</summary>
-		private void DrawFolder(string folder, int depth)
+		private sealed class EventRow
 		{
-			if (depth > 32)
+			public readonly AudioEvent Event;
+			public readonly string Name;
+			public readonly string Label;
+			public readonly string SearchLabel;
+			public readonly string Menu;
+
+			public EventRow(AudioEvent item, AudioBank bank)
 			{
+				Event = item;
+				Name = item.Name;
+				string suffix = "##event_" + item.Id;
+				if (bank != null && bank.Id != AudioProject.MasterBankId) suffix = "   [" + bank.Name + "]" + suffix;
+				Label = Name + suffix;
+				SearchLabel = item.Path + suffix;
+				Menu = "##event_menu_" + item.Id;
+			}
+		}
+
+		// Edits, undo/redo and external reloads all advance the document version.
+		// Build the folder tree once, keeping the project order separately for search results.
+		private void IndexEvents()
+		{
+			eventRoot = new EventFolder("");
+			var folders = new Dictionary<string, EventFolder>(StringComparer.OrdinalIgnoreCase) { [""] = eventRoot };
+			foreach (string path in Project.AllFolders())
+			{
+				int slash = path.LastIndexOf('/');
+				var folder = new EventFolder(path);
+				folders.Add(path, folder);
+				folders[slash < 0 ? "" : path.Substring(0, slash)].Children.Add(folder);
+			}
+
+			eventRows.Clear();
+			foreach (AudioEvent item in Project.Events)
+			{
+				var row = new EventRow(item, Project.FindBank(item.BankId));
+				eventRows.Add(row);
+				if (!folders.TryGetValue(item.Folder, out EventFolder folder)) folder = eventRoot;
+				folder.Events.Add(row);
+			}
+
+			foreach (EventFolder folder in folders.Values)
+			{
+				folder.Events.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+			}
+
+			matchingEvents.Clear();
+			eventFilter = null;
+			browserVersion = Project.Version;
+			browserProject = Project;
+		}
+
+		private void DrawEventTree()
+		{
+			if (browserProject != Project || browserVersion != Project.Version) IndexEvents();
+			RefreshLiveCounts();
+			if (string.IsNullOrWhiteSpace(eventsSearch))
+			{
+				DrawFolder(eventRoot, 0);
 				return;
 			}
 
-			var subfolders = new List<string>();
-			foreach (string candidate in Project.AllFolders())
+			if (eventFilter != eventsSearch)
 			{
-				string parent = candidate.Contains('/') ? candidate.Substring(0, candidate.LastIndexOf('/')) : "";
-				if (parent == folder && !subfolders.Contains(candidate))
+				eventFilter = eventsSearch;
+				matchingEvents.Clear();
+				foreach (EventRow row in eventRows)
 				{
-					subfolders.Add(candidate);
+					if (row.Event.Path.Contains(eventFilter, StringComparison.OrdinalIgnoreCase)) matchingEvents.Add(row);
 				}
 			}
+			foreach (EventRow row in matchingEvents) DrawEventLeaf(row, true);
+		}
 
-			foreach (string subfolder in subfolders)
+		private void DrawFolder(EventFolder folder, int depth)
+		{
+			if (depth > 32) return;
+			foreach (EventFolder child in folder.Children)
 			{
-				string name = subfolder.Substring(subfolder.LastIndexOf('/') + 1);
+				string subfolder = child.Path;
 				ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.OpenOnDoubleClick;
 				ImGui.SetNextItemOpen(!collapsedFolders.Contains(subfolder), ImGuiCond.Always);
-				bool open = EditorGui.TreeNodeEx(name + "##folder_" + subfolder, flags);
+				bool open = EditorGui.TreeNodeEx(child.Label, flags);
 				if (ImGui.IsItemToggledOpen())
 				{
 					if (open) collapsedFolders.Remove(subfolder);
 					else collapsedFolders.Add(subfolder);
 				}
 
-				if (EditorGui.BeginPopupContextItem("##folder_menu_" + subfolder))
-				{
-					if (EditorMenu.Item("New Event Here...")) RequestNewEvent(subfolder);
-					if (EditorMenu.Item("New Subfolder..."))
-					{
-						newFolderPath = subfolder + "/Folder";
-						openNewFolderPopup = true;
-					}
-
-					ImGui.Separator();
-					if (EditorMenu.Item("Delete Folder", "", false, Project.Events.TrueForAll(e => !e.Folder.StartsWith(subfolder, StringComparison.OrdinalIgnoreCase))))
-					{
-						string target = subfolder;
-						Edit("Delete folder", () => Project.Folders.RemoveAll(f => f == target || f.StartsWith(target + "/", StringComparison.OrdinalIgnoreCase)));
-					}
-
-					ImGui.EndPopup();
-				}
+				if (EditorGui.BeginPopupContextItem(child.Menu)) DrawFolderMenu(subfolder);
 
 				EventDropTarget(subfolder);
 				if (open)
 				{
-					DrawFolder(subfolder, depth + 1);
+					DrawFolder(child, depth + 1);
 					ImGui.TreePop();
 				}
 			}
 
-			var events = new List<AudioEvent>();
-			foreach (AudioEvent audioEvent in Project.Events)
-			{
-				if (string.Equals(audioEvent.Folder, folder, StringComparison.OrdinalIgnoreCase))
-				{
-					events.Add(audioEvent);
-				}
-			}
-
-			events.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-			foreach (AudioEvent audioEvent in events)
-			{
-				DrawEventLeaf(audioEvent, false);
-			}
+			foreach (EventRow row in folder.Events) DrawEventLeaf(row, false);
 		}
 
-		private void DrawEventLeaf(AudioEvent audioEvent, bool fullPath)
+		private void DrawFolderMenu(string subfolder)
 		{
+			if (EditorMenu.Item("New Event Here...")) RequestNewEvent(subfolder);
+			if (EditorMenu.Item("New Subfolder..."))
+			{
+				newFolderPath = subfolder + "/Folder";
+				openNewFolderPopup = true;
+			}
+
+			ImGui.Separator();
+			if (EditorMenu.Item("Delete Folder", "", false, Project.Events.TrueForAll(e => !e.Folder.StartsWith(subfolder, StringComparison.OrdinalIgnoreCase))))
+			{
+				Edit("Delete folder", () => Project.Folders.RemoveAll(f => f == subfolder || f.StartsWith(subfolder + "/", StringComparison.OrdinalIgnoreCase)));
+			}
+			ImGui.EndPopup();
+		}
+
+		private void DrawEventLeaf(EventRow row, bool fullPath)
+		{
+			AudioEvent audioEvent = row.Event;
 			bool selected = selectedEventId == audioEvent.Id;
 			ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.Leaf | ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.SpanAvailWidth;
 			if (selected)
@@ -173,22 +230,14 @@ namespace LELEngine.Editor.Audio
 				flags |= ImGuiTreeNodeFlags.Selected;
 			}
 
-			string label = fullPath ? audioEvent.Path : audioEvent.Name;
-			AudioBank bank = Project.FindBank(audioEvent.BankId);
-			if (bank != null && bank.Id != AudioProject.MasterBankId)
-			{
-				label += "   [" + bank.Name + "]";
-			}
-
-			EditorGui.TreeNodeEx(label + "##event_" + audioEvent.Id, flags);
+			EditorGui.TreeNodeEx(fullPath ? row.SearchLabel : row.Label, flags);
 			if (EditorGui.IsItemClicked() || (EditorGui.IsItemClicked(ImGuiMouseButton.Right) && !selected))
 			{
 				SelectEvent(audioEvent.Id);
 			}
 
 			// The game plays it (live preview): a cyan play mark with the instance count.
-			int playing = LiveCount(audioEvent.Id);
-			if (playing > 0)
+			if (ImGui.IsItemVisible() && audioEvent.Id != null && liveCounts.TryGetValue(audioEvent.Id, out int playing))
 			{
 				NVector2 itemMax = ImGui.GetItemRectMax();
 				NVector2 itemMin = ImGui.GetItemRectMin();
@@ -203,6 +252,7 @@ namespace LELEngine.Editor.Audio
 
 			if (ImGui.IsItemHovered())
 			{
+				AudioBank bank = Project.FindBank(audioEvent.BankId);
 				EditorGui.SetTooltip(audioEvent.Path + "\n" + audioEvent.Tracks.Count + " tracks, bank " + (bank?.Name ?? "?") + "\nDrag onto a folder to move it.");
 			}
 
@@ -218,30 +268,32 @@ namespace LELEngine.Editor.Audio
 				ImGui.EndDragDropSource();
 			}
 
-			if (EditorGui.BeginPopupContextItem("##event_menu_" + audioEvent.Id))
-			{
-				if (EditorMenu.Item("Rename...")) RequestRename(Selection.Of(SelectionKind.Event, audioEvent.Id), audioEvent.Path);
-				if (EditorMenu.Item("Duplicate")) DuplicateEvent(audioEvent);
-				if (EditorMenu.Begin("Move to Bank"))
-				{
-					foreach (AudioBank other in Project.Banks)
-					{
-						if (EditorMenu.Item(other.Name, "", other.Id == audioEvent.BankId))
-						{
-							string id = other.Id;
-							Edit("Move event to bank", () => audioEvent.BankId = id);
-						}
-					}
+			if (EditorGui.BeginPopupContextItem(row.Menu)) DrawEventMenu(audioEvent);
+		}
 
-					EditorMenu.End();
+		private void DrawEventMenu(AudioEvent audioEvent)
+		{
+			if (EditorMenu.Item("Rename...")) RequestRename(Selection.Of(SelectionKind.Event, audioEvent.Id), audioEvent.Path);
+			if (EditorMenu.Item("Duplicate")) DuplicateEvent(audioEvent);
+			if (EditorMenu.Begin("Move to Bank"))
+			{
+				foreach (AudioBank other in Project.Banks)
+				{
+					if (EditorMenu.Item(other.Name, "", other.Id == audioEvent.BankId))
+					{
+						string id = other.Id;
+						Edit("Move event to bank", () => audioEvent.BankId = id);
+					}
 				}
 
-				if (EditorMenu.Item("Copy Path")) ImGui.SetClipboardText(audioEvent.Path);
-				if (EditorMenu.Item("Copy GUID")) ImGui.SetClipboardText(audioEvent.Id);
-				ImGui.Separator();
-				if (EditorMenu.Item("Delete")) pendingDeleteEvent = audioEvent.Id;
-				ImGui.EndPopup();
+				EditorMenu.End();
 			}
+
+			if (EditorMenu.Item("Copy Path")) ImGui.SetClipboardText(audioEvent.Path);
+			if (EditorMenu.Item("Copy GUID")) ImGui.SetClipboardText(audioEvent.Id);
+			ImGui.Separator();
+			if (EditorMenu.Item("Delete")) pendingDeleteEvent = audioEvent.Id;
+			ImGui.EndPopup();
 		}
 
 		/// <summary>A folder (or the root) takes dragged events.</summary>
@@ -535,6 +587,59 @@ namespace LELEngine.Editor.Audio
 			return audioAssets;
 		}
 
+		private sealed class AssetRow
+		{
+			public readonly string Name;
+			public readonly string Label;
+			public readonly string Menu;
+			private (long Frames, int Channels, int Rate) header;
+			private string info;
+
+			public AssetRow(string path)
+			{
+				Name = Path.GetFileName(path);
+				Label = Name + "##asset_" + path;
+				Menu = "##asset_menu_" + path;
+			}
+
+			public string Info(AudioClip clip)
+			{
+				if (clip == null || clip.Error != null) return "unreadable";
+				// Reload and first decode may update the header without replacing the clip.
+				var current = (clip.Frames, clip.Channels, clip.SampleRate);
+				if (info == null || header != current)
+				{
+					header = current;
+					info = FormatTime(clip.Duration) + "  " + (clip.Channels == 1 ? "mono" : "stereo") + " " + clip.SampleRate / 1000f + " kHz";
+				}
+				return info;
+			}
+		}
+
+		private List<string> FilterAssets(List<string> paths)
+		{
+			if (indexedAssets != paths)
+			{
+				indexedAssets = paths;
+				assetRows.Clear();
+				matchingAssets.Clear();
+				assetFilter = null;
+				activeAssetRow = -1;
+			}
+
+			if (string.IsNullOrWhiteSpace(assetsSearch)) return paths;
+			if (assetFilter != assetsSearch)
+			{
+				assetFilter = assetsSearch;
+				matchingAssets.Clear();
+				foreach (string path in paths)
+				{
+					if (path.Contains(assetFilter, StringComparison.OrdinalIgnoreCase)) matchingAssets.Add(path);
+				}
+			}
+			return matchingAssets;
+		}
+
 		private void DrawAssetsPanel()
 		{
 			if (ImGui.Begin("Assets", ref showAssets))
@@ -550,14 +655,23 @@ namespace LELEngine.Editor.Audio
 						ImGui.TextDisabled("No audio files under Assets. Copy .wav, .ogg or .mp3 files into the project.");
 					}
 
-					foreach (string path in assets)
+					List<string> matches = FilterAssets(assets);
+					ImGuiListClipperPtr clipper = ImGui.ImGuiListClipper();
+					try
 					{
-						if (!string.IsNullOrWhiteSpace(assetsSearch) && path.IndexOf(assetsSearch, StringComparison.OrdinalIgnoreCase) < 0)
+						clipper.Begin(matches.Count);
+						// Keep the source of a drag or context menu alive while scrolling away.
+						if (activeAssetRow >= 0 && activeAssetRow < matches.Count) clipper.IncludeItemByIndex(activeAssetRow);
+						activeAssetRow = -1;
+						while (clipper.Step())
 						{
-							continue;
+							for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) DrawAssetRow(matches[i], i);
 						}
-
-						DrawAssetRow(path);
+					}
+					finally
+					{
+						clipper.End();
+						clipper.Destroy();
 					}
 				}
 
@@ -567,12 +681,13 @@ namespace LELEngine.Editor.Audio
 			ImGui.End();
 		}
 
-		private void DrawAssetRow(string path)
+		private void DrawAssetRow(string path, int index)
 		{
+			if (!assetRows.TryGetValue(path, out AssetRow row)) assetRows.Add(path, row = new AssetRow(path));
 			AudioClip clip = AudioClip.Load(path);
 			bool selected = selection.Is(SelectionKind.Asset, path);
-			string info = clip == null || clip.Error != null ? "unreadable" : FormatTime(clip.Duration) + "  " + (clip.Channels == 1 ? "mono" : "stereo") + " " + clip.SampleRate / 1000f + " kHz";
-			if (EditorGui.Selectable(Path.GetFileName(path) + "##asset_" + path, selected, ImGuiSelectableFlags.AllowDoubleClick))
+			string info = row.Info(clip);
+			if (EditorGui.Selectable(row.Label, selected, ImGuiSelectableFlags.AllowDoubleClick))
 			{
 				selection = Selection.Of(SelectionKind.Asset, path);
 				if (EditorGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
@@ -581,8 +696,12 @@ namespace LELEngine.Editor.Audio
 				}
 			}
 
-			float right = ImGui.GetItemRectMax().X - ImGui.CalcTextSize(info).X - 8f;
-			ImGui.GetWindowDrawList().AddText(new NVector2(right, ImGui.GetItemRectMin().Y + 2f), ImGui.GetColorU32(ImGuiCol.TextDisabled), info);
+			if (ImGui.IsItemActive()) activeAssetRow = index;
+			if (ImGui.IsItemVisible())
+			{
+				float right = ImGui.GetItemRectMax().X - ImGui.CalcTextSize(info).X - 8f;
+				ImGui.GetWindowDrawList().AddText(new NVector2(right, ImGui.GetItemRectMin().Y + 2f), ImGui.GetColorU32(ImGuiCol.TextDisabled), info);
+			}
 			if (ImGui.IsItemHovered())
 			{
 				EditorGui.SetTooltip(path + "\n" + info + (clip != null ? "\nLoad: " + SerializationUtilityName(clip.Importer.loadType.ToString()) : "") + "\nDouble click: play. Drag onto a track to add an instrument, onto a playlist to add an entry.");
@@ -590,18 +709,20 @@ namespace LELEngine.Editor.Audio
 
 			if (ImGui.BeginDragDropSource())
 			{
+				activeAssetRow = index;
 				draggedClipPath = path;
 				unsafe
 				{
 					ImGui.SetDragDropPayload(ClipPayload, null, 0);
 				}
 
-				ImGui.TextUnformatted(Path.GetFileName(path));
+				ImGui.TextUnformatted(row.Name);
 				ImGui.EndDragDropSource();
 			}
 
-			if (EditorGui.BeginPopupContextItem("##asset_menu_" + path))
+			if (EditorGui.BeginPopupContextItem(row.Menu))
 			{
+				activeAssetRow = index;
 				if (EditorMenu.Item("Play")) PreviewAsset(clip);
 				if (EditorMenu.Item("Stop", "", false, assetPreview != null && assetPreview.IsValid)) StopAssetPreview();
 				ImGui.Separator();

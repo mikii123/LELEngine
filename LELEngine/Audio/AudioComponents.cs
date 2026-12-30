@@ -42,12 +42,22 @@ namespace LELEngine.Audio
 		/// <summary>The listener enabled last.</summary>
 		public static AudioListener Current { get; private set; }
 
+		[Tooltip("Source of world position and velocity. Leave empty to follow this object.")]
+		public Transform PositionSource;
+
+		[Tooltip("Source of forward and up for stereo positioning. Leave empty to use this object's orientation.")]
+		public Transform OrientationSource;
+
+		/// <summary>The same origin used by the mixer, also available before LateUpdate for distance checks.</summary>
+		public Vector3 Position => PositionTransform.position;
+
 		#endregion
 
 		#region PrivateFields
 
+		private Transform PositionTransform => EngineObject.IsAlive(PositionSource) ? PositionSource : transform;
+		private Transform previousSource;
 		private Vector3 lastPosition;
-		private bool hasLastPosition;
 
 		#endregion
 
@@ -56,11 +66,12 @@ namespace LELEngine.Audio
 		public override void OnEnable()
 		{
 			Current = this;
-			hasLastPosition = false;
+			previousSource = null;
 		}
 
 		public override void OnDisable()
 		{
+			previousSource = null;
 			if (Current == this)
 			{
 				Current = null;
@@ -74,11 +85,14 @@ namespace LELEngine.Audio
 				return;
 			}
 
-			Vector3 position = transform.position;
-			Vector3 velocity = hasLastPosition && Time.deltaTime > 0f ? (position - lastPosition) / Time.deltaTime : Vector3.Zero;
+			Transform source = PositionTransform;
+			Transform orientation = EngineObject.IsAlive(OrientationSource) ? OrientationSource : transform;
+			Vector3 position = source.position;
+			// Switching targets is a new origin, not a velocity spike across the scene.
+			Vector3 velocity = source == previousSource && Time.deltaTime > 0f ? (position - lastPosition) / Time.deltaTime : Vector3.Zero;
 			lastPosition = position;
-			hasLastPosition = true;
-			AudioSystem.SetListener(position, transform.forward, transform.up, velocity);
+			previousSource = source;
+			AudioSystem.SetListener(position, orientation.forward, orientation.up, velocity);
 		}
 
 		#endregion

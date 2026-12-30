@@ -1,5 +1,5 @@
 using System;
-using System.IO;
+using LELEngine.Audio;
 using LELEngine.Rendering;
 using LELEngine.Graphics;
 using LELEngine.Mathematics;
@@ -36,6 +36,10 @@ namespace LELEngine.Editor.Audio
 		private bool disposed;
 		private readonly WindowPlacement placement;
 		private readonly bool rememberPlacement;
+		private bool boundsChanged = true;
+		private bool insideEditor;
+		private int inputFrames = 2;
+		private float elapsed;
 
 		#endregion
 
@@ -60,6 +64,14 @@ namespace LELEngine.Editor.Audio
 			placement = new WindowPlacement(native, "audio-studio-window.json");
 			native.Move += OnMoved;
 			native.Resize += OnResized;
+			native.Refresh += Repaint;
+			native.FocusedChanged += OnFocusChanged;
+			native.MouseMove += OnMouseMove;
+			native.MouseWheel += OnMouseWheel;
+			native.MouseUp += OnMouseUp;
+			native.MouseLeave += Repaint;
+			owner.Move += OnOwnerMoved;
+			owner.Resize += OnOwnerResized;
 			placement.Restore(rememberPlacement);
 
 			native.MakeCurrent();
@@ -94,16 +106,29 @@ namespace LELEngine.Editor.Audio
 				placement.Update();
 			}
 
+			// A covered Studio must not switch contexts, build UI or present a second swap chain.
+			// Its preview transport still advances at the editor's rate.
+			elapsed += deltaTime;
+			if (!ShouldDraw())
+			{
+				Studio.TickWithoutDrawing();
+				return;
+			}
+
+			Vector2i size = native.ClientSize;
+			if (size.X <= 0 || size.Y <= 0)
+			{
+				Studio.TickWithoutDrawing();
+				return;
+			}
+
+			if (inputFrames > 0) inputFrames--;
+			using var profile = FrameProfiler.Begin("Audio Studio");
 			native.MakeCurrent();
 			try
 			{
-				Vector2i size = native.ClientSize;
-				if (size.X <= 0 || size.Y <= 0 || native.WindowState == WindowState.Minimized)
-				{
-					return;
-				}
-
-				imgui.NewFrame(deltaTime, size.X, size.Y);
+				imgui.NewFrame(elapsed, size.X, size.Y);
+				elapsed = 0f;
 				Automation.WindowCapture.UIFrameDepth++;
 				try
 				{
@@ -144,6 +169,8 @@ namespace LELEngine.Editor.Audio
 			// A window that is not shown (hidden=1) takes no keyboard focus.
 			if (native != null && native.IsVisible)
 			{
+				if (native.WindowState == WindowState.Minimized) native.WindowState = WindowState.Normal;
+				Repaint();
 				native.Focus();
 			}
 		}
@@ -155,6 +182,7 @@ namespace LELEngine.Editor.Audio
 			{
 				closeRequested = true;
 			}
+			else Focus();
 		}
 
 		public void Dispose()
@@ -178,11 +206,19 @@ namespace LELEngine.Editor.Audio
 				imgui.Dispose();
 			}
 
+			owner.Move -= OnOwnerMoved;
+			owner.Resize -= OnOwnerResized;
 			if (native != null)
 			{
 				native.Closing -= OnClosing;
 				native.Move -= OnMoved;
 				native.Resize -= OnResized;
+				native.Refresh -= Repaint;
+				native.FocusedChanged -= OnFocusChanged;
+				native.MouseMove -= OnMouseMove;
+				native.MouseWheel -= OnMouseWheel;
+				native.MouseUp -= OnMouseUp;
+				native.MouseLeave -= Repaint;
 			}
 
 			native?.Dispose();
@@ -194,13 +230,57 @@ namespace LELEngine.Editor.Audio
 
 		#region PrivateMethods
 
+		private bool ShouldDraw()
+		{
+			if (native.WindowState == WindowState.Minimized) return false;
+			// Hidden test windows still need their scripted frames, including injected drags.
+			if (!rememberPlacement || ScreenshotFolder != null || Automation.WindowCapture.Active || Studio.NeedsUiFrame) return true;
+			if (!native.IsVisible) return false;
+			if (native.IsFocused || inputFrames > 0 || native.IsAnyMouseButtonDown) return true;
+
+			// A focused editor on Windows is in front of this independent window. Only suppress
+			// the entire frame on full containment. Desktop coordinates can be unavailable on Wayland.
+			if (OperatingSystem.IsWindows() && owner.IsFocused && owner.IsVisible && CoveredByEditor()) return false;
+
+			// On another monitor or partially exposed, keep the live meters and playhead moving.
+			return elapsed >= (AudioSystem.ActiveInstances > 0 ? 1f / 30f : 1f / 5f);
+		}
+
+		private bool CoveredByEditor()
+		{
+			if (boundsChanged)
+			{
+				Vector2i outer = owner.ClientLocation;
+				Vector2i inner = native.ClientLocation;
+				Vector2i end = outer + owner.ClientSize;
+				Vector2i corner = inner + native.ClientSize;
+				insideEditor = inner.X >= outer.X && inner.Y >= outer.Y && corner.X <= end.X && corner.Y <= end.Y;
+				boundsChanged = false;
+			}
+
+			return insideEditor;
+		}
+
+		// Also draw the following frame so ImGui can process a queued release or popup.
+		private void Repaint() => inputFrames = 2;
+		private void OnFocusChanged(FocusedChangedEventArgs e) => Repaint();
+		private void OnMouseMove(MouseMoveEventArgs e) => Repaint();
+		private void OnMouseWheel(MouseWheelEventArgs e) => Repaint();
+		private void OnMouseUp(MouseButtonEventArgs e) => Repaint();
+		private void OnOwnerMoved(WindowPositionEventArgs e) => boundsChanged = true;
+		private void OnOwnerResized(ResizeEventArgs e) => boundsChanged = true;
+
 		private void OnMoved(WindowPositionEventArgs e)
 		{
+			boundsChanged = true;
+			Repaint();
 			placement.Track();
 		}
 
 		private void OnResized(ResizeEventArgs e)
 		{
+			boundsChanged = true;
+			Repaint();
 			placement.Track();
 		}
 
@@ -209,6 +289,7 @@ namespace LELEngine.Editor.Audio
 			if (!Studio.RequestClose())
 			{
 				e.Cancel = true;
+				Focus();
 				return;
 			}
 
@@ -220,5 +301,16 @@ namespace LELEngine.Editor.Audio
 		}
 
 		#endregion
+	}
+
+	internal sealed partial class AudioStudio
+	{
+		internal bool NeedsUiFrame => injectedInput.Count != 0 || openCloseConfirm || liveUpdatePending;
+
+		internal void TickWithoutDrawing()
+		{
+			// In particular, retrigger looping previews as soon as the previous instance ends.
+			if (preview != null || previewSnapshot != null) UpdatePreviewState();
+		}
 	}
 }

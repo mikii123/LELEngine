@@ -79,8 +79,10 @@ namespace LELEngine.Audio
 		private float[] paramCurrent = Array.Empty<float>();
 		private bool[] paramIsGlobal = Array.Empty<bool>();
 		private InstrumentRuntime[] instruments = Array.Empty<InstrumentRuntime>();
+		private Dictionary<string, int> groupSlots;
 		private TrackRuntime[] tracks = Array.Empty<TrackRuntime>();
 		private TrackRuntime master;
+		private float startPitch = 1f;
 		private EnvelopeRunner envelope;
 		private float envelopeLevel;
 		private Vector3 position;
@@ -102,9 +104,10 @@ namespace LELEngine.Audio
 		private long sustainedAt = NoSample;
 		private int nestedCounter;
 		private int jumpDepth;
-		private readonly List<EventPlayback> polyphonyScratch = new List<EventPlayback>();
 		private bool failed;
 		private bool warnedNested;
+		private int priorityOverride = -1;
+		private long startedAt;
 
 		// A transition timeline in progress.
 		private CompiledTransition activeTransition;
@@ -141,6 +144,18 @@ namespace LELEngine.Audio
 		public bool IsFinished => state == PlaybackState.Stopped && ReleaseWhenStopped;
 		public long Cursor => cursor;
 		public Vector3 Position => position;
+		public int Priority => priorityOverride >= 0 ? priorityOverride : Event.Priority;
+
+		/// <summary>Audio thread. A negative override restores the authored priority.</summary>
+		public void SetPriority(int value)
+		{
+			priorityOverride = value < 0 ? -1 : Math.Min(value, 256);
+			foreach (InstrumentRuntime runtime in instruments)
+			{
+				foreach (Voice voice in runtime.Voices) voice.Priority = Priority;
+				foreach (Voice voice in runtime.SourceVoices) voice.Priority = Priority;
+			}
+		}
 
 		public int AllocateNestedId()
 		{
@@ -172,26 +187,42 @@ namespace LELEngine.Audio
 				StopNested(mixer, AudioStopMode.Immediate);
 			}
 
-			if (Event.MaxInstances > 0 && Parent == null)
+			if (Event.MaxInstances > 0)
 			{
-				int playing = mixer.CountInstances(Event, polyphonyScratch);
-				if (playing >= Event.MaxInstances)
+				// Starts are serial on the mixer thread. Drop the scratch references before
+				// the winning event can start any nested instruments.
+				var candidates = mixer.PolyphonyScratch;
+				bool full = mixer.CountInstances(Event, candidates, this) >= Event.MaxInstances;
+				EventPlayback victim = full ? PickVictim(mixer, candidates) : null;
+				candidates.Clear();
+				if (full)
 				{
-					EventPlayback victim = PickVictim(mixer, polyphonyScratch);
 					if (victim == null)
 					{
+						FreeVoices(mixer, 0f);
 						state = PlaybackState.Stopped;
 						StateValue = (int)state;
 						mixer.Notify(new AudioNotification { Kind = AudioNotificationKind.StartRefused, InstanceId = Id });
 						return;
 					}
 
-					victim.Stop(mixer, AudioStopMode.AllowFadeout);
+					// A paused voice cannot advance a release envelope. It is already silent.
+					if (victim.Paused) victim.Finish(mixer);
+					else victim.Stop(mixer, AudioStopMode.AllowFadeout);
 				}
 			}
 
+			startedAt = ++mixer.StartSequence;
+			masterGainsInitialized = false;
+			PeakLeft = PeakRight = 0f;
 			state = PlaybackState.Playing;
 			reachedEnd = false;
+			// Keep the draw across seeks and repeats. SetPitch can still change the instance independently.
+			startPitch = Parent?.startPitch ?? 1f;
+			if (Event.PitchRandomSemitones > 0f)
+			{
+				startPitch *= AudioMath.SemitonesToRatio(AudioMath.Spread(Random, Event.PitchRandomSemitones));
+			}
 			envelope = EnvelopeRunner.Start(Event.Envelope, 0f);
 			envelopeLevel = envelope.Level;
 			pendingTransition = null;
@@ -199,6 +230,7 @@ namespace LELEngine.Audio
 			sustainedAt = NoSample;
 			ClearTransition();
 			Array.Clear(loopCounts, 0, loopCounts.Length);
+			groupSlots?.Clear();
 			foreach (InstrumentRuntime runtime in instruments)
 			{
 				runtime.Triggered = false;
@@ -446,6 +478,13 @@ namespace LELEngine.Audio
 			}
 
 			UpdateSheets(mixer);
+			// Parameter commands arrive between blocks. Take an unquantized transition before
+			// mixing the first sample, even when the previous cursor is just short of a loop end.
+			if (state == PlaybackState.Playing && Event.Transitions.Length != 0)
+			{
+				UpdatePendingTransition(mixer);
+			}
+
 			int done = 0;
 			int guard = 0;
 			while (done < frames && guard++ < 4096)
@@ -587,6 +626,11 @@ namespace LELEngine.Audio
 			for (int i = 0; i < instruments.Length; i++)
 			{
 				instruments[i] = new InstrumentRuntime(compiled.Instruments[i]);
+				if (compiled.Instruments[i].SelectionLeader >= 0)
+				{
+					// Keep the chosen rows through a live update, even if the order of tracks changes.
+					groupSlots ??= new Dictionary<string, int>(instruments.Length, StringComparer.Ordinal);
+				}
 			}
 
 			loopCounts = new int[compiled.Loops.Length];
@@ -625,6 +669,10 @@ namespace LELEngine.Audio
 			foreach (InstrumentRuntime runtime in instruments)
 			{
 				count += runtime.Voices.Count + runtime.SourceVoices.Count;
+				foreach (Voice voice in runtime.SourceVoices)
+				{
+					if (voice.Virtual) virtuals++;
+				}
 				foreach (Voice voice in runtime.Voices)
 				{
 					if (voice.Virtual)
@@ -901,10 +949,8 @@ namespace LELEngine.Audio
 					break;
 				}
 
-				if (!transition.IsRegion)
-				{
-					Consider(ref best, transition.Position, from, to);
-				}
+				// Entering a region can itself trigger a jump between two block boundaries.
+				Consider(ref best, transition.Position, from, to);
 			}
 
 			if (pendingTransition != null)
@@ -953,8 +999,16 @@ namespace LELEngine.Audio
 			cursor = to;
 			NotifyPassedPoints(mixer, from, to);
 			FireBeats(mixer, to);
-			// Transition regions: a condition that holds inside the region schedules the jump at the next grid point.
-			UpdatePendingTransition(mixer);
+			// Conditions are constant within a block. Only region entry needs another check.
+			foreach (CompiledTransition region in Event.Transitions)
+			{
+				if (region.Position > to) break;
+				if (region.IsRegion && region.Position == to)
+				{
+					UpdatePendingTransition(mixer);
+					break;
+				}
+			}
 		}
 
 		private void NotifyPassedPoints(Mixer mixer, long from, long to)
@@ -1768,7 +1822,7 @@ namespace LELEngine.Audio
 				case InstrumentKind.Single:
 				case InstrumentKind.Multi:
 				{
-					CompiledPlaylistEntry entry = Pick(runtime);
+					CompiledPlaylistEntry entry = Pick(mixer, runtime);
 					if (entry != null)
 					{
 						StartVoice(mixer, runtime, entry, blockOffset, instrument.Async ? 0 : offset, attackOverride, Vector3.Zero, false);
@@ -1865,7 +1919,7 @@ namespace LELEngine.Audio
 				return;
 			}
 
-			CompiledPlaylistEntry entry = Pick(runtime);
+			CompiledPlaylistEntry entry = Pick(mixer, runtime);
 			if (entry != null)
 			{
 				while (runtime.Voices.Count >= instrument.Polyphony)
@@ -1894,32 +1948,67 @@ namespace LELEngine.Audio
 			runtime.NextSpawnAt = cursor + Math.Max(1, EventCompiler.ToSamples(interval, Mixer.SampleRate));
 		}
 
-		private CompiledPlaylistEntry Pick(InstrumentRuntime runtime)
+		private CompiledPlaylistEntry Pick(Mixer mixer, InstrumentRuntime runtime)
 		{
-			CompiledPlaylistEntry[] playlist = runtime.Instrument.Playlist;
-			if (playlist.Length == 0)
+			CompiledInstrument instrument = runtime.Instrument;
+			if (instrument.Playlist.Length == 0)
 			{
 				return null;
 			}
 
-			if (playlist.Length == 1)
+			if (instrument.SelectionLeader < 0)
 			{
-				return playlist[0];
+				return instrument.Playlist[PickIndex(mixer, runtime)];
 			}
 
-			switch (runtime.Instrument.Mode)
+			// A seek or a transition may enter any member first. Always draw from the same playlist.
+			if (groupSlots.TryGetValue(instrument.SelectionGroup, out int slot))
+			{
+				foreach (CompiledPlaylistEntry entry in instrument.Playlist)
+				{
+					if (entry.Slot == slot)
+					{
+						return entry;
+					}
+				}
+
+				// A live edit removed this row. Draw a new one for the remainder of this play.
+			}
+
+			int index = PickIndex(mixer, instruments[instrument.SelectionLeader]);
+			CompiledPlaylistEntry selected = instrument.Playlist[index];
+			groupSlots[instrument.SelectionGroup] = selected.Slot;
+			return selected;
+		}
+
+		private int PickIndex(Mixer mixer, InstrumentRuntime runtime)
+		{
+			CompiledInstrument instrument = runtime.Instrument;
+			CompiledPlaylistEntry[] playlist = instrument.Playlist;
+			if (instrument.Mode == PlaylistMode.RandomNoRepeat)
+			{
+				var key = (Event.Id, instrument.SelectionLeader < 0 ? instrument.Id : null, instrument.SelectionGroup);
+				int previous = mixer.LastPlaylistSlots.GetValueOrDefault(key, -1);
+				int pick = RandomIndex(playlist, previous);
+				mixer.LastPlaylistSlots[key] = playlist[pick].Slot;
+				return pick;
+			}
+
+			if (playlist.Length == 1)
+			{
+				return 0;
+			}
+
+			switch (instrument.Mode)
 			{
 				case PlaylistMode.Sequential:
 				{
-					CompiledPlaylistEntry entry = playlist[runtime.PlaylistCursor % playlist.Length];
+					int index = runtime.PlaylistCursor % playlist.Length;
 					runtime.PlaylistCursor = (runtime.PlaylistCursor + 1) % playlist.Length;
-					return entry;
+					return index;
 				}
 				case PlaylistMode.SequentialGlobal:
-				{
-					int index = runtime.Instrument.Source != null ? SharedCursors.Next(runtime.Instrument.Source, playlist.Length) : 0;
-					return playlist[index];
-				}
+					return instrument.Source != null ? SharedCursors.Next(instrument.Source, playlist.Length) : 0;
 				case PlaylistMode.Shuffle:
 				{
 					if (runtime.ShuffleBag.Count == 0)
@@ -1941,34 +2030,69 @@ namespace LELEngine.Audio
 					int pick = WeightedPick(runtime.ShuffleBag, playlist);
 					runtime.ShuffleBag.Remove(pick);
 					runtime.LastPick = pick;
-					return playlist[pick];
+					return pick;
 				}
 				default:
+					return RandomIndex(playlist, -1);
+			}
+		}
+
+		private int RandomIndex(CompiledPlaylistEntry[] playlist, int previousSlot)
+		{
+			if (playlist.Length == 1)
+			{
+				return 0;
+			}
+
+			int previous = -1;
+			double total = 0;
+			for (int i = 0; i < playlist.Length; i++)
+			{
+				if (playlist[i].Slot == previousSlot)
 				{
-					float total = 0f;
-					foreach (CompiledPlaylistEntry entry in playlist)
-					{
-						total += entry.Weight;
-					}
-
-					if (total <= 0f)
-					{
-						return playlist[Random.Next(playlist.Length)];
-					}
-
-					double roll = Random.NextDouble() * total;
-					foreach (CompiledPlaylistEntry entry in playlist)
-					{
-						roll -= entry.Weight;
-						if (roll <= 0.0)
-						{
-							return entry;
-						}
-					}
-
-					return playlist[playlist.Length - 1];
+					previous = i;
+				}
+				else
+				{
+					total += playlist[i].Weight;
 				}
 			}
+
+			if (total <= 0)
+			{
+				if (previous < 0)
+				{
+					return Random.Next(playlist.Length);
+				}
+
+				// Repeat the only enabled row. All-zero playlists fall back to uniform picks.
+				if (playlist[previous].Weight > 0f)
+				{
+					return previous;
+				}
+
+				int pick = Random.Next(playlist.Length - 1);
+				return pick >= previous ? pick + 1 : pick;
+			}
+
+			double roll = Random.NextDouble() * total;
+			int last = 0;
+			for (int i = 0; i < playlist.Length; i++)
+			{
+				if (i == previous || playlist[i].Weight <= 0f)
+				{
+					continue;
+				}
+
+				last = i;
+				roll -= playlist[i].Weight;
+				if (roll < 0)
+				{
+					return i;
+				}
+			}
+
+			return last;
 		}
 
 		private int WeightedPick(List<int> candidates, CompiledPlaylistEntry[] playlist)
@@ -2023,7 +2147,10 @@ namespace LELEngine.Audio
 			voice.Track = instrument.Track;
 			voice.Loop = instrument.Loop;
 			voice.Gain = AudioMath.DbToGain(instrument.VolumeDb + entry.VolumeDb + AudioMath.Spread(Random, instrument.VolumeRandomDb));
-			voice.BaseRatio = AudioMath.SemitonesToRatio(instrument.PitchSemitones + entry.PitchSemitones + AudioMath.Spread(Random, instrument.PitchRandomSemitones));
+			voice.Priority = Priority;
+			voice.StartedAt = startedAt;
+			voice.Audibility = voice.Gain * attenuationTarget * tracks[instrument.Track].CurrentGain * VolumeGain * master.CurrentGain;
+			voice.BaseRatio = startPitch * AudioMath.SemitonesToRatio(instrument.PitchSemitones + entry.PitchSemitones + AudioMath.Spread(Random, instrument.PitchRandomSemitones));
 			voice.Position = startFrame;
 			voice.EnvelopeShape = instrument.Envelope;
 			voice.Envelope = EnvelopeRunner.Start(instrument.Envelope, attackOverride);
@@ -2091,6 +2218,15 @@ namespace LELEngine.Audio
 			TrackRuntime track = tracks[voice.Track];
 			SampleData sample = voice.Sample;
 			float envStart = voice.Envelope.Level;
+			// The release can be shorter than a block. Interpolating all the way to its last
+			// sample would stretch the fade and leave some of the source under the destination.
+			float envFrames = count;
+			if (voice.Envelope.Current == EnvelopeRunner.Stage.Release)
+			{
+				float release = voice.Envelope.ReleaseSeconds >= 0f ? voice.Envelope.ReleaseSeconds : voice.EnvelopeShape?.Release ?? 0f;
+				double left = Math.Max(release, Mixer.MinimumRelease) - voice.Envelope.Time;
+				envFrames = Math.Clamp((float)(left * Mixer.SampleRate), 1f, count);
+			}
 			float envEnd = voice.Envelope.Advance(voice.EnvelopeShape, seconds, Mixer.MinimumRelease);
 			voice.Step = voice.BaseRatio * track.PitchRatio * master.PitchRatio * PitchRatio * dopplerCurrent * (sample.SampleRate / (double)Mixer.SampleRate);
 			float targetLeft = voice.Gain * voice.FadeGain * voice.PanLeft;
@@ -2102,7 +2238,8 @@ namespace LELEngine.Audio
 				voice.GainsInitialized = true;
 			}
 
-			voice.Audibility = voice.Gain * voice.FadeGain * envEnd * attenuationTarget * track.CurrentGain * Math.Max(voice.PanLeft, voice.PanRight);
+			voice.Audibility = voice.Gain * voice.FadeGain * envEnd * attenuationTarget * track.CurrentGain
+			                   * Math.Max(voice.PanLeft, voice.PanRight) * VolumeGain * master.CurrentGain * envelopeLevel;
 			if (voice.Virtual)
 			{
 				AdvancePosition(voice, count * voice.Step);
@@ -2127,7 +2264,8 @@ namespace LELEngine.Audio
 						float t = (float)(p - index);
 						int s0 = (index - 1) * 2;
 						float fraction = (rendered + i + 1) / (float)count;
-						float env = envStart + (envEnd - envStart) * fraction;
+						float envFraction = envFrames == count ? fraction : Math.Min(1f, (rendered + i + 1) / envFrames);
+						float env = envStart + (envEnd - envStart) * envFraction;
 						float gl = gainLeft + (targetLeft - gainLeft) * fraction;
 						float gr = gainRight + (targetRight - gainRight) * fraction;
 						float left = Hermite(source[s0], source[s0 + 2], source[s0 + 4], source[s0 + 6], t);
@@ -2241,6 +2379,7 @@ namespace LELEngine.Audio
 			}
 
 			float masterGain = master.Track.Mute ? 0f : AudioMath.DbToGain(master.VolumeDb);
+			master.CurrentGain = masterGain;
 			float pan = Math.Clamp(master.Pan, -1f, 1f);
 			float targetLeft = masterGain * VolumeGain * envelopeEnd * attenuationTarget * Math.Min(1f, 1f - pan);
 			float targetRight = masterGain * VolumeGain * envelopeEnd * attenuationTarget * Math.Min(1f, 1f + pan);
@@ -2389,12 +2528,13 @@ namespace LELEngine.Audio
 			}
 		}
 
-		private static void Retarget(List<Voice> voices, InstrumentRuntime target, List<Voice> destination)
+		private void Retarget(List<Voice> voices, InstrumentRuntime target, List<Voice> destination)
 		{
 			foreach (Voice voice in voices)
 			{
 				voice.Instrument = target.Instrument.Index;
 				voice.Track = target.Instrument.Track;
+				voice.Priority = Priority;
 				voice.FadeGain = 1f;
 				destination.Add(voice);
 			}
@@ -2453,47 +2593,36 @@ namespace LELEngine.Audio
 
 		private EventPlayback PickVictim(Mixer mixer, List<EventPlayback> candidates)
 		{
+			if (Event.Stealing == StealingMode.None) return null;
 			EventPlayback victim = null;
-			switch (Event.Stealing)
+			float best = float.MaxValue;
+			foreach (EventPlayback candidate in candidates)
 			{
-				case StealingMode.None:
-					return null;
-				case StealingMode.Quietest:
+				// Don't let a low-priority request evict a protected instance. Among eligible
+				// instances use the event's policy and break ties by actual start order.
+				if (candidate.Priority < Priority) continue;
+				float score = Event.Stealing switch
 				{
-					float quietest = float.MaxValue;
-					foreach (EventPlayback candidate in candidates)
-					{
-						float level = Math.Max(candidate.PeakLeft, candidate.PeakRight);
-						if (level < quietest)
-						{
-							quietest = level;
-							victim = candidate;
-						}
-					}
-
-					break;
-				}
-				case StealingMode.Furthest:
+					StealingMode.LowestPriority => -candidate.Priority,
+					StealingMode.Furthest => -(candidate.position - mixer.ListenerPosition).LengthSquared,
+					StealingMode.Quietest => candidate.EstimatedLevel(),
+					_ => 0f
+				};
+				if (victim == null || score < best || (score == best && candidate.startedAt < victim.startedAt))
 				{
-					float farthest = -1f;
-					foreach (EventPlayback candidate in candidates)
-					{
-						float distance = (candidate.position - mixer.ListenerPosition).LengthSquared;
-						if (distance > farthest)
-						{
-							farthest = distance;
-							victim = candidate;
-						}
-					}
-
-					break;
+					best = score;
+					victim = candidate;
 				}
-				default:
-					victim = candidates.Count > 0 ? candidates[0] : null;
-					break;
 			}
 
 			return victim;
+		}
+
+		private float EstimatedLevel()
+		{
+			if (Paused) return 0f;
+			// Several starts may arrive in one block, before the first peak has been measured.
+			return masterGainsInitialized ? Math.Max(PeakLeft, PeakRight) : VolumeGain * master.CurrentGain * attenuationTarget;
 		}
 
 		#endregion

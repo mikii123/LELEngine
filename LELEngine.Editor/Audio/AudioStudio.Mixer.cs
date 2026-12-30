@@ -42,7 +42,7 @@ namespace LELEngine.Editor.Audio
 					}
 
 					ImGui.SameLine();
-					ImGui.TextDisabled($"{AudioSystem.ActiveVoices} voices, {AudioSystem.ActiveInstances} instances, {AudioSystem.CpuLoad * 100f:0.0}%% audio CPU" + (AudioSystem.ActiveSnapshots > 0 ? $", {AudioSystem.ActiveSnapshots} snapshots active" : ""));
+					ImGui.TextDisabled($"{AudioSystem.ActiveVoices} voices ({AudioSystem.VirtualVoices} virtual), {AudioSystem.ActiveInstances} instances, {AudioSystem.CpuLoad * 100f:0.0}%% audio CPU" + (AudioSystem.ActiveSnapshots > 0 ? $", {AudioSystem.ActiveSnapshots} snapshots active" : ""));
 					AudioSnapshot scoped = selection.Kind == SelectionKind.Snapshot ? Project.FindSnapshot(selection.Id) : null;
 					if (scoped != null)
 					{
@@ -289,7 +289,8 @@ namespace LELEngine.Editor.Audio
 
 			meterLeft.TryGetValue(busId, out float shownLeft);
 			meterRight.TryGetValue(busId, out float shownRight);
-			float decay = 0.92f;
+			// Fall at the same rate when the unfocused window draws meters less often.
+			float decay = MathF.Pow(0.92f, ImGui.GetIO().DeltaTime * 60f);
 			shownLeft = Math.Max(peakLeft, shownLeft * decay);
 			shownRight = Math.Max(peakRight, shownRight * decay);
 			meterLeft[busId] = shownLeft;

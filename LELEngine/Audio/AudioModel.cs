@@ -116,7 +116,10 @@ namespace LELEngine.Audio
 		Sequential,
 
 		/// <summary>In order, wrapping around; the position is shared by every instance of the event.</summary>
-		SequentialGlobal
+		SequentialGlobal,
+
+		/// <summary>Weighted random, excluding the previous choice across event instances when another entry can play.</summary>
+		RandomNoRepeat
 	}
 
 	/// <summary>What happens when an event has as many instances playing as it allows and another one starts.</summary>
@@ -132,7 +135,10 @@ namespace LELEngine.Audio
 		Furthest,
 
 		/// <summary>The new instance does not start.</summary>
-		None
+		None,
+
+		/// <summary>Replace the least important instance, oldest first on ties. Refuse a less important newcomer.</summary>
+		LowestPriority
 	}
 
 	/// <summary>Distance attenuation shape of a spatialized event.</summary>
@@ -813,6 +819,62 @@ namespace LELEngine.Audio
 		#endregion
 	}
 
+	/// <summary>Boosts or attenuates the treble above the shelf frequency. Zero gain is transparent.</summary>
+	[Serializable]
+	public sealed class HighShelfEffect : AudioEffect
+	{
+		#region PublicFields
+
+		public const string Frequency = "Frequency";
+		public const string Gain = "Gain";
+
+		public float FrequencyHz = 2400f;
+		public float GainDb;
+
+		private static readonly string[] Names = { Frequency, Gain };
+
+		#endregion
+
+		#region PublicMethods
+
+		public override string DisplayName => "High Shelf";
+		public override string[] ParameterNames => Names;
+
+		public override float GetParameter(string name)
+		{
+			return name == Frequency ? FrequencyHz : name == Gain ? GainDb : 0f;
+		}
+
+		public override void SetParameter(string name, float value)
+		{
+			if (name == Frequency) FrequencyHz = value;
+			else if (name == Gain) GainDb = value;
+		}
+
+		public override void GetParameterRange(string name, out float min, out float max, out string unit)
+		{
+			if (name == Frequency)
+			{
+				min = 20f;
+				max = 22000f;
+				unit = "Hz";
+			}
+			else
+			{
+				min = -24f;
+				max = 24f;
+				unit = "dB";
+			}
+		}
+
+		public override AudioEffect Clone()
+		{
+			return new HighShelfEffect { Id = Id, Bypass = Bypass, FrequencyHz = FrequencyHz, GainDb = GainDb };
+		}
+
+		#endregion
+	}
+
 	/// <summary>Room reverberation (Freeverb).</summary>
 	[Serializable]
 	public sealed class ReverbEffect : AudioEffect
@@ -1174,6 +1236,12 @@ namespace LELEngine.Audio
 		public List<AudioPlaylistEntry> Playlist = new List<AudioPlaylistEntry>();
 		public PlaylistMode Mode = PlaylistMode.Shuffle;
 
+		/// <summary>
+		///     Multi instruments with the same nonempty group in this event share a playlist slot for one play.
+		///     The first member in track and instrument order supplies the mode and weights.
+		/// </summary>
+		public string SelectionGroup = "";
+
 		#endregion
 
 		#region PublicMethods
@@ -1201,7 +1269,7 @@ namespace LELEngine.Audio
 
 		protected override AudioInstrument CloneSpecific()
 		{
-			var copy = new MultiInstrument { Mode = Mode };
+			var copy = new MultiInstrument { Mode = Mode, SelectionGroup = SelectionGroup };
 			foreach (AudioPlaylistEntry entry in Playlist)
 			{
 				copy.Playlist.Add(entry.Clone());
@@ -1725,6 +1793,9 @@ namespace LELEngine.Audio
 
 		/// <summary>Fade in when the instance starts, fade out when it stops with <see cref="AudioStopMode.AllowFadeout" />.</summary>
 		public AudioEnvelope Envelope = new AudioEnvelope();
+
+		/// <summary>Symmetric pitch range in semitones. One draw per start, shared by every layer.</summary>
+		public float PitchRandomSemitones;
 
 		/// <summary>Instances of the event playing at once at most; 0 = unlimited.</summary>
 		public int MaxInstances;

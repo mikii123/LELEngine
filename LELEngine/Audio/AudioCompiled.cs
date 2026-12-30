@@ -93,6 +93,8 @@ namespace LELEngine.Audio
 
 	public sealed class CompiledPlaylistEntry
 	{
+		/// <summary>Original playlist row, even when some earlier sounds are unavailable.</summary>
+		public int Slot;
 		public SampleData Sample;
 		public float Weight = 1f;
 		public float VolumeDb;
@@ -135,6 +137,10 @@ namespace LELEngine.Audio
 		public double TriggerDelayMax;
 		public CompiledPlaylistEntry[] Playlist = Array.Empty<CompiledPlaylistEntry>();
 		public PlaylistMode Mode;
+		public string SelectionGroup;
+
+		/// <summary>Instrument supplying this group's mode and weights, or -1 for independent picks.</summary>
+		public int SelectionLeader = -1;
 		public double SpawnIntervalMin;
 		public double SpawnIntervalMax;
 		public int SpawnTotal;
@@ -266,6 +272,7 @@ namespace LELEngine.Audio
 		public long LengthSamples;
 		public AudioSpatializer Spatializer = new AudioSpatializer();
 		public AudioEnvelope Envelope = new AudioEnvelope();
+		public float PitchRandomSemitones;
 		public int MaxInstances;
 		public StealingMode Stealing;
 		public int Priority = 128;
@@ -383,9 +390,10 @@ namespace LELEngine.Audio
 				SampleRate = sampleRate,
 				Spatializer = copy.Spatializer ?? new AudioSpatializer(),
 				Envelope = copy.Envelope ?? new AudioEnvelope(),
-				MaxInstances = copy.MaxInstances,
+				PitchRandomSemitones = Math.Clamp(copy.PitchRandomSemitones, 0f, 12f),
+				MaxInstances = Math.Max(0, copy.MaxInstances),
 				Stealing = copy.Stealing,
-				Priority = copy.Priority,
+				Priority = Math.Clamp(copy.Priority, 0, 256),
 				Persistent = copy.Persistent,
 				DopplerScale = Math.Max(0f, copy.Spatializer?.DopplerScale ?? 0f),
 				CompileVersion = ++compileCounter
@@ -452,6 +460,7 @@ namespace LELEngine.Audio
 			}
 
 			result.Instruments = instruments.ToArray();
+			LinkPlaylists(result);
 			var timeline = new List<int>();
 			var perTransition = new List<int>[result.Transitions.Length];
 			foreach (CompiledInstrument instrument in result.Instruments)
@@ -762,11 +771,8 @@ namespace LELEngine.Audio
 				case MultiInstrument multi:
 					result.Kind = InstrumentKind.Multi;
 					result.Mode = multi.Mode;
-					foreach (AudioPlaylistEntry entry in multi.Playlist)
-					{
-						AddEntry(playlist, entry.Clip, entry.Weight, entry.VolumeDb, entry.PitchSemitones, owner, samples, instrument);
-					}
-
+					result.SelectionGroup = multi.SelectionGroup?.Trim();
+					AddPlaylist(playlist, multi.Playlist, owner, samples, instrument);
 					break;
 				case ScattererInstrument scatterer:
 					result.Kind = InstrumentKind.Scatterer;
@@ -777,11 +783,7 @@ namespace LELEngine.Audio
 					result.MinScatterDistance = Math.Max(0f, Math.Min(scatterer.MinScatterDistance, scatterer.MaxScatterDistance));
 					result.MaxScatterDistance = Math.Max(result.MinScatterDistance, Math.Max(scatterer.MinScatterDistance, scatterer.MaxScatterDistance));
 					result.Polyphony = Math.Max(1, scatterer.Polyphony);
-					foreach (AudioPlaylistEntry entry in scatterer.Playlist)
-					{
-						AddEntry(playlist, entry.Clip, entry.Weight, entry.VolumeDb, entry.PitchSemitones, owner, samples, instrument);
-					}
-
+					AddPlaylist(playlist, scatterer.Playlist, owner, samples, instrument);
 					break;
 				case EventInstrument nested:
 					result.Kind = InstrumentKind.Event;
@@ -817,7 +819,66 @@ namespace LELEngine.Audio
 			return result;
 		}
 
-		private static void AddEntry(List<CompiledPlaylistEntry> playlist, AudioClipReference clip, float weight, float volumeDb, float pitch, CompiledEvent owner, ISampleResolver samples, AudioInstrument instrument)
+		// Keep only complete rows. Dropping missing files independently would pair different takes.
+		private static void LinkPlaylists(CompiledEvent owner)
+		{
+			var groups = new Dictionary<string, List<CompiledInstrument>>(StringComparer.Ordinal);
+			foreach (CompiledInstrument instrument in owner.Instruments)
+			{
+				if (string.IsNullOrEmpty(instrument.SelectionGroup))
+				{
+					continue;
+				}
+
+				if (!groups.TryGetValue(instrument.SelectionGroup, out var members))
+				{
+					groups.Add(instrument.SelectionGroup, members = new List<CompiledInstrument>());
+				}
+
+				members.Add(instrument);
+				instrument.SelectionLeader = members[0].Index;
+			}
+
+			foreach (var pair in groups)
+			{
+				var counts = new Dictionary<int, int>();
+				int rows = 0;
+				foreach (CompiledInstrument member in pair.Value)
+				{
+					rows = Math.Max(rows, ((MultiInstrument)member.Source).Playlist.Count);
+					foreach (CompiledPlaylistEntry entry in member.Playlist)
+					{
+						counts[entry.Slot] = counts.GetValueOrDefault(entry.Slot) + 1;
+					}
+				}
+
+				foreach (CompiledInstrument member in pair.Value)
+				{
+					member.Playlist = Array.FindAll(member.Playlist, entry => counts[entry.Slot] == pair.Value.Count);
+					if (member.Playlist.Length == 0)
+					{
+						member.Kind = InstrumentKind.Silent;
+					}
+				}
+
+				int complete = pair.Value[0].Playlist.Length;
+				if (complete == 0 || complete != rows)
+				{
+					owner.Warnings.Add($"{owner.Path}: selection group '{pair.Key}' can play {complete} of {rows} rows. Supply a clip on the same row of every member.");
+				}
+			}
+		}
+
+		private static void AddPlaylist(List<CompiledPlaylistEntry> playlist, List<AudioPlaylistEntry> entries, CompiledEvent owner, ISampleResolver samples, AudioInstrument instrument)
+		{
+			for (int i = 0; i < entries.Count; i++)
+			{
+				AudioPlaylistEntry entry = entries[i];
+				AddEntry(playlist, entry.Clip, entry.Weight, entry.VolumeDb, entry.PitchSemitones, owner, samples, instrument, i);
+			}
+		}
+
+		private static void AddEntry(List<CompiledPlaylistEntry> playlist, AudioClipReference clip, float weight, float volumeDb, float pitch, CompiledEvent owner, ISampleResolver samples, AudioInstrument instrument, int slot = 0)
 		{
 			if (clip == null || clip.IsEmpty)
 			{
@@ -831,7 +892,7 @@ namespace LELEngine.Audio
 				return;
 			}
 
-			playlist.Add(new CompiledPlaylistEntry { Sample = sample, Weight = Math.Max(0f, weight), VolumeDb = volumeDb, PitchSemitones = pitch, ClipPath = clip.Path });
+			playlist.Add(new CompiledPlaylistEntry { Slot = slot, Sample = sample, Weight = Math.Max(0f, weight), VolumeDb = volumeDb, PitchSemitones = pitch, ClipPath = clip.Path });
 		}
 
 		private static CompiledCondition[] CompileConditions(List<AudioCondition> conditions, CompiledEvent owner)

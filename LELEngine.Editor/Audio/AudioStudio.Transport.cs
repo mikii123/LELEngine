@@ -25,6 +25,7 @@ namespace LELEngine.Editor.Audio
 
 		private int liveInstanceId;
 		private readonly List<EventInstance> liveInstances = new List<EventInstance>();
+		private readonly Dictionary<string, int> liveCounts = new(StringComparer.Ordinal);
 		private readonly Dictionary<string, float> trackLevels = new Dictionary<string, float>(StringComparer.Ordinal);
 		private readonly List<string> levelKeys = new List<string>();
 		private float masterLevel;
@@ -97,24 +98,19 @@ namespace LELEngine.Editor.Audio
 			UpdateLevels();
 		}
 
-		/// <summary>Game instances of an event playing now (the studio's own preview excluded).</summary>
-		private int LiveCount(string eventId)
+		/// <summary>Count playing game instances once for the whole event tree, excluding the studio's preview.</summary>
+		private void RefreshLiveCounts()
 		{
-			if (!AudioSystem.IsInitialized)
-			{
-				return 0;
-			}
-
-			int count = 0;
+			liveCounts.Clear();
+			if (!AudioSystem.IsInitialized) return;
 			foreach (EventInstance instance in AudioSystem.Instances)
 			{
-				if (instance != preview && instance.IsValid && instance.State != PlaybackState.Stopped && instance.Description?.Id == eventId)
+				if (instance != preview && instance.IsValid && instance.State != PlaybackState.Stopped && instance.Description?.Id is string id)
 				{
-					count++;
+					liveCounts.TryGetValue(id, out int count);
+					liveCounts[id] = count + 1;
 				}
 			}
-
-			return count;
 		}
 
 		private void UpdateLevels()
@@ -419,7 +415,8 @@ namespace LELEngine.Editor.Audio
 
 			if (ImGui.IsItemHovered())
 			{
-				EditorGui.SetTooltip("Live preview: the editor shows the followed game instance (playhead, parameters, meters) while the studio's own preview is stopped.\nEdits apply to the game's instances at once.");
+				string priority = live != null ? $"Priority {live.Priority} (event {live.Description.Priority}). {live.VoiceCount} voices, {live.Playback.VirtualVoiceCount} virtual.\n" : "";
+				EditorGui.SetTooltip(priority + "Live preview: the editor shows the followed game instance (playhead, parameters, meters) while the studio's own preview is stopped.\nEdits apply to the game's instances at once.");
 			}
 
 			return x + width + 10f;
@@ -427,7 +424,7 @@ namespace LELEngine.Editor.Audio
 
 		private static string DescribeInstance(EventInstance instance)
 		{
-			return "#" + instance.Id + "  " + FormatClock(instance.TimelinePosition) + (instance.State == PlaybackState.Playing ? "" : "  " + instance.State.ToString().ToLowerInvariant());
+			return "#" + instance.Id + "  P" + instance.Priority + "  " + FormatClock(instance.TimelinePosition) + (instance.State == PlaybackState.Playing ? "" : "  " + instance.State.ToString().ToLowerInvariant());
 		}
 
 		/// <summary>Width of <see cref="DrawSnapControls" />.</summary>

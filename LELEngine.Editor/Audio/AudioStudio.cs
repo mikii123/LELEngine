@@ -315,7 +315,8 @@ namespace LELEngine.Editor.Audio
 		///     defaults), event=Path (select), play, stop, param=Name:Value, newevent=Path, addsingle=Clip,Start,Length (to the
 		///     first track), addtrack, addloop=Start,Length, addtempo=Bpm, adddest=Name,Position,
 		///     addtransition=Position,DestinationName, sheet=ParameterName (or "timeline"), addparam=Name,Min,Max,
-		///     select=instrument:Id | track:Id | marker:Id, undo, redo, save, buildbanks=Folder, report (logs the state),
+		///     select=instrument:Id | track:Id | marker:Id, priority=0..256, maxinstances=0..512, stealing=LowestPriority,
+		///     undo, redo, save, buildbanks=Folder, report (logs the state),
 		///     delete, zoom=PixelsPerSecond, scroll=Seconds, mouse=x,y, click=x,y, drag=x1,y1,x2,y2.
 		/// </summary>
 		public void RunTestCommand(string command)
@@ -335,6 +336,18 @@ namespace LELEngine.Editor.Audio
 				}
 				case "play": PlayPreview(); break;
 				case "stop": StopPreview(); break;
+				case "priority":
+					if (current != null && int.TryParse(arg, out int priority))
+						Edit("Event priority", () => current.Priority = Math.Clamp(priority, 0, 256));
+					break;
+				case "maxinstances":
+					if (current != null && int.TryParse(arg, out int limit))
+						Edit("Instance limit", () => current.MaxInstances = Math.Clamp(limit, 0, 512));
+					break;
+				case "stealing":
+					if (current != null && Enum.TryParse(arg, true, out StealingMode stealing) && Enum.IsDefined(stealing))
+						Edit("Stealing", () => current.Stealing = stealing);
+					break;
 				case "param":
 				{
 					int colon = arg.IndexOf(':');
@@ -393,9 +406,16 @@ namespace LELEngine.Editor.Audio
 				}
 				case "addeffect":
 				{
-					// addeffect=lowpass|highpass|reverb|delay on the selected track (or the master track).
+					// addeffect=lowpass|highpass|highshelf|reverb|delay on the selected track (or the master track).
 					AudioTrack track = current?.FindTrack(selection.Id) ?? current?.Master;
-					AudioEffect effect = arg == "highpass" ? new HighPassEffect { CutoffHz = 200f } : arg == "reverb" ? new ReverbEffect() : arg == "delay" ? (AudioEffect)new DelayEffect() : new LowPassEffect { CutoffHz = 4000f };
+					AudioEffect effect = arg switch
+					{
+						"highpass" => new HighPassEffect { CutoffHz = 200f },
+						"highshelf" => new HighShelfEffect(),
+						"reverb" => new ReverbEffect(),
+						"delay" => new DelayEffect(),
+						_ => new LowPassEffect { CutoffHz = 4000f }
+					};
 					effect.Id = AudioProject.NewId();
 					if (track != null) Edit("Add effect", () => track.Effects.Add(effect));
 					break;
@@ -573,7 +593,7 @@ namespace LELEngine.Editor.Audio
 						Debug.Log($"[Audio Studio] transition timeline length={shown.Length:0.000} source={shown.SourceLength:0.000} destination={shown.DestinationStart:0.000} sourcefade={shown.SourceFadeOut.Length:0.000} destinationfade={shown.DestinationFadeIn.Length:0.000} pieces={pieces.Count} stacked={pieces.FindAll(p => p.Rows > 1).Count}");
 					}
 
-					Debug.Log($"[Audio Studio] live={liveInstances.Count} followed={liveInstanceId} shown={(Shown != null ? "#" + Shown.Id + (IsLiveShown ? " live" : " preview") : "none")} beats={showBeats} zoom={zoom:0.0} scroll={scroll:0.000}");
+					Debug.Log($"[Audio Studio] live={liveInstances.Count} followed={liveInstanceId} shown={(Shown != null ? "#" + Shown.Id + (IsLiveShown ? " live" : " preview") : "none")} beats={showBeats} zoom={zoom:0.0} scroll={scroll:0.000} priority={e?.Priority} maxinstances={e?.MaxInstances} stealing={e?.Stealing}");
 
 					break;
 				}

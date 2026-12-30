@@ -37,7 +37,8 @@ namespace LELEngine.Audio
 		StopSnapshot,
 		SetSnapshotIntensity,
 		StopAllSnapshots,
-		SetDoppler
+		SetDoppler,
+		SetInstancePriority
 	}
 
 	public struct MixerCommand
@@ -294,6 +295,7 @@ namespace LELEngine.Audio
 
 		/// <summary>Loudness estimate for the voice limit.</summary>
 		public float Audibility;
+		public int Priority;
 
 		#endregion
 
@@ -325,6 +327,7 @@ namespace LELEngine.Audio
 			Offset = Vector3.Zero;
 			StartedAt = 0;
 			Audibility = 0f;
+			Priority = 128;
 		}
 
 		#endregion
@@ -358,6 +361,7 @@ namespace LELEngine.Audio
 			{
 				case LowPassEffect _:
 				case HighPassEffect _:
+				case HighShelfEffect _:
 					filter = new BiquadFilter(2);
 					break;
 				case ReverbEffect _:
@@ -412,6 +416,9 @@ namespace LELEngine.Audio
 					}
 
 					break;
+				case HighShelfEffect shelf:
+					ProcessHighShelf(shelf, buffer, frames);
+					break;
 				case ReverbEffect verb:
 					if (!configured || a != verb.RoomSize || b != verb.Damping || c != verb.Width || d != verb.WetDb || e != verb.DryDb)
 					{
@@ -441,6 +448,40 @@ namespace LELEngine.Audio
 					delay.Process(buffer, 0, frames);
 					break;
 			}
+		}
+
+		#endregion
+
+		#region PrivateMethods
+
+		// Start at the authored setting. Slew later snapshot and automation changes in small
+		// steps, keeping both channels on the same response and preserving filter history.
+		private void ProcessHighShelf(HighShelfEffect shelf, float[] buffer, int frames)
+		{
+			float hz = float.IsFinite(shelf.FrequencyHz) ? Math.Clamp(shelf.FrequencyHz, 20f, 22000f) : 2400f;
+			float gain = float.IsFinite(shelf.GainDb) ? Math.Clamp(shelf.GainDb, -24f, 24f) : 0f;
+			if (!configured)
+			{
+				filter.Configure(BiquadType.HighShelf, hz, 0.7071068f, gain, AudioOutput.SampleRate);
+				configured = true;
+			}
+
+			int offset = 0;
+			while (frames > 0 && (filter.Frequency != hz || filter.GainDb != gain))
+			{
+				int count = Math.Min(4, frames);
+				float stepDb = count * (600f / AudioOutput.SampleRate);
+				float stepHz = filter.Frequency * count * (70f / AudioOutput.SampleRate);
+				float nextHz = Math.Clamp(hz, filter.Frequency - stepHz, filter.Frequency + stepHz);
+				float nextGain = Math.Clamp(gain, filter.GainDb - stepDb, filter.GainDb + stepDb);
+				filter.Configure(BiquadType.HighShelf, nextHz, 0.7071068f, nextGain, AudioOutput.SampleRate);
+				if (filter.IsIdentity) filter.Reset();
+				filter.Process(buffer, offset, count, 2);
+				offset += count * 2;
+				frames -= count;
+			}
+
+			filter.Process(buffer, offset, frames, 2);
 		}
 
 		#endregion
@@ -511,6 +552,13 @@ namespace LELEngine.Audio
 
 		public int MaxVoices = 64;
 
+		// Mixer thread. Commands can start many instances at the same sample, in any creation order.
+		internal long StartSequence;
+		internal readonly List<EventPlayback> PolyphonyScratch = new();
+
+		/// <summary>Audio thread only. No-repeat history survives a live update and belongs to this mixer.</summary>
+		internal readonly Dictionary<(string EventId, string InstrumentId, string Group), int> LastPlaylistSlots = new();
+
 		/// <summary>Speed of sound (world units per second) and the global Doppler factor.</summary>
 		public float SpeedOfSound = 343f;
 
@@ -537,7 +585,14 @@ namespace LELEngine.Audio
 		private readonly Dictionary<int, EventPlayback> instancesById = new Dictionary<int, EventPlayback>();
 		private readonly Stack<Voice> voicePool = new Stack<Voice>();
 		private readonly List<Voice> voiceScratch = new List<Voice>();
-		private readonly Comparison<Voice> byAudibility = (a, b) => b.Audibility.CompareTo(a.Audibility);
+		private readonly Comparison<Voice> byAudibility = (a, b) =>
+		{
+			// A silent or out-of-range voice cannot displace an audible one.
+			if (a.Audibility <= 0f || b.Audibility <= 0f) return b.Audibility.CompareTo(a.Audibility);
+			if (a.Priority != b.Priority) return a.Priority.CompareTo(b.Priority);
+			int level = b.Audibility.CompareTo(a.Audibility);
+			return level != 0 ? level : b.StartedAt.CompareTo(a.StartedAt);
+		};
 		private BusState[] buses = Array.Empty<BusState>();
 		private readonly float[] fetch = new float[(4096 + 8) * 2];
 		private readonly float[] masterBlock = new float[BlockFrames * 2];
@@ -715,13 +770,14 @@ namespace LELEngine.Audio
 		public Vector3 ListenerRight => listenerRight;
 		public Vector3 ListenerVelocity => listenerVelocity;
 
-		/// <summary>Instances of an event playing now (polyphony).</summary>
-		public int CountInstances(CompiledEvent compiled, List<EventPlayback> result)
+		/// <summary>Active slots only. A fading victim has already given up its slot.</summary>
+		public int CountInstances(CompiledEvent compiled, List<EventPlayback> result, EventPlayback except = null)
 		{
 			result.Clear();
 			foreach (EventPlayback instance in instances)
 			{
-				if (instance.Event.Id == compiled.Id && instance.IsPlaying)
+				if (instance != except && instance.Event.Id == compiled.Id &&
+				    instance.State is PlaybackState.Playing or PlaybackState.Sustaining)
 				{
 					result.Add(instance);
 				}
@@ -800,6 +856,14 @@ namespace LELEngine.Audio
 			}
 		}
 
+		private void ForgetPlaylistHistory(string eventId)
+		{
+			foreach (var key in LastPlaylistSlots.Keys)
+			{
+				if (key.EventId == eventId) LastPlaylistSlots.Remove(key);
+			}
+		}
+
 		private void Execute(MixerCommand command)
 		{
 			EventPlayback instance;
@@ -840,6 +904,7 @@ namespace LELEngine.Audio
 					CompiledEvent compiled;
 					if (guid != null && eventsByGuid.TryGetValue(guid, out compiled))
 					{
+						ForgetPlaylistHistory(guid);
 						eventsByGuid.Remove(guid);
 						if (!string.IsNullOrEmpty(compiled.Path))
 						{
@@ -872,6 +937,7 @@ namespace LELEngine.Audio
 					foreach (string guid in remove)
 					{
 						CompiledEvent compiled = eventsByGuid[guid];
+						ForgetPlaylistHistory(guid);
 						eventsByGuid.Remove(guid);
 						if (!string.IsNullOrEmpty(compiled.Path))
 						{
@@ -948,6 +1014,13 @@ namespace LELEngine.Audio
 					if (instancesById.TryGetValue(command.Id, out instance))
 					{
 						instance.VolumeGain = Math.Max(0f, command.Value);
+					}
+
+					break;
+				case MixerCommandKind.SetInstancePriority:
+					if (instancesById.TryGetValue(command.Id, out instance))
+					{
+						instance.SetPriority(command.IntValue);
 					}
 
 					break;
@@ -1464,13 +1537,13 @@ namespace LELEngine.Audio
 			}
 		}
 
-		/// <summary>Voices beyond <see cref="MaxVoices" /> go virtual, the quietest first.</summary>
+		/// <summary>Virtualize lower priority events first, then the quietest voices at equal priority.</summary>
 		private void LimitVoices()
 		{
 			voiceScratch.Clear();
 			foreach (EventPlayback instance in instances)
 			{
-				instance.CollectVoices(voiceScratch);
+				if (!instance.Paused) instance.CollectVoices(voiceScratch);
 			}
 
 			if (voiceScratch.Count <= MaxVoices)

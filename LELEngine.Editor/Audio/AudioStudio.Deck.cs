@@ -21,9 +21,9 @@ namespace LELEngine.Editor.Audio
 		private const float LabelWidth = 128f;
 		private static readonly string[] ParameterTypeNames = { "Continuous", "Discrete", "Labeled" };
 		private static readonly string[] BuiltInNames = { "None", "Distance", "Direction", "Elevation", "Speed" };
-		private static readonly string[] PlaylistModeNames = { "Random", "Shuffle", "Sequential", "Sequential (global)" };
+		private static readonly string[] PlaylistModeNames = { "Random", "Shuffle", "Sequential", "Sequential (global)", "Random (no repeat)" };
 		private static readonly string[] QuantizationNames = { "None", "1/4 Beat", "1/2 Beat", "Beat", "2 Beats", "Bar", "2 Bars", "4 Bars", "8 Bars" };
-		private static readonly string[] StealingNames = { "Oldest", "Quietest", "Furthest", "None (new instance refused)" };
+		private static readonly string[] StealingNames = { "Oldest", "Quietest", "Furthest", "None (refuse new)", "Lowest priority" };
 		private static readonly string[] RolloffNames = { "Linear", "Linear Squared", "Inverse", "Inverse Tapered", "Custom Curve" };
 		private static readonly string[] LoadTypeNames = { "Decompress On Load (PCM in memory)", "Compressed In Memory (decoded at load)", "Streaming (from disk)" };
 		private string clipSearch = "";
@@ -491,12 +491,19 @@ namespace LELEngine.Editor.Audio
 				ImGui.SeparatorText("Playback");
 				bool persistent = current.Persistent;
 				if (BoolField("Persistent", ref persistent, "Keeps playing after the timeline passed its content (the game stops it).")) current.Persistent = persistent;
-				int maxInstances = current.MaxInstances;
-				if (IntField("Max Instances", ref maxInstances, 0, 512, "Instances playing at once at most; 0 = unlimited.")) current.MaxInstances = maxInstances;
-				int stealing = (int)current.Stealing;
-				if (ComboField("Stealing", ref stealing, StealingNames, "What happens to the extra instance.")) current.Stealing = (StealingMode)stealing;
+				float pitchRandom = current.PitchRandomSemitones;
+				if (FloatField("Pitch Rand", ref pitchRandom, 0.01f, 0f, 12f, "+/- %.2f st", "Each start picks one pitch offset for all layers. Use Async for one-shots to let lower pitches ring out.")) current.PitchRandomSemitones = pitchRandom;
+				ImGui.SeparatorText("Priority & Stealing");
 				int priority = current.Priority;
-				if (IntField("Priority", ref priority, 0, 256, "0 (most important) .. 256: which voices stay real when there are too many.")) current.Priority = priority;
+				if (IntField("Priority", ref priority, 0, 256, "0 = highest, 256 = lowest. Higher priority keeps voices audible when the mixer reaches Max Voices.")) current.Priority = priority;
+				int maxInstances = current.MaxInstances;
+				if (IntField("Max Instances", ref maxInstances, 0, 512, "Simultaneous starts allowed for this event. Set a limit to enable stealing. 0 = unlimited.")) current.MaxInstances = maxInstances;
+				int stealing = (int)current.Stealing;
+				ImGui.BeginDisabled(current.MaxInstances == 0);
+				if (ComboField("Stealing", ref stealing, StealingNames, "At the instance limit, replace an older, quieter, more distant or lower priority instance. More important instances are protected. None refuses new starts.")) current.Stealing = (StealingMode)stealing;
+				ImGui.EndDisabled();
+				if (current.MaxInstances == 0) ImGui.TextDisabled("Unlimited instances");
+				else if (current.Stealing == StealingMode.LowestPriority) ImGui.TextDisabled("Equal priority replaces the oldest.");
 				ImGui.SeparatorText("Fades");
 				DrawEnvelopeFields(current.Envelope, "Fade in when the instance starts, fade out when it stops with fadeout.");
 				ImGui.PopID();
@@ -631,7 +638,8 @@ namespace LELEngine.Editor.Audio
 					case MultiInstrument multi:
 					{
 						int mode = (int)multi.Mode;
-						if (ComboField("Playlist Mode", ref mode, PlaylistModeNames, "How the next sound is picked per trigger.")) multi.Mode = (PlaylistMode)mode;
+						if (ComboField("Playlist Mode", ref mode, PlaylistModeNames, "Random (no repeat) skips the last choice across instances of this event when possible.")) multi.Mode = (PlaylistMode)mode;
+						TextField("Selection Group", ref multi.SelectionGroup, "Leave blank for independent picks. Multi instruments sharing a name here use the same playlist row throughout one event play. Match the row order. The first member in track and instrument order sets the mode and weights.");
 						DrawPlaylist(multi.Playlist);
 						break;
 					}
@@ -1388,7 +1396,8 @@ namespace LELEngine.Editor.Audio
 						float reset = EffectDefault(effect, parameter);
 						StudioUi.KnobScale scale = unit == "Hz" && min > 0f ? StudioUi.KnobScale.Logarithmic : unit == "s" ? StudioUi.KnobScale.Quadratic : StudioUi.KnobScale.Linear;
 						string text = unit == "dB" ? StudioUi.FormatDb(value) : unit == "Hz" ? (value >= 1000f ? (value / 1000f).ToString("0.0") + " kHz" : value.ToString("0") + " Hz") : unit == "s" ? FormatSeconds(value) : unit == "%" ? value.ToString("0") + " %" : value.ToString("0.00");
-						if (DeckKnob(parameter, ref value, min, max, reset, text, scale))
+						bool bipolar = min < 0f && min == -max;
+						if (DeckKnob(parameter, ref value, min, max, reset, text, scale, bipolar))
 						{
 							effect.SetParameter(parameter, value);
 						}
@@ -1409,6 +1418,7 @@ namespace LELEngine.Editor.Audio
 			{
 				if (EditorMenu.Item("Low Pass")) Edit("Add effect", () => effects.Add(new LowPassEffect { Id = AudioProject.NewId(), CutoffHz = 4000f }));
 				if (EditorMenu.Item("High Pass")) Edit("Add effect", () => effects.Add(new HighPassEffect { Id = AudioProject.NewId(), CutoffHz = 200f }));
+				if (EditorMenu.Item("High Shelf")) Edit("Add effect", () => effects.Add(new HighShelfEffect { Id = AudioProject.NewId() }));
 				if (EditorMenu.Item("Reverb")) Edit("Add effect", () => effects.Add(new ReverbEffect { Id = AudioProject.NewId() }));
 				if (EditorMenu.Item("Delay")) Edit("Add effect", () => effects.Add(new DelayEffect { Id = AudioProject.NewId() }));
 				ImGui.EndPopup();
@@ -1791,7 +1801,7 @@ namespace LELEngine.Editor.Audio
 					{
 						foreach (string warning in loaded.Warnings)
 						{
-							ImGui.TextColored(EditorStyle.Warning, warning);
+							ImGui.TextColored(EditorStyle.Warning, warning.Replace("%", "%%"));
 						}
 					}
 				}

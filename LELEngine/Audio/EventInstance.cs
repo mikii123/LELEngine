@@ -25,6 +25,9 @@ namespace LELEngine.Audio
 		/// <summary>True until the instance was released and stopped.</summary>
 		public bool IsValid => !gone;
 
+		/// <summary>Requested playback priority. 0 is most important, 256 least important.</summary>
+		public int Priority => priorityOverride ?? Description.Priority;
+
 		/// <summary>The timeline cursor, seconds.</summary>
 		public float TimelinePosition => Playback.TimelineSeconds;
 
@@ -77,6 +80,7 @@ namespace LELEngine.Audio
 		#region PrivateFields
 
 		private bool gone;
+		private int? priorityOverride;
 		private Vector3 velocity;
 		private Vector3 forward = -Vector3.UnitZ;
 		private Vector3 up = Vector3.UnitY;
@@ -210,6 +214,17 @@ namespace LELEngine.Audio
 			forward = newForward.LengthSquared > 1e-8f ? newForward : forward;
 			up = newUp.LengthSquared > 1e-8f ? newUp : up;
 			AudioSystem.Post(new MixerCommand { Kind = MixerCommandKind.SetInstance3D, Id = Id, V0 = position, V1 = velocity, V2 = forward, V3 = up, Flag = true });
+		}
+
+		/// <summary>
+		/// Overrides the event's priority for this instance, including voices already playing.
+		/// Set before Start for priority-based stealing. Pass null to follow the Studio setting again.
+		/// </summary>
+		public void SetPriority(int? priority)
+		{
+			if (gone) return;
+			priorityOverride = priority.HasValue ? Math.Clamp(priority.Value, 0, 256) : null;
+			AudioSystem.Post(new MixerCommand { Kind = MixerCommandKind.SetInstancePriority, Id = Id, IntValue = priorityOverride ?? -1 });
 		}
 
 		/// <summary>Volume as a gain (1 = as authored).</summary>
