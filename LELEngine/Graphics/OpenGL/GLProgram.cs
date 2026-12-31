@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
+using LELEngine.Interop.OpenGL;
 
 namespace LELEngine.Graphics.OpenGL
 {
@@ -193,20 +192,20 @@ namespace LELEngine.Graphics.OpenGL
 				return;
 			}
 
-			GlProgram program = new GlProgram((uint)Handle);
+			uint program = (uint)Handle;
 			switch (components)
 			{
 				case 1:
-					Native.glProgramUniform1fv(program, location, count, values);
+					GL.glProgramUniform1fv(program, location, count, values);
 					break;
 				case 2:
-					Native.glProgramUniform2fv(program, location, count, values);
+					GL.glProgramUniform2fv(program, location, count, values);
 					break;
 				case 3:
-					Native.glProgramUniform3fv(program, location, count, values);
+					GL.glProgramUniform3fv(program, location, count, values);
 					break;
 				default:
-					Native.glProgramUniform4fv(program, location, count, values);
+					GL.glProgramUniform4fv(program, location, count, values);
 					break;
 			}
 		}
@@ -225,20 +224,20 @@ namespace LELEngine.Graphics.OpenGL
 				return;
 			}
 
-			GlProgram program = new GlProgram((uint)Handle);
+			uint program = (uint)Handle;
 			switch (components)
 			{
 				case 1:
-					Native.glProgramUniform1iv(program, location, count, values);
+					GL.glProgramUniform1iv(program, location, count, values);
 					break;
 				case 2:
-					Native.glProgramUniform2iv(program, location, count, values);
+					GL.glProgramUniform2iv(program, location, count, values);
 					break;
 				case 3:
-					Native.glProgramUniform3iv(program, location, count, values);
+					GL.glProgramUniform3iv(program, location, count, values);
 					break;
 				default:
-					Native.glProgramUniform4iv(program, location, count, values);
+					GL.glProgramUniform4iv(program, location, count, values);
 					break;
 			}
 		}
@@ -251,20 +250,20 @@ namespace LELEngine.Graphics.OpenGL
 				return;
 			}
 
-			GlProgram program = new GlProgram((uint)Handle);
+			uint program = (uint)Handle;
 			switch (components)
 			{
 				case 1:
-					Native.glProgramUniform1uiv(program, location, count, values);
+					GL.glProgramUniform1uiv(program, location, count, values);
 					break;
 				case 2:
-					Native.glProgramUniform2uiv(program, location, count, values);
+					GL.glProgramUniform2uiv(program, location, count, values);
 					break;
 				case 3:
-					Native.glProgramUniform3uiv(program, location, count, values);
+					GL.glProgramUniform3uiv(program, location, count, values);
 					break;
 				default:
-					Native.glProgramUniform4uiv(program, location, count, values);
+					GL.glProgramUniform4uiv(program, location, count, values);
 					break;
 			}
 		}
@@ -274,7 +273,7 @@ namespace LELEngine.Graphics.OpenGL
 			int location = Location(slot);
 			if (location >= 0)
 			{
-				Native.glProgramUniformMatrix4fv(new GlProgram((uint)Handle), location, count, false, values);
+				GL.glProgramUniformMatrix4fv((uint)Handle, location, count, 0, values);
 			}
 		}
 
@@ -393,7 +392,7 @@ namespace LELEngine.Graphics.OpenGL
 						samplerLocations.Add(location);
 						// Sampler i reads texture unit i (the device binds its texture there before a draw).
 						int value = unit;
-						Native.glProgramUniform1iv(new GlProgram((uint)Handle), location, 1, &value);
+						GL.glProgramUniform1iv((uint)Handle, location, 1, &value);
 						slotUnits.Add(unit);
 					}
 					else

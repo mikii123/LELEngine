@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
+using LELEngine.Interop.OpenGL;
 
 namespace LELEngine.Graphics.OpenGL
 {
@@ -349,7 +348,7 @@ namespace LELEngine.Graphics.OpenGL
 			}
 			else
 			{
-				Native.glDrawArraysInstancedBaseInstance((uint)Mode(topology), firstVertex, vertexCount, instanceCount, (uint)firstInstance);
+				GL.glDrawArraysInstancedBaseInstance((uint)Mode(topology), firstVertex, vertexCount, instanceCount, (uint)firstInstance);
 			}
 
 			AfterDraw();
@@ -734,7 +733,7 @@ namespace LELEngine.Graphics.OpenGL
 					throw new NotSupportedException("Reading a compressed texture back needs OpenGL 4.5.");
 				}
 
-				Native.glGetCompressedTextureSubImage((uint)texture.Handle, mip, x, y, z, width, height, depth, size, destination);
+				GL.glGetCompressedTextureSubImage((uint)texture.Handle, mip, x, y, z, width, height, depth, size, destination);
 			}
 			else if (device.IsAtLeast(4, 5))
 			{
@@ -1147,7 +1146,7 @@ namespace LELEngine.Graphics.OpenGL
 
 				if (array.Buffers[i] != buffer.Handle || array.Offsets[i] != vertexOffsets[i])
 				{
-					Native.glBindVertexBuffer((uint)i, new GlBuffer((uint)buffer.Handle), (nint)vertexOffsets[i], buffers[i].Stride);
+					GL.glBindVertexBuffer((uint)i, (uint)buffer.Handle, (nint)vertexOffsets[i], buffers[i].Stride);
 					array.Buffers[i] = buffer.Handle;
 					array.Offsets[i] = vertexOffsets[i];
 				}
@@ -1175,28 +1174,28 @@ namespace LELEngine.Graphics.OpenGL
 					case VertexFormat.Float2:
 					case VertexFormat.Float3:
 					case VertexFormat.Float4:
-						Native.glVertexAttribFormat(location, attribute.Format - VertexFormat.Float1 + 1, (uint)VertexAttribPointerType.Float, false, (uint)attribute.Offset);
+						GL.glVertexAttribFormat(location, attribute.Format - VertexFormat.Float1 + 1, (uint)VertexAttribPointerType.Float, 0, (uint)attribute.Offset);
 						break;
 					case VertexFormat.UByte4Normalized:
-						Native.glVertexAttribFormat(location, 4, (uint)VertexAttribPointerType.UnsignedByte, true, (uint)attribute.Offset);
+						GL.glVertexAttribFormat(location, 4, (uint)VertexAttribPointerType.UnsignedByte, 1, (uint)attribute.Offset);
 						break;
 					case VertexFormat.Int1:
 					case VertexFormat.Int2:
 					case VertexFormat.Int3:
 					case VertexFormat.Int4:
-						Native.glVertexAttribIFormat(location, attribute.Format - VertexFormat.Int1 + 1, (uint)VertexAttribIntegerType.Int, (uint)attribute.Offset);
+						GL.glVertexAttribIFormat(location, attribute.Format - VertexFormat.Int1 + 1, (uint)VertexAttribIntegerType.Int, (uint)attribute.Offset);
 						break;
 					default:
-						Native.glVertexAttribIFormat(location, attribute.Format - VertexFormat.UInt1 + 1, (uint)VertexAttribIntegerType.UnsignedInt, (uint)attribute.Offset);
+						GL.glVertexAttribIFormat(location, attribute.Format - VertexFormat.UInt1 + 1, (uint)VertexAttribIntegerType.UnsignedInt, (uint)attribute.Offset);
 						break;
 				}
 
-				Native.glVertexAttribBinding(location, (uint)attribute.Buffer);
+				GL.glVertexAttribBinding(location, (uint)attribute.Buffer);
 			}
 
 			for (int i = 0; i < input.Buffers.Length; i++)
 			{
-				Native.glVertexBindingDivisor((uint)i, input.Buffers[i].PerInstance ? 1u : 0u);
+				GL.glVertexBindingDivisor((uint)i, input.Buffers[i].PerInstance ? 1u : 0u);
 			}
 
 			return array;
@@ -1339,7 +1338,7 @@ namespace LELEngine.Graphics.OpenGL
 		{
 			if (texture.Kind == TextureKind.Texture3D || texture.Kind == TextureKind.Texture2DArray)
 			{
-				Native.glFramebufferTextureLayer((uint)target, (uint)point, (uint)texture.Handle, mip, layer);
+				GL.glFramebufferTextureLayer((uint)target, (uint)point, (uint)texture.Handle, mip, layer);
 			}
 			else
 			{

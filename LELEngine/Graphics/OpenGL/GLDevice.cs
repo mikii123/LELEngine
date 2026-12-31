@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using Brutal.GlfwApi;
-using Brutal.OpenGlApi;
+using LELEngine.Interop.Glfw;
+using LELEngine.Interop.OpenGL;
 using LELEngine.Windowing;
-using static Brutal.OpenGlApi.OpenGl;
 
 namespace LELEngine.Graphics.OpenGL
 {
@@ -37,7 +36,7 @@ namespace LELEngine.Graphics.OpenGL
 		internal int DeletedTexturesEpoch;
 		internal object Sync => sync;
 
-		/// <summary>OpenGL's functions (the BRUTAL framework's bindings, loaded for the first context).</summary>
+		/// <summary>OpenGL's functions (the engine's bindings, loaded for the first context).</summary>
 		internal static OpenGLBackend Gl { get; private set; }
 
 		internal new static GLDevice Current { get; private set; }
@@ -280,7 +279,7 @@ namespace LELEngine.Graphics.OpenGL
 			byte[] text = Encoding.UTF8.GetBytes(label);
 			fixed (byte* pointer = text)
 			{
-				Native.glObjectLabel(identifier, (uint)name, text.Length, pointer);
+				GL.glObjectLabel(identifier, (uint)name, text.Length, pointer);
 			}
 		}
 
@@ -357,36 +356,36 @@ namespace LELEngine.Graphics.OpenGL
 			}
 
 			Glfw.WindowHint(GlfwWindowHint.Visible, 0);
-			Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.Constants.GLFW_OPENGL_API);
+			Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.OpenGLApi);
 			Glfw.WindowHint(GlfwWindowHint.ContextVersionMajor, Major);
 			Glfw.WindowHint(GlfwWindowHint.ContextVersionMinor, Minor);
-			Glfw.WindowHint(GlfwWindowHint.OpenGlProfile, Glfw.Constants.GLFW_OPENGL_CORE_PROFILE);
-			Glfw.WindowHint(GlfwWindowHint.OpenGlForwardCompat, 1);
+			Glfw.WindowHint(GlfwWindowHint.OpenGLProfile, Glfw.OpenGLCoreProfile);
+			Glfw.WindowHint(GlfwWindowHint.OpenGLForwardCompat, 1);
 			GlfwWindow hidden;
 			try
 			{
-				hidden = Glfw.CreateWindow(new GlfwWindow.CreateInfo { Title = "LELEngine shader compiler", Size = new Brutal.Numerics.int2(1, 1), Share = current.Window });
+				hidden = Glfw.CreateWindow(1, 1, "LELEngine shader compiler", default, current.Window);
 			}
 			catch (InvalidOperationException)
 			{
 				// The window could not be made (GLFW's reason is in the log).
-				hidden = null;
+				hidden = default;
 			}
 
 			// GLFW's defaults back for the windows made later (the engine's windows set their own context hints anyway).
 			Glfw.WindowHint(GlfwWindowHint.Visible, 1);
 			Glfw.WindowHint(GlfwWindowHint.ContextVersionMajor, 1);
 			Glfw.WindowHint(GlfwWindowHint.ContextVersionMinor, 0);
-			Glfw.WindowHint(GlfwWindowHint.OpenGlProfile, Glfw.Constants.GLFW_OPENGL_ANY_PROFILE);
-			Glfw.WindowHint(GlfwWindowHint.OpenGlForwardCompat, 0);
+			Glfw.WindowHint(GlfwWindowHint.OpenGLProfile, Glfw.OpenGLAnyProfile);
+			Glfw.WindowHint(GlfwWindowHint.OpenGLForwardCompat, 0);
 
 			// glfwCreateWindow leaves the current context alone; checked all the same.
-			if (Glfw.GetCurrentContext() != current.WindowPtr)
+			if (Glfw.GetCurrentContext() != current.Window)
 			{
 				current.MakeCurrent();
 			}
 
-			return hidden != null ? new GLContext(this, hidden) : null;
+			return !hidden.IsNull ? new GLContext(this, hidden) : null;
 		}
 
 		/// <summary>How many driver threads compile programs: all it likes, or none (the calling thread compiles).</summary>
@@ -420,7 +419,7 @@ namespace LELEngine.Graphics.OpenGL
 			this.device = device;
 			nativeWindow = window;
 			window.FramebufferResize += OnResize;
-			Glfw.PInvoke.GetFramebufferSize(window.Handle, out width, out height);
+			Glfw.GetFramebufferSize(window.Handle, out width, out height);
 		}
 
 		internal GLContext(GLDevice device, GlfwWindow window)
@@ -448,7 +447,7 @@ namespace LELEngine.Graphics.OpenGL
 			}
 		}
 
-		public override bool IsCurrent => Glfw.GetCurrentContext() == Window.NativeHandle;
+		public override bool IsCurrent => Glfw.GetCurrentContext() == Window;
 
 		public override int SwapInterval
 		{
@@ -468,7 +467,7 @@ namespace LELEngine.Graphics.OpenGL
 
 		public override void MakeCurrent()
 		{
-			Window.MakeContextCurrent();
+			Glfw.MakeContextCurrent(Window);
 			GLDevice.SetCurrent(this);
 			SetCurrent(this);
 			if (GLDevice.Gl != null)
@@ -480,11 +479,7 @@ namespace LELEngine.Graphics.OpenGL
 
 		public override void MakeNoneCurrent()
 		{
-			unsafe
-			{
-				Glfw.PInvoke.MakeContextCurrent(null);
-			}
-
+			Glfw.MakeContextCurrent(default);
 			GLDevice.SetCurrent(null);
 			SetCurrent(null);
 		}
@@ -492,7 +487,7 @@ namespace LELEngine.Graphics.OpenGL
 		public override void SwapBuffers()
 		{
 			Commands?.EndRenderPass();
-			Window.SwapBuffers();
+			Glfw.SwapBuffers(Window);
 			device.CollectGarbage();
 		}
 

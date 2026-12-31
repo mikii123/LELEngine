@@ -1,5 +1,5 @@
 using System;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {

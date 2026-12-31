@@ -16,8 +16,8 @@
   map (`MeshRenderer.RenderShadowCastersWith`, the GPU-driven instance flag) and no transmittance
   (`TransparentShadows`). File programs fill `ShaderProgram.BuildLog` (stage and link messages) like generated ones.
 - Builds: `BuildDependencies.CollectShaderVariants` (every shipped and built-in material: `ShaderVariant.Of`), checked
-  offline by `ShaderValidator` (`LELEngine.Editor/Building`, glslang through Silk.NET.Shaderc 2.22, editor only, natives
-  for win / linux / osx; no GL context, so it runs in batch mode, the Build tab and CI alike): every stage of each
+  offline by `ShaderValidator` (`LELEngine.Editor/Building`, glslang through the engine's own shaderc, the Vulkan device's
+  library; no GL context, so it runs in batch mode, the Build tab and CI alike): every stage of each
   variant and of its instanced program (shaders including Instancing.glsl) as the preamble makes it for three kinds of
   GPU (`ShaderFeatures`: draw parameters ARB, GLSL 4.60 core, none), compiled for OpenGL 4.5 into SPIR-V that is thrown
   away (auto-mapped locations and bindings: SPIR-V for GL wants them); identical code once (fragment stages do not

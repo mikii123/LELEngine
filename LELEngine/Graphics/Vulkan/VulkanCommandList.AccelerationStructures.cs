@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 using LELEngine.Mathematics;
 
 namespace LELEngine.Graphics.Vulkan
@@ -163,14 +163,14 @@ namespace LELEngine.Graphics.Vulkan
 						DstAccelerationStructure = structure.Handle,
 						GeometryCount = structure.Geometries.Length,
 						Geometries = geometry + first,
-						ScratchData = new VkDeviceOrHostAddressKHR { DeviceAddress = new VkDeviceAddress(scratchAddress + offset) }
+						ScratchData = new VkDeviceOrHostAddressKHR { DeviceAddress = scratchAddress + offset }
 					};
 					rangeList[i] = (nint)(range + first);
 					first += structure.Geometries.Length;
 					offset += (ulong)Align(update ? structure.UpdateScratchSize : structure.BuildScratchSize, alignment);
 				}
 
-				vk->vkCmdBuildAccelerationStructuresKHR.Invoke(commands, count, info, (VkAccelerationStructureBuildRangeInfoKHR**)rangeList);
+				vk->vkCmdBuildAccelerationStructuresKHR(commands, count, info, (VkAccelerationStructureBuildRangeInfoKHR**)rangeList);
 			}
 
 			for (int i = start; i < end; i++)
@@ -231,11 +231,11 @@ namespace LELEngine.Graphics.Vulkan
 				ApplyRequirements(false);
 				VkBufferCopy region = new VkBufferCopy
 				{
-					SrcOffset = (Brutal.ByteSize64)(ulong)sourceOffset,
-					DstOffset = (Brutal.ByteSize64)(ulong)structure.InstanceOffset,
-					Size = (Brutal.ByteSize64)(ulong)((long)count * VulkanAccelerationStructure.InstanceSize)
+					SrcOffset = (ulong)sourceOffset,
+					DstOffset = (ulong)structure.InstanceOffset,
+					Size = (ulong)((long)count * VulkanAccelerationStructure.InstanceSize)
 				};
-				vk->vkCmdCopyBuffer.Invoke(device.MainCommands, source, structure.InstanceBuffer, 1, &region);
+				vk->vkCmdCopyBuffer(device.MainCommands, source, structure.InstanceBuffer, 1, &region);
 			}
 
 			// The build reads the instances, the bottom levels they place and the build memory, and writes the structure.
@@ -298,9 +298,9 @@ namespace LELEngine.Graphics.Vulkan
 				DstAccelerationStructure = structure.Handle,
 				GeometryCount = 1,
 				Geometries = &geometry,
-				ScratchData = new VkDeviceOrHostAddressKHR { DeviceAddress = new VkDeviceAddress(scratch) }
+				ScratchData = new VkDeviceOrHostAddressKHR { DeviceAddress = scratch }
 			};
-			vk->vkCmdBuildAccelerationStructuresKHR.Invoke(commands, 1, &info, &rangeList);
+			vk->vkCmdBuildAccelerationStructuresKHR(commands, 1, &info, &rangeList);
 		}
 
 		public override void CopyAccelerationStructure(GpuAccelerationStructure source, GpuAccelerationStructure destination)
@@ -335,7 +335,7 @@ namespace LELEngine.Graphics.Vulkan
 				Dst = to.Handle,
 				Mode = to.IsCompactCopy ? VkCopyAccelerationStructureModeKHR.CompactKHR : VkCopyAccelerationStructureModeKHR.CloneKHR
 			};
-			vk->vkCmdCopyAccelerationStructureKHR.Invoke(commands, &info);
+			vk->vkCmdCopyAccelerationStructureKHR(commands, &info);
 			from.Use();
 			to.MarkBuilt(from.BuiltInstances, from.BottomLevels);
 		}
@@ -373,7 +373,7 @@ namespace LELEngine.Graphics.Vulkan
 				int query = structure.TakeCompactionQuery();
 				VkQueryPool pool = device.CompactionPool(query, out int index);
 				VkAccelerationStructureKHR handle = structure.Handle;
-				vk->vkCmdWriteAccelerationStructuresPropertiesKHR.Invoke(commands, 1, &handle, VkQueryType.AccelerationStructureCompactedSizeKHR, pool, index);
+				vk->vkCmdWriteAccelerationStructuresPropertiesKHR(commands, 1, &handle, VkQueryType.AccelerationStructureCompactedSizeKHR, pool, index);
 			}
 		}
 

@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -36,7 +36,7 @@ namespace LELEngine.Graphics.Vulkan
 		///     layer); no other driver could be tried. The feature goes into the chain of <paramref name="want" />
 		///     (<paramref name="feature" />, the caller's, holds it until the device is made).
 		/// </summary>
-		private void AskForPipelineLibraries(PhysicalDevice candidate, HashSet<string> extensions, VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT* feature, VkPhysicalDeviceFeatures2* want)
+		private void AskForPipelineLibraries(VkPhysicalDevice candidate, HashSet<string> extensions, VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT* feature, VkPhysicalDeviceFeatures2* want)
 		{
 			string disabled = Environment.GetEnvironmentVariable("LEL_VULKAN_DISABLE") ?? "";
 			if (disabled.IndexOf("pipelinelibraries", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -45,7 +45,7 @@ namespace LELEngine.Graphics.Vulkan
 				return;
 			}
 
-			if (!candidate.SupportsExtension("VK_EXT_graphics_pipeline_library") || !candidate.SupportsExtension("VK_KHR_pipeline_library"))
+			if (!SupportsExtension(candidate, "VK_EXT_graphics_pipeline_library") || !SupportsExtension(candidate, "VK_KHR_pipeline_library"))
 			{
 				return;
 			}
@@ -57,10 +57,10 @@ namespace LELEngine.Graphics.Vulkan
 
 			VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT have = new VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT();
 			VkPhysicalDeviceFeatures2 features = new VkPhysicalDeviceFeatures2 { Next = &have };
-			InstanceVk->vkGetPhysicalDeviceFeatures2.Invoke(candidate.Handle, &features);
+			InstanceVk->vkGetPhysicalDeviceFeatures2(candidate, &features);
 			VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT linking = new VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT();
 			VkPhysicalDeviceProperties2 properties = new VkPhysicalDeviceProperties2 { Next = &linking };
-			InstanceVk->vkGetPhysicalDeviceProperties2.Invoke(candidate.Handle, &properties);
+			InstanceVk->vkGetPhysicalDeviceProperties2(candidate, &properties);
 			if (!have.GraphicsPipelineLibrary || !linking.GraphicsPipelineLibraryFastLinking)
 			{
 				return;
@@ -107,7 +107,7 @@ namespace LELEngine.Graphics.Vulkan
 				ColorBlendState = &colorBlend,
 				MultisampleState = &multisample
 			};
-			Check(Vk->vkCreateGraphicsPipelines.Invoke(Handle, PipelineCache, 1, &info, null, &library), "vkCreateGraphicsPipelines (fragment output library)");
+			Check(Vk->vkCreateGraphicsPipelines(Handle, PipelineCache, 1, &info, null, &library), "vkCreateGraphicsPipelines (fragment output library)");
 			outputLibraries.Add(output, library);
 			return library;
 		}
@@ -129,7 +129,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			foreach (VkPipeline library in outputLibraries.Values)
 			{
-				Vk->vkDestroyPipeline.Invoke(Handle, library, null);
+				Vk->vkDestroyPipeline(Handle, library, null);
 			}
 
 			outputLibraries.Clear();

@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -81,7 +81,7 @@ namespace LELEngine.Graphics.Vulkan
 			keysNaming.Clear();
 			foreach (VkDescriptorPool pool in cachePools)
 			{
-				Vk->vkDestroyDescriptorPool.Invoke(Handle, pool, null);
+				Vk->vkDestroyDescriptorPool(Handle, pool, null);
 			}
 
 			cachePools.Clear();
@@ -121,14 +121,14 @@ namespace LELEngine.Graphics.Vulkan
 		/// </summary>
 		internal void SubmitAsideAndWait(VkCommandBuffer commands)
 		{
-			Check(Vk->vkEndCommandBuffer.Invoke(commands), "vkEndCommandBuffer");
+			Check(Vk->vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 			VkCommandBufferSubmitInfo buffer = new VkCommandBufferSubmitInfo { CommandBuffer = commands };
 			VkSubmitInfo2 submit = new VkSubmitInfo2 { CommandBufferInfoCount = 1, CommandBufferInfos = &buffer };
 			List<VkSemaphore> waited = null;
 			if (computeStream != null && computeStream.SubmittedValue > 0)
 			{
 				// After the compute queue's work sent before, also when the CPU knows it has run (the device's order).
-				submitWaits.Add(new VkSemaphoreSubmitInfo { Semaphore = computeStream.Timeline, Value = (nint)computeStream.SubmittedValue, StageMask = VkPipelineStageFlags2.AllCommandsBit });
+				submitWaits.Add(new VkSemaphoreSubmitInfo { Semaphore = computeStream.Timeline, Value = (ulong)computeStream.SubmittedValue, StageMask = VkPipelineStageFlags2.AllCommandsBit });
 				waited = new List<VkSemaphore>();
 				foreach ((long _, VkSemaphore semaphore) in computeStream.BinarySignals)
 				{
@@ -170,12 +170,12 @@ namespace LELEngine.Graphics.Vulkan
 			else
 			{
 				VkFenceCreateInfo fenceInfo = new VkFenceCreateInfo();
-				Check(Vk->vkCreateFence.Invoke(Handle, &fenceInfo, null, &fence), "vkCreateFence");
+				Check(Vk->vkCreateFence(Handle, &fenceInfo, null, &fence), "vkCreateFence");
 			}
 
-			Check(Vk->vkQueueSubmit2.Invoke(Queue, 1, submit, fence), "vkQueueSubmit2");
-			Check(Vk->vkWaitForFences.Invoke(Handle, 1, &fence, true, nint.MaxValue), "vkWaitForFences");
-			Vk->vkResetFences.Invoke(Handle, 1, &fence);
+			Check(Vk->vkQueueSubmit2(Queue, 1, submit, fence), "vkQueueSubmit2");
+			Check(Vk->vkWaitForFences(Handle, 1, &fence, true, (ulong)long.MaxValue), "vkWaitForFences");
+			Vk->vkResetFences(Handle, 1, &fence);
 			freeFences.Push(fence);
 			// The command buffer is of the pool of the submission being recorded: reset with it.
 			Poll();

@@ -1,6 +1,6 @@
 using System;
-using Brutal.GlfwApi;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Glfw;
+using LELEngine.Interop.Vulkan;
 using LELEngine.Windowing;
 
 namespace LELEngine.Graphics.Vulkan
@@ -70,7 +70,7 @@ namespace LELEngine.Graphics.Vulkan
 			this.surface = surface;
 			nativeWindow = window;
 			window.FramebufferResize += OnResize;
-			Glfw.PInvoke.GetFramebufferSize(window.Handle, out width, out height);
+			Glfw.GetFramebufferSize(window.Handle, out width, out height);
 			device.Register(this, true);
 		}
 
@@ -210,7 +210,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			VulkanCommandList list = device.CommandList;
 			list.EndRenderPass();
-			Glfw.PInvoke.GetFramebufferSize(Window, out int w, out int h);
+			Glfw.GetFramebufferSize(Window, out int w, out int h);
 			if (w > 0 && h > 0 && !presentDecided)
 			{
 				DecidePresent(w, h);
@@ -251,7 +251,7 @@ namespace LELEngine.Graphics.Vulkan
 				from[0] = new VkOffset3D { X = 0, Y = source.Height, Z = 0 };
 				from[1] = new VkOffset3D { X = source.Width, Y = 0, Z = 1 };
 				to[1] = new VkOffset3D { X = swapWidth, Y = swapHeight, Z = 1 };
-				device.Vk->vkCmdBlitImage.Invoke(commands, source.Image, source.CopySourceLayout, image, VkImageLayout.TransferDstOptimal, 1, &blit, VkFilter.Nearest);
+				device.Vk->vkCmdBlitImage(commands, source.Image, source.CopySourceLayout, image, VkImageLayout.TransferDstOptimal, 1, &blit, VkFilter.Nearest);
 				list.AfterPresent(source);
 			}
 
@@ -264,7 +264,7 @@ namespace LELEngine.Graphics.Vulkan
 			VkSwapchainKHR chain = swapchain;
 			WaitForBlank();
 			VkPresentInfoKHR present = new VkPresentInfoKHR { WaitSemaphoreCount = 1, WaitSemaphores = &rendered, SwapchainCount = 1, Swapchains = &chain, ImageIndices = &index };
-			VkResult result = device.Vk->vkQueuePresentKHR.Invoke(device.Queue, &present);
+			VkResult result = device.Vk->vkQueuePresentKHR(device.Queue, &present);
 			if (result == VkResult.ErrorOutOfDateKHR || result == VkResult.SuboptimalKHR)
 			{
 				swapStale = true;
@@ -327,7 +327,7 @@ namespace LELEngine.Graphics.Vulkan
 				from[0] = new VkOffset3D { X = 0, Y = source.Height, Z = 0 };
 				from[1] = new VkOffset3D { X = source.Width, Y = 0, Z = 1 };
 				to[1] = new VkOffset3D { X = presenter.Width, Y = presenter.Height, Z = 1 };
-				device.Vk->vkCmdBlitImage.Invoke(commands, source.Image, source.CopySourceLayout, frame.Image, VkImageLayout.TransferDstOptimal, 1, &blit, VkFilter.Nearest);
+				device.Vk->vkCmdBlitImage(commands, source.Image, source.CopySourceLayout, frame.Image, VkImageLayout.TransferDstOptimal, 1, &blit, VkFilter.Nearest);
 				list.AfterPresent(source);
 			}
 
@@ -364,7 +364,7 @@ namespace LELEngine.Graphics.Vulkan
 				SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 }
 			};
 			VkDependencyInfo dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &barrier };
-			device.Vk->vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+			device.Vk->vkCmdPipelineBarrier2(commands, &dependency);
 		}
 
 		/// <summary>The submissions that presented the frames the GPU may not have finished yet, oldest first.</summary>
@@ -396,7 +396,7 @@ namespace LELEngine.Graphics.Vulkan
 
 			device.Finish();
 			// The presentation engine lets go of the semaphores of the last presents (the queue's operations).
-			device.Vk->vkQueueWaitIdle.Invoke(device.Queue);
+			device.Vk->vkQueueWaitIdle(device.Queue);
 			presenter?.Dispose();
 			presenter = null;
 			vblank?.Dispose();
@@ -405,7 +405,7 @@ namespace LELEngine.Graphics.Vulkan
 			backbuffer?.Dispose();
 			backbuffer = null;
 			DestroySwapchain(true);
-			device.InstanceVk->vkDestroySurfaceKHR.Invoke(device.InstanceHandle, surface, null);
+			device.InstanceVk->vkDestroySurfaceKHR(device.InstanceHandle, surface, null);
 			device.Register(this, false);
 		}
 
@@ -429,17 +429,17 @@ namespace LELEngine.Graphics.Vulkan
 			vblank = null;
 			foreach (VkSemaphore semaphore in presentSemaphores)
 			{
-				device.Vk->vkDestroySemaphore.Invoke(device.Handle, semaphore, null);
+				device.Vk->vkDestroySemaphore(device.Handle, semaphore, null);
 			}
 
 			presentSemaphores = Array.Empty<VkSemaphore>();
-			if (!swapchain.IsNull())
+			if (!swapchain.IsNull)
 			{
-				device.Vk->vkDestroySwapchainKHR.Invoke(device.Handle, swapchain, null);
+				device.Vk->vkDestroySwapchainKHR(device.Handle, swapchain, null);
 				swapchain = default;
 			}
 
-			device.InstanceVk->vkDestroySurfaceKHR.Invoke(device.InstanceHandle, surface, null);
+			device.InstanceVk->vkDestroySurfaceKHR(device.InstanceHandle, surface, null);
 			if (VulkanDevice.ContextOfThread == this)
 			{
 				MakeNoneCurrent();
@@ -459,7 +459,7 @@ namespace LELEngine.Graphics.Vulkan
 			acquired = default;
 			for (int attempt = 0; attempt < 2; attempt++)
 			{
-				if (swapchain.IsNull() || swapStale || w != swapWidth || h != swapHeight || swapFramesAhead < device.FramesAhead)
+				if (swapchain.IsNull || swapStale || w != swapWidth || h != swapHeight || swapFramesAhead < device.FramesAhead)
 				{
 					if (!CreateSwapchain(w, h))
 					{
@@ -469,7 +469,7 @@ namespace LELEngine.Graphics.Vulkan
 
 				VkSemaphore semaphore = device.TakeSemaphore();
 				int image;
-				VkResult result = device.Vk->vkAcquireNextImageKHR.Invoke(device.Handle, swapchain, -1, semaphore, default, &image);
+				VkResult result = device.Vk->vkAcquireNextImageKHR(device.Handle, swapchain, ulong.MaxValue, semaphore, default, &image);
 				if (result == VkResult.Success || result == VkResult.SuboptimalKHR)
 				{
 					swapStale |= result == VkResult.SuboptimalKHR;
@@ -493,7 +493,7 @@ namespace LELEngine.Graphics.Vulkan
 		private bool CreateSwapchain(int w, int h)
 		{
 			VkSurfaceCapabilitiesKHR capabilities;
-			VulkanDevice.Check(device.InstanceVk->vkGetPhysicalDeviceSurfaceCapabilitiesKHR.Invoke(device.PhysicalHandle, surface, &capabilities), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+			VulkanDevice.Check(device.InstanceVk->vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device.PhysicalHandle, surface, &capabilities), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
 			VkExtent2D extent = capabilities.CurrentExtent;
 			if (extent.Width == -1)
 			{
@@ -507,9 +507,9 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			int formatCount = 0;
-			device.InstanceVk->vkGetPhysicalDeviceSurfaceFormatsKHR.Invoke(device.PhysicalHandle, surface, &formatCount, null);
+			device.InstanceVk->vkGetPhysicalDeviceSurfaceFormatsKHR(device.PhysicalHandle, surface, &formatCount, null);
 			VkSurfaceFormatKHR* formats = stackalloc VkSurfaceFormatKHR[Math.Max(1, formatCount)];
-			device.InstanceVk->vkGetPhysicalDeviceSurfaceFormatsKHR.Invoke(device.PhysicalHandle, surface, &formatCount, formats);
+			device.InstanceVk->vkGetPhysicalDeviceSurfaceFormatsKHR(device.PhysicalHandle, surface, &formatCount, formats);
 			if (formatCount == 0)
 			{
 				throw new NotSupportedException("The window's Vulkan surface offers no format to present in.");
@@ -527,9 +527,9 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			int modeCount = 0;
-			device.InstanceVk->vkGetPhysicalDeviceSurfacePresentModesKHR.Invoke(device.PhysicalHandle, surface, &modeCount, null);
+			device.InstanceVk->vkGetPhysicalDeviceSurfacePresentModesKHR(device.PhysicalHandle, surface, &modeCount, null);
 			VkPresentModeKHR* modes = stackalloc VkPresentModeKHR[Math.Max(1, modeCount)];
-			device.InstanceVk->vkGetPhysicalDeviceSurfacePresentModesKHR.Invoke(device.PhysicalHandle, surface, &modeCount, modes);
+			device.InstanceVk->vkGetPhysicalDeviceSurfacePresentModesKHR(device.PhysicalHandle, surface, &modeCount, modes);
 			VkPresentModeKHR mode = VkPresentModeKHR.FifoKHR;
 			if (swapInterval <= 0)
 			{
@@ -572,15 +572,15 @@ namespace LELEngine.Graphics.Vulkan
 				OldSwapchain = old
 			};
 			VkSwapchainKHR made;
-			VulkanDevice.Check(device.Vk->vkCreateSwapchainKHR.Invoke(device.Handle, &info, null, &made), "vkCreateSwapchainKHR");
+			VulkanDevice.Check(device.Vk->vkCreateSwapchainKHR(device.Handle, &info, null, &made), "vkCreateSwapchainKHR");
 			DestroySwapchain(false);
 			swapchain = made;
 			int count = 0;
-			device.Vk->vkGetSwapchainImagesKHR.Invoke(device.Handle, swapchain, &count, null);
+			device.Vk->vkGetSwapchainImagesKHR(device.Handle, swapchain, &count, null);
 			swapImages = new VkImage[count];
 			fixed (VkImage* pointer = swapImages)
 			{
-				device.Vk->vkGetSwapchainImagesKHR.Invoke(device.Handle, swapchain, &count, pointer);
+				device.Vk->vkGetSwapchainImagesKHR(device.Handle, swapchain, &count, pointer);
 			}
 
 			presentSemaphores = new VkSemaphore[count];
@@ -601,13 +601,13 @@ namespace LELEngine.Graphics.Vulkan
 			long serial = now ? 0 : device.RecordingSerial;
 			foreach (VkSemaphore semaphore in presentSemaphores)
 			{
-				device.Retire(RetiredKind.Semaphore, semaphore.VkHandle, 0, serial);
+				device.Retire(RetiredKind.Semaphore, semaphore.Handle, 0, serial);
 			}
 
 			presentSemaphores = Array.Empty<VkSemaphore>();
-			if (!swapchain.IsNull())
+			if (!swapchain.IsNull)
 			{
-				device.Retire(RetiredKind.Swapchain, swapchain.VkHandle, 0, serial);
+				device.Retire(RetiredKind.Swapchain, swapchain.Handle, 0, serial);
 				swapchain = default;
 			}
 
@@ -634,7 +634,7 @@ namespace LELEngine.Graphics.Vulkan
 				SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 }
 			};
 			VkDependencyInfo dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &barrier };
-			device.Vk->vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+			device.Vk->vkCmdPipelineBarrier2(commands, &dependency);
 		}
 	}
 
@@ -646,7 +646,7 @@ namespace LELEngine.Graphics.Vulkan
 	internal sealed class VulkanWorkerContext : GraphicsContext
 	{
 		public VulkanWorkerContext()
-			: base(null)
+			: base(default)
 		{ }
 
 		public override bool IsCurrent => VulkanDevice.ContextOfThread == this;

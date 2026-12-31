@@ -5,26 +5,19 @@
     <RootNamespace>LELEngine</RootNamespace>
     <AssemblyName>LELEngine</AssemblyName>
     <Nullable>disable</Nullable>
-    <!-- The graphics commands hand pointers to the BRUTAL framework's bindings (LELEngine.Graphics). -->
+    <!-- The bindings of the native libraries (LELEngine.Interop) are function pointers and raw structs. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>disable</ImplicitUsings>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The BRUTAL framework (Ahwoo / RocketWerkz): windows and input (GLFW), OpenGL, numeric types. Its license
-         (BRUTAL License v1.0) asks for its notice, credit and logo in distributed games: NOTICE.txt and
-         Licenses/THIRD-PARTY-NOTICES.txt. Its convention analyzers are left out (Directory.Build.targets). -->
-    <PackageReference Include="Ahwoo.BRUTAL.Core" Version="2026.10.4" />
-    <PackageReference Include="Ahwoo.BRUTAL.Glfw" Version="2026.10.5" />
-    <PackageReference Include="Ahwoo.BRUTAL.OpenGl" Version="2026.10.2" />
-    <PackageReference Include="Ahwoo.BRUTAL.Numerics" Version="2026.10.2" />
-    <!-- The Vulkan device (LELEngine.Graphics.Vulkan): Vulkan's functions, the memory allocator (VMA) and the GLSL to
-         SPIR-V compiler (shaderc). -->
-    <PackageReference Include="Ahwoo.BRUTAL.Vulkan" Version="2026.10.3" />
-    <PackageReference Include="Ahwoo.BRUTAL.Vulkan.Abstractions" Version="2026.10.3" />
-    <PackageReference Include="Ahwoo.BRUTAL.Vulkan.Vma" Version="2026.10.3" />
-    <PackageReference Include="Ahwoo.BRUTAL.ShaderC" Version="2026.10.3" />
+    <!-- The native libraries under the engine's own bindings (LELEngine.Interop): windows and input (GLFW), Vulkan's
+         memory allocator (VMA) and the GLSL to SPIR-V compiler (shaderc). Nothing but the libraries themselves, from the
+         feed in the repository (LELEngine.Natives/README.md). -->
+    <PackageReference Include="LELEngine.Native.Glfw" Version="3.5.1" />
+    <PackageReference Include="LELEngine.Native.Vma" Version="3.5.0" />
+    <PackageReference Include="LELEngine.Native.Shaderc" Version="2026.5.0" />
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
     <!-- 2D physics: Box2D v3 ported to pure C# (ikpil's Box2D.NET; LELEngine.Physics2D wraps it with a Unity-style API). -->
     <PackageReference Include="Box2D.NET" Version="3.1.654" />
@@ -50,13 +43,9 @@
     </Content>
   </ItemGroup>
 
-  <!-- Notices that travel with the binaries, into the editor, the players and every game build: the BRUTAL
-       framework's NOTICE.txt (its license asks for it alongside every distributed product) and the licenses of the
+  <!-- Notices that travel with the binaries, into the editor, the players and every game build: the licenses of the
        third-party code the engine carries. -->
   <ItemGroup>
-    <Content Include="NOTICE.txt">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
     <Content Include="Licenses\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>Licenses\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>

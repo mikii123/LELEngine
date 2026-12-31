@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -55,7 +55,7 @@ namespace LELEngine.Graphics.Vulkan
 
 		private readonly VulkanDevice device;
 		private readonly VulkanStream stream;
-		private readonly VkDevice.FunctionTable* vk;
+		private readonly VkDeviceCommands* vk;
 
 		// Written commands: the block being written, where, and where the batch not handed off yet starts.
 		private Chunk chunk;
@@ -219,7 +219,7 @@ namespace LELEngine.Graphics.Vulkan
 			int count = 0;
 			foreach (Segment segment in segments)
 			{
-				if (!segment.Buffer.IsNull())
+				if (!segment.Buffer.IsNull)
 				{
 					buffers[count++] = new VkCommandBufferSubmitInfo { CommandBuffer = segment.Buffer };
 				}
@@ -384,13 +384,13 @@ namespace LELEngine.Graphics.Vulkan
 					{
 						commands = batch.Pool.Take(device);
 						VkCommandBufferBeginInfo begin = new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit };
-						VulkanDevice.Check(vk->vkBeginCommandBuffer.Invoke(commands, &begin), "vkBeginCommandBuffer");
+						VulkanDevice.Check(vk->vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
 					}
 
 					Replay(batch.Start, batch.End, commands);
 					if ((batch.Flags & BatchFlags.EndSegment) != 0)
 					{
-						VulkanDevice.Check(vk->vkEndCommandBuffer.Invoke(commands), "vkEndCommandBuffer");
+						VulkanDevice.Check(vk->vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 						batch.Segment.Buffer = commands;
 						commands = default;
 					}

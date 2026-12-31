@@ -1,28 +1,64 @@
 THIRD-PARTY NOTICES
 LELEngine
 
-The engine and every game built with it carry the components named below. The files of this folder and NOTICE.txt
-(next to the binaries) are copied into the editor's output, into the players and into every game build.
+The engine and every game built with it carry the components named below. The files of this folder are copied into the
+editor's output, into the players and into every game build.
 
 ==============================================================================
-BRUTAL framework
+GLFW
 ==============================================================================
 
-  Name        BRUTAL game development framework (Ahwoo Limited)
-  Used for    windows and input (GLFW), the OpenGL and Vulkan bindings, numeric and interop types
-  Packages    Ahwoo.BRUTAL.* (NuGet)
-  License     BRUTAL License v1.0: BRUTAL-LICENSE.txt
+  Name        GLFW 3.5.1
+  Used for    windows, input and OpenGL contexts: the native library glfw3
+  Upstream    https://github.com/glfw/glfw
+  License     zlib: GLFW.txt (with the notices of the gamepad mappings and the Wayland protocols it includes)
 
-  What the license asks of a product distributed to end users (see the license for the exact terms):
-    - NOTICE.txt (BRUTAL's own notice, next to the binaries) is distributed alongside every copy;
-    - the copyright notice "BRUTAL game development framework is Copyright (c) 2024 Ahwoo Limited." is in the
-      credits screen or its equivalent;
-    - the Brutal logo (ahwoo.com/brutal-branding) is shown before gameplay starts, unaltered except for scaling,
-      unless Ahwoo Limited gave permission in writing.
+==============================================================================
+Vulkan Memory Allocator
+==============================================================================
 
-  The framework's packages redistribute native libraries with licenses of their own:
-    - GLFW 3.5 (zlib license), RocketWerkz fork: BRUTAL-GLFW-THIRD-PARTY-NOTICES.txt
-    - glad 0.1.36 and the Khronos OpenGL registry it is generated from: BRUTAL-OPENGL-THIRD-PARTY-NOTICES.txt
+  Name        Vulkan Memory Allocator 3.5.0, Copyright (c) 2017-2026 Advanced Micro Devices, Inc.
+  Used for    the memory of the Vulkan device: the native library vma
+  Upstream    https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
+  License     MIT: VulkanMemoryAllocator.txt
+
+==============================================================================
+shaderc
+==============================================================================
+
+  Used for    compiling GLSL to SPIR-V (the Vulkan device) and checking shaders (the editor): the native library
+              shaderc_shared, which is built from four projects:
+
+  Name        shaderc v2026.5, Copyright 2015-2019 The Shaderc Authors
+  Upstream    https://github.com/google/shaderc
+  License     Apache-2.0: Apache-2.0.txt
+
+  Name        glslang 16.7.0
+  Upstream    https://github.com/KhronosGroup/glslang
+  License     BSD, MIT, Apache-2.0 and others by file: glslang.txt
+
+  Name        SPIRV-Tools v2026.5, Copyright (c) The Khronos Group Inc., Google LLC and the others its files name
+  Upstream    https://github.com/KhronosGroup/SPIRV-Tools
+  License     Apache-2.0: Apache-2.0.txt
+
+  Name        SPIRV-Headers, Copyright (c) 2015-2024 The Khronos Group Inc.
+  Upstream    https://github.com/KhronosGroup/SPIRV-Headers
+  License     MIT: SPIRV-Headers.txt
+
+==============================================================================
+Khronos API registries
+==============================================================================
+
+  Name        The Vulkan API Registry (vk.xml), Copyright 2015-2026 The Khronos Group Inc.
+  Used for    the engine's Vulkan bindings (LELEngine.Interop.Vulkan) are generated from it; the native library vma is
+              built with the headers generated from it
+  Upstream    https://github.com/KhronosGroup/Vulkan-Headers
+  License     Apache-2.0 OR MIT, used under Apache-2.0: Apache-2.0.txt
+
+  Name        The OpenGL API Registry (gl.xml), Copyright 2013-2026 The Khronos Group Inc.
+  Used for    the engine's OpenGL bindings (LELEngine.Interop.OpenGL) are generated from it
+  Upstream    https://github.com/KhronosGroup/OpenGL-Registry
+  License     Apache-2.0: Apache-2.0.txt
 
 ==============================================================================
 Open Toolkit (OpenTK)
@@ -34,4 +70,4 @@ Open Toolkit (OpenTK)
               files in the engine's namespaces (members that depended on types the engine does not carry were
               removed); the names of the graphics enumerations (LELEngine.Graphics) follow OpenTK's OpenGL bindings.
   Upstream    https://github.com/opentk/opentk
-  License     MIT: OpenTK-LICENSE.md
+  License     MIT: OpenTK-LICENSE.txt

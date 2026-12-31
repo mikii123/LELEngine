@@ -1,5 +1,5 @@
 using System;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -18,7 +18,7 @@ namespace LELEngine.Graphics.Vulkan
 		private const int MaxColors = 8;
 
 		private readonly VulkanDevice device;
-		private readonly VkDevice.FunctionTable* vk;
+		private readonly VkDeviceCommands* vk;
 
 		// The open pass, as the caller sees it, and whether rendering is begun in the command buffer.
 		private bool passOpen;
@@ -452,7 +452,7 @@ namespace LELEngine.Graphics.Vulkan
 			if (texture.Format.IsDepth())
 			{
 				VkClearDepthStencilValue depth = new VkClearDepthStencilValue { Depth = 1f };
-				vk->vkCmdClearDepthStencilImage.Invoke(commands, texture.Image, layout, &depth, 1, &range);
+				vk->vkCmdClearDepthStencilImage(commands, texture.Image, layout, &depth, 1, &range);
 			}
 			else
 			{
@@ -463,7 +463,7 @@ namespace LELEngine.Graphics.Vulkan
 					((float*)&color)[3] = 1f;
 				}
 
-				vk->vkCmdClearColorImage.Invoke(commands, texture.Image, layout, &color, 1, &range);
+				vk->vkCmdClearColorImage(commands, texture.Image, layout, &color, 1, &range);
 			}
 		}
 
@@ -474,7 +474,7 @@ namespace LELEngine.Graphics.Vulkan
 			VulkanBuffer bound = binding.Buffer;
 			range = 0;
 			offset = 0;
-			if (bound != null && !bound.IsDisposed && !bound.Handle.IsNull())
+			if (bound != null && !bound.IsDisposed && !bound.Handle.IsNull)
 			{
 				if ((bound.Usage & (storage ? BufferUsage.Storage : BufferUsage.Uniform)) == 0)
 				{
@@ -567,7 +567,7 @@ namespace LELEngine.Graphics.Vulkan
 					break;
 			}
 
-			if (view.IsNull())
+			if (view.IsNull)
 			{
 				throw new InvalidOperationException(
 					$"Texture '{texture.Name}' ({texture.Kind}, layer {layer}) cannot be bound as image '{imageName}' of program '{programName}', which the shader declares as {expected}.");
@@ -824,7 +824,7 @@ namespace LELEngine.Graphics.Vulkan
 		private VulkanBuffer RequireIndirect(GpuBuffer arguments)
 		{
 			VulkanBuffer buffer = (VulkanBuffer)arguments;
-			if (buffer == null || buffer.IsDisposed || buffer.Handle.IsNull())
+			if (buffer == null || buffer.IsDisposed || buffer.Handle.IsNull)
 			{
 				throw new InvalidOperationException("An indirect draw or dispatch without a buffer of arguments.");
 			}
@@ -857,7 +857,7 @@ namespace LELEngine.Graphics.Vulkan
 				return false;
 			}
 
-			if (indexed && (indexBuffer == null || indexBuffer.Handle.IsNull()))
+			if (indexed && (indexBuffer == null || indexBuffer.Handle.IsNull))
 			{
 				throw new InvalidOperationException("An indexed draw without an index buffer.");
 			}
@@ -884,7 +884,7 @@ namespace LELEngine.Graphics.Vulkan
 
 			// A linked pipeline is replaced by its optimized link when a thread has made it.
 			VkPipeline pipeline = pipelineEntry.Pipeline;
-			if (boundPipeline.VkHandle != pipeline.VkHandle)
+			if (boundPipeline.Handle != pipeline.Handle)
 			{
 				recorder.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
 				boundPipeline = pipeline;
@@ -926,7 +926,7 @@ namespace LELEngine.Graphics.Vulkan
 			for (int i = 0; i < buffers.Length; i++)
 			{
 				VulkanBuffer buffer = vertexBuffers[i];
-				if (buffer == null || buffer.Handle.IsNull())
+				if (buffer == null || buffer.Handle.IsNull)
 				{
 					throw new InvalidOperationException($"The vertex layout reads vertex buffer {i}, but none is set.");
 				}
@@ -945,7 +945,7 @@ namespace LELEngine.Graphics.Vulkan
 			if (indexed)
 			{
 				indexBuffer.Use();
-				nint handle = indexBuffer.Handle.VkHandle;
+				nint handle = indexBuffer.Handle.Handle;
 				if (boundIndexBuffer != handle || boundIndexFormat != indexFormat)
 				{
 					recorder.BindIndexBuffer(indexBuffer.Handle, indexFormat == IndexFormat.UInt16 ? VkIndexType.UInt16 : VkIndexType.UInt32);
@@ -955,7 +955,7 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			int blocks = current.BlockCount;
-			bool bind = boundSet.VkHandle != set.VkHandle || boundSetProgram != current;
+			bool bind = boundSet.Handle != set.Handle || boundSetProgram != current;
 			for (int i = 0; i < blocks && !bind; i++)
 			{
 				bind = boundOffsets[i] != offsets[i];
@@ -977,10 +977,10 @@ namespace LELEngine.Graphics.Vulkan
 
 		private void BindVertexBuffer(VulkanRecorder recorder, int index, VkBuffer buffer, long offset)
 		{
-			if (boundVertexBuffers[index] != buffer.VkHandle || boundVertexOffsets[index] != offset)
+			if (boundVertexBuffers[index] != buffer.Handle || boundVertexOffsets[index] != offset)
 			{
 				recorder.BindVertexBuffer(index, buffer, offset);
-				boundVertexBuffers[index] = buffer.VkHandle;
+				boundVertexBuffers[index] = buffer.Handle;
 				boundVertexOffsets[index] = offset;
 			}
 		}
@@ -1137,7 +1137,7 @@ namespace LELEngine.Graphics.Vulkan
 			VulkanRecorder recorder = device.Recorder;
 			recorder.Prepare();
 			ComputeBindings bound = computeBindings[device.Recording.Index];
-			if (bound.Pipeline.VkHandle != current.ComputePipeline.VkHandle)
+			if (bound.Pipeline.Handle != current.ComputePipeline.Handle)
 			{
 				recorder.BindPipeline(VkPipelineBindPoint.Compute, current.ComputePipeline);
 				bound.Pipeline = current.ComputePipeline;
@@ -1151,7 +1151,7 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			int blocks = current.BlockCount;
-			bool bind = bound.Set.VkHandle != set.VkHandle || bound.Program != current;
+			bool bind = bound.Set.Handle != set.Handle || bound.Program != current;
 			for (int i = 0; i < blocks && !bind; i++)
 			{
 				bind = bound.Offsets[i] != offsets[i];
@@ -1196,9 +1196,9 @@ namespace LELEngine.Graphics.Vulkan
 			ApplyRequirements(false);
 			VkBufferCopy region = new VkBufferCopy
 			{
-				SrcOffset = (Brutal.ByteSize64)(ulong)sourceOffset,
-				DstOffset = (Brutal.ByteSize64)(ulong)destinationOffset,
-				Size = (Brutal.ByteSize64)(ulong)size
+				SrcOffset = (ulong)sourceOffset,
+				DstOffset = (ulong)destinationOffset,
+				Size = (ulong)size
 			};
 			device.Recorder.CopyBuffer(from.Handle, to.Handle, region);
 		}
@@ -1271,7 +1271,7 @@ namespace LELEngine.Graphics.Vulkan
 			RequireTexture(from, sourceMip, 1, fromVolume ? 0 : sourceZ, fromVolume ? 1 : depth, from.CopySourceLayout, Sync.Transfer, false);
 			ApplyRequirements(false);
 			VkBufferImageCopy read = from.Region(sourceMip, sourceX, sourceY, sourceZ, width, height, depth, offset);
-			vk->vkCmdCopyImageToBuffer.Invoke(device.MainCommands, from.Image, from.CopySourceLayout, buffer, 1, &read);
+			vk->vkCmdCopyImageToBuffer(device.MainCommands, from.Image, from.CopySourceLayout, buffer, 1, &read);
 
 			// Frame memory is not tracked: the read's writes into it come before the write's reads by a barrier of their own.
 			streamBatch.AddMemory(Sync.Transfer, VkAccessFlags2.TransferWriteBit, Sync.Transfer, VkAccessFlags2.TransferReadBit);
@@ -1280,7 +1280,7 @@ namespace LELEngine.Graphics.Vulkan
 				to.Covers(destinationMip, destinationX, destinationY, destinationZ, width, height, depth));
 			ApplyRequirements(false);
 			VkBufferImageCopy write = to.Region(destinationMip, destinationX, destinationY, destinationZ, width, height, depth, offset);
-			vk->vkCmdCopyBufferToImage.Invoke(device.MainCommands, buffer, to.Image, to.CopyDestinationLayout, 1, &write);
+			vk->vkCmdCopyBufferToImage(device.MainCommands, buffer, to.Image, to.CopyDestinationLayout, 1, &write);
 		}
 
 		public override void Blit(GpuTexture source, int sourceMip, int sourceLayer, int sourceX0, int sourceY0, int sourceX1, int sourceY1, GpuTexture destination,

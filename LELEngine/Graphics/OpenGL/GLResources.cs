@@ -1,6 +1,6 @@
 using System;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
+// Not GL: a texture's format has that name (GLTexture.GL).
+using Native = LELEngine.Interop.OpenGL.GL;
 
 namespace LELEngine.Graphics.OpenGL
 {
@@ -111,13 +111,13 @@ namespace LELEngine.Graphics.OpenGL
 				border[0] = border[1] = border[2] = value;
 				border[3] = descriptor.Border == SamplerBorder.TransparentBlack ? 0f : 1f;
 				// GL_TEXTURE_BORDER_COLOR
-				Native.glSamplerParameterfv(new GlSampler((uint)Handle), 0x1004, border);
+				Native.glSamplerParameterfv((uint)Handle, 0x1004, border);
 			}
 
 			if (descriptor.MaxAnisotropy > 1f && maxAnisotropy > 1f)
 			{
 				// GL_TEXTURE_MAX_ANISOTROPY
-				Native.glSamplerParameterf(new GlSampler((uint)Handle), 0x84FE, Math.Min(descriptor.MaxAnisotropy, maxAnisotropy));
+				Native.glSamplerParameterf((uint)Handle, 0x84FE, Math.Min(descriptor.MaxAnisotropy, maxAnisotropy));
 			}
 		}
 

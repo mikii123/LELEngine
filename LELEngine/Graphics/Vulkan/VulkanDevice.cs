@@ -1,14 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
-using Brutal.GlfwApi;
-using Brutal.VulkanApi;
-using Brutal.VulkanApi.Vma;
+using LELEngine.Interop.Glfw;
+using LELEngine.Interop.Vma;
+using LELEngine.Interop.Vulkan;
 using LELEngine.Windowing;
-using BrutalDevice = Brutal.VulkanApi.Device;
-using BrutalInstance = Brutal.VulkanApi.Instance;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -52,15 +49,15 @@ namespace LELEngine.Graphics.Vulkan
 		[ThreadStatic]
 		private static bool compileOnCallingThread;
 
-		private readonly BrutalInstance instance;
-		private readonly PhysicalDevice physicalDevice;
-		private readonly BrutalDevice device;
 		private readonly VkDebugUtilsMessengerEXT messenger;
 		private readonly object retiredSync = new object();
 		private readonly List<Retired> retired = new List<Retired>();
 		private readonly Dictionary<SamplerDescriptor, VulkanSampler> samplers = new Dictionary<SamplerDescriptor, VulkanSampler>();
 		private readonly FormatInfo[] formats;
 		private readonly Dictionary<IntPtr, VkSurfaceKHR> surfaces = new Dictionary<IntPtr, VkSurfaceKHR>();
+
+		/// <summary>The device extensions of the GPUs that were asked for them (<see cref="SupportsExtension" />).</summary>
+		private readonly Dictionary<VkPhysicalDevice, HashSet<string>> physicalExtensions = new Dictionary<VkPhysicalDevice, HashSet<string>>();
 
 		/// <summary>The windows' contexts alive: what a device given up has to take down with it.</summary>
 		private readonly List<VulkanContext> contexts = new List<VulkanContext>();
@@ -98,16 +95,16 @@ namespace LELEngine.Graphics.Vulkan
 
 		internal static VulkanDevice Instance { get; private set; }
 
-		/// <summary>Vulkan's functions of the device (the BRUTAL framework's table of them).</summary>
-		internal readonly VkDevice.FunctionTable* Vk;
+		/// <summary>Vulkan's functions of the device (a table in native memory, good until the device is destroyed).</summary>
+		internal readonly VkDeviceCommands* Vk;
 
-		internal readonly VkInstance.FunctionTable* InstanceVk;
+		internal readonly VkInstanceCommands* InstanceVk;
 		internal readonly VkDevice Handle;
 		internal readonly VkPhysicalDevice PhysicalHandle;
 		internal readonly VkInstance InstanceHandle;
 		internal readonly VkQueue Queue;
 		internal readonly int QueueFamily;
-		internal readonly VmaAllocatorHandle Allocator;
+		internal readonly VmaAllocator Allocator;
 		internal readonly VkPhysicalDeviceLimits Limits;
 		internal readonly float TimestampPeriod;
 		internal readonly bool Has2DViewsOf3D;
@@ -184,40 +181,29 @@ namespace LELEngine.Graphics.Vulkan
 					}
 				}
 
-				byte[] engineName = Encoding.UTF8.GetBytes("LELEngine\0");
-				fixed (byte* name = engineName)
+				VkPhysicalDevice[] candidates;
+				try
 				{
-					try
-					{
-						instance = Brutal.VulkanApi.Vulkan.CreateInstance(new BrutalInstance.CreateInfo
-						{
-							AppInfo = new VkApplicationInfo { ApiVersion = 1 << 22 | 3 << 12, EngineName = name, ApplicationName = name },
-							Flags = VkInstanceCreateFlags.None,
-							EnabledExtensions = instanceExtensions,
-							EnabledLayers = layers
-						});
-					}
-					catch (VkResultError e)
-					{
-						throw new NotSupportedException("No Vulkan instance can be made on this machine (no GPU driver with Vulkan, or one without window surfaces): " + e.Message, e);
-					}
+					InstanceHandle = CreateInstance(instanceExtensions, layers);
+					InstanceVk = VulkanLoader.LoadInstance(InstanceHandle);
+					candidates = ListPhysicalDevices();
+				}
+				catch (InvalidOperationException e)
+				{
+					throw new NotSupportedException("No Vulkan instance can be made on this machine (no GPU driver with Vulkan, or one without window surfaces): " + e.Message, e);
 				}
 
-				InstanceHandle = instance.Handle;
-				InstanceVk = (VkInstance.FunctionTable*)Unsafe.AsPointer(ref instance.PInvoke);
 				validationLayerOn = validation;
-				if (validation && InstanceVk->vkCreateDebugUtilsMessengerEXT.Invoke != null)
+				if (validation && InstanceVk->vkCreateDebugUtilsMessengerEXT != null)
 				{
 					VkDebugUtilsMessengerCreateInfoEXT messengerInfo = new VkDebugUtilsMessengerCreateInfoEXT
 					{
 						MessageSeverity = VkDebugUtilsMessageSeverityFlagsEXT.WarningBitEXT | VkDebugUtilsMessageSeverityFlagsEXT.ErrorBitEXT,
 						MessageType = VkDebugUtilsMessageTypeFlagsEXT.GeneralBitEXT | VkDebugUtilsMessageTypeFlagsEXT.ValidationBitEXT,
-						PfnUserCallback = new PfnVkDebugUtilsMessengerCallbackEXT(
-							(delegate* unmanaged[Cdecl]<VkDebugUtilsMessageSeverityFlagsEXT, VkDebugUtilsMessageTypeFlagsEXT, VkDebugUtilsMessengerCallbackDataEXT*, void*, Brutal.Bool32>)
-							(delegate* unmanaged[Cdecl]<VkDebugUtilsMessageSeverityFlagsEXT, VkDebugUtilsMessageTypeFlagsEXT, VkDebugUtilsMessengerCallbackDataEXT*, void*, int>)&OnDebugMessage)
+						UserCallback = &OnDebugMessage
 					};
 					VkDebugUtilsMessengerEXT made;
-					if (InstanceVk->vkCreateDebugUtilsMessengerEXT.Invoke(InstanceHandle, &messengerInfo, null, &made) == VkResult.Success)
+					if (InstanceVk->vkCreateDebugUtilsMessengerEXT(InstanceHandle, &messengerInfo, null, &made) == VkResult.Success)
 					{
 						messenger = made;
 						Console.WriteLine("[Vulkan] The Khronos validation layer is on.");
@@ -226,31 +212,30 @@ namespace LELEngine.Graphics.Vulkan
 
 				// The window's surface comes first: the device has to be one that can present to it.
 				VkSurfaceKHR surface = CreateSurface(window.Handle);
-				surfaces[window.Handle.NativeHandle] = surface;
+				surfaces[window.Handle.Handle] = surface;
 
 				string why = "";
 				int bestScore = -1;
-				foreach (PhysicalDevice candidate in instance.PhysicalDevices)
+				foreach (VkPhysicalDevice candidate in candidates)
 				{
 					int score = Rate(candidate, surface, out int family, ref why);
 					if (score > bestScore)
 					{
 						bestScore = score;
-						physicalDevice = candidate;
+						PhysicalHandle = candidate;
 						QueueFamily = family;
 					}
 				}
 
-				if (physicalDevice == null)
+				if (PhysicalHandle.IsNull)
 				{
-					throw new NotSupportedException(instance.PhysicalDevices.Length == 0 ? "This machine has no GPU with a Vulkan driver." : "No GPU of this machine can run the engine on Vulkan:" + why);
+					throw new NotSupportedException(candidates.Length == 0 ? "This machine has no GPU with a Vulkan driver." : "No GPU of this machine can run the engine on Vulkan:" + why);
 				}
 
-				PhysicalHandle = physicalDevice.Handle;
-				Has2DViewsOf3D = physicalDevice.SupportsExtension("VK_EXT_image_2d_view_of_3d");
+				Has2DViewsOf3D = SupportsExtension(PhysicalHandle, "VK_EXT_image_2d_view_of_3d");
 
 				// Features: asked for what the device has of what the engine uses.
-				HasProvokingVertexLast = physicalDevice.SupportsExtension("VK_EXT_provoking_vertex");
+				HasProvokingVertexLast = SupportsExtension(PhysicalHandle, "VK_EXT_provoking_vertex");
 				VkPhysicalDeviceProvokingVertexFeaturesEXT provokingHave = new VkPhysicalDeviceProvokingVertexFeaturesEXT();
 				VkPhysicalDeviceImage2DViewOf3DFeaturesEXT viewsHave = new VkPhysicalDeviceImage2DViewOf3DFeaturesEXT { Next = HasProvokingVertexLast ? &provokingHave : null };
 				VkPhysicalDeviceDepthClipControlFeaturesEXT clipHave = new VkPhysicalDeviceDepthClipControlFeaturesEXT { Next = Has2DViewsOf3D ? &viewsHave : viewsHave.Next };
@@ -258,7 +243,7 @@ namespace LELEngine.Graphics.Vulkan
 				VkPhysicalDeviceVulkan12Features have12 = new VkPhysicalDeviceVulkan12Features { Next = &have13 };
 				VkPhysicalDeviceVulkan11Features have11 = new VkPhysicalDeviceVulkan11Features { Next = &have12 };
 				VkPhysicalDeviceFeatures2 have = new VkPhysicalDeviceFeatures2 { Next = &have11 };
-				InstanceVk->vkGetPhysicalDeviceFeatures2.Invoke(PhysicalHandle, &have);
+				InstanceVk->vkGetPhysicalDeviceFeatures2(PhysicalHandle, &have);
 				Has2DViewsOf3D = Has2DViewsOf3D && viewsHave.Image2DViewOf3D;
 				HasProvokingVertexLast = HasProvokingVertexLast && provokingHave.ProvokingVertexLast;
 
@@ -344,13 +329,13 @@ namespace LELEngine.Graphics.Vulkan
 
 				// Ray queries where the GPU has them (VulkanAccelerationStructure.cs); the device is made without them otherwise.
 				RayQueryFeatures rayQueries = new RayQueryFeatures();
-				HasRayQuery = AskForRayQueries(physicalDevice, deviceExtensions, &rayQueries, &want, &want12);
-				AskForConservativeRasterization(physicalDevice, deviceExtensions);
-				AskForShaderInfo(physicalDevice, deviceExtensions);
+				HasRayQuery = AskForRayQueries(PhysicalHandle, deviceExtensions, &rayQueries, &want, &want12);
+				AskForConservativeRasterization(PhysicalHandle, deviceExtensions);
+				AskForShaderInfo(PhysicalHandle, deviceExtensions);
 				VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT libraryFeature = new VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT();
-				AskForPipelineLibraries(physicalDevice, deviceExtensions, &libraryFeature, &want);
+				AskForPipelineLibraries(PhysicalHandle, deviceExtensions, &libraryFeature, &want);
 				// Windows present through DXGI swapchains where the GPU can share with Direct3D (VulkanDeviceWin32Interop.cs).
-				AskForWin32Interop(physicalDevice, deviceExtensions, have12.TimelineSemaphore);
+				AskForWin32Interop(PhysicalHandle, deviceExtensions, have12.TimelineSemaphore);
 
 				// The graphics queue, and an asynchronous compute queue of a family of its own where the GPU has one
 				// (VulkanDeviceQueues.cs); the device's timeline semaphores order the two.
@@ -361,7 +346,7 @@ namespace LELEngine.Graphics.Vulkan
 				queueInfos[1] = new VkDeviceQueueCreateInfo { QueueFamilyIndex = computeFamily, QueueCount = 1, QueuePriorities = &priority };
 				// The queues' standing against other programs' work on the GPU (VulkanDeviceQueues.cs).
 				VkDeviceQueueGlobalPriorityCreateInfo* globalPriorities = stackalloc VkDeviceQueueGlobalPriorityCreateInfo[2];
-				string priorityExtension = AskForQueuePriorities(physicalDevice, QueueFamily, computeFamily, globalPriorities);
+				string priorityExtension = AskForQueuePriorities(PhysicalHandle, QueueFamily, computeFamily, globalPriorities);
 				if (priorityExtension != null)
 				{
 					deviceExtensions.Add(priorityExtension);
@@ -369,13 +354,10 @@ namespace LELEngine.Graphics.Vulkan
 					queueInfos[1].Next = globalPriorities[1].GlobalPriority != 0 ? &globalPriorities[1] : null;
 				}
 
-				BrutalDevice.CreateInfo deviceInfo = new BrutalDevice.CreateInfo();
-				deviceInfo.Extensions = deviceExtensions;
-				deviceInfo.QueueCreateInfos = new ReadOnlySpan<VkDeviceQueueCreateInfo>(queueInfos, computeFamily >= 0 ? 2 : 1);
-				deviceInfo.Next = &want;
+				int queueCount = computeFamily >= 0 ? 2 : 1;
 				try
 				{
-					device = physicalDevice.CreateDevice(deviceInfo);
+					Handle = CreateDevice(queueInfos, queueCount, deviceExtensions, &want);
 				}
 				catch (Exception e) when (priorityExtension != null)
 				{
@@ -385,15 +367,15 @@ namespace LELEngine.Graphics.Vulkan
 					queueInfos[0].Next = null;
 					queueInfos[1].Next = null;
 					QueuePriorities = "default";
-					device = physicalDevice.CreateDevice(deviceInfo);
+					Handle = CreateDevice(queueInfos, queueCount, deviceExtensions, &want);
 				}
-				Handle = device.Handle;
-				Vk = (VkDevice.FunctionTable*)Unsafe.AsPointer(ref device.PInvoke);
+
+				Vk = VulkanLoader.LoadDevice(InstanceVk, Handle);
 				VkQueue queue;
-				Vk->vkGetDeviceQueue.Invoke(Handle, QueueFamily, 0, &queue);
+				Vk->vkGetDeviceQueue(Handle, QueueFamily, 0, &queue);
 				Queue = queue;
 
-				Allocator = device.CreateVmaAllocatorHandle(new VmaAllocatorCreateInfo
+				Check(Vma.CreateAllocator(new VmaAllocatorCreateInfo
 				{
 					// Acceleration structure builds read their inputs by address.
 					Flags = HasRayQuery ? VmaAllocatorCreateFlags.BufferDeviceAddressBit : VmaAllocatorCreateFlags.None,
@@ -401,18 +383,18 @@ namespace LELEngine.Graphics.Vulkan
 					Device = Handle,
 					Instance = InstanceHandle,
 					VulkanApiVersion = 1 << 22 | 3 << 12
-				});
+				}, (nint)VulkanLoader.Global->vkGetInstanceProcAddr, (nint)InstanceVk->vkGetDeviceProcAddr, out Allocator), "vmaCreateAllocator");
 
 				CreateStreams(computeFamily);
 
 				VkPhysicalDeviceVulkan11Properties properties11 = new VkPhysicalDeviceVulkan11Properties();
 				VkPhysicalDeviceProperties2 properties = new VkPhysicalDeviceProperties2 { Next = &properties11 };
-				InstanceVk->vkGetPhysicalDeviceProperties2.Invoke(PhysicalHandle, &properties);
+				InstanceVk->vkGetPhysicalDeviceProperties2(PhysicalHandle, &properties);
 				TakeDeviceLuid(&properties11);
 				Limits = properties.Properties.Limits;
 				TimestampPeriod = Limits.TimestampPeriod;
 				VkPhysicalDeviceMemoryProperties memoryProperties;
-				InstanceVk->vkGetPhysicalDeviceMemoryProperties.Invoke(PhysicalHandle, &memoryProperties);
+				InstanceVk->vkGetPhysicalDeviceMemoryProperties(PhysicalHandle, &memoryProperties);
 				memoryHeapCount = (int)memoryProperties.MemoryHeapCount;
 				for (int heap = 0; heap < Math.Min(memoryHeapCount, 16); heap++)
 				{
@@ -477,7 +459,7 @@ namespace LELEngine.Graphics.Vulkan
 
 		internal override GraphicsContext CreateWindowContext(NativeWindow window, NativeWindowSettings settings)
 		{
-			if (!surfaces.Remove(window.Handle.NativeHandle, out VkSurfaceKHR surface))
+			if (!surfaces.Remove(window.Handle.Handle, out VkSurfaceKHR surface))
 			{
 				surface = CreateSurface(window.Handle);
 			}
@@ -544,7 +526,7 @@ namespace LELEngine.Graphics.Vulkan
 		/// </summary>
 		private void Release()
 		{
-			if (device != null)
+			if (!Handle.IsNull)
 			{
 				foreach (var preparation in pipelinePreparations)
 				{
@@ -553,7 +535,7 @@ namespace LELEngine.Graphics.Vulkan
 
 				pipelineWorkers.Complete();
 
-				Vk->vkDeviceWaitIdle.Invoke(Handle);
+				Vk->vkDeviceWaitIdle(Handle);
 				// The recording threads end first (after what they were given): nothing they record into may go before.
 				ReleaseRecorders();
 				while (pending.Count > 0)
@@ -586,12 +568,12 @@ namespace LELEngine.Graphics.Vulkan
 				// What was recorded and never sent goes back unsent: its memory and pools are free.
 				foreach (Chunk chunk in recording.Chunks)
 				{
-					Vma.PInvoke.vmaDestroyBuffer(Allocator, chunk.Buffer, chunk.Allocation);
+					Vma.vmaDestroyBuffer(Allocator, chunk.Buffer, chunk.Allocation);
 				}
 
 				foreach (VkDescriptorPool pool in recording.Pools)
 				{
-					Vk->vkDestroyDescriptorPool.Invoke(Handle, pool, null);
+					Vk->vkDestroyDescriptorPool(Handle, pool, null);
 				}
 
 				recording.Chunks.Clear();
@@ -613,36 +595,36 @@ namespace LELEngine.Graphics.Vulkan
 				DestroyAllRetired();
 				foreach (VulkanSampler sampler in samplers.Values)
 				{
-					Vk->vkDestroySampler.Invoke(Handle, sampler.Handle, null);
+					Vk->vkDestroySampler(Handle, sampler.Handle, null);
 				}
 
 				samplers.Clear();
 				while (freeChunks.Count > 0)
 				{
 					Chunk chunk = freeChunks.Pop();
-					Vma.PInvoke.vmaDestroyBuffer(Allocator, chunk.Buffer, chunk.Allocation);
+					Vma.vmaDestroyBuffer(Allocator, chunk.Buffer, chunk.Allocation);
 				}
 
 				FreeLargeChunks();
 
 				while (freePools.Count > 0)
 				{
-					Vk->vkDestroyDescriptorPool.Invoke(Handle, freePools.Pop(), null);
+					Vk->vkDestroyDescriptorPool(Handle, freePools.Pop(), null);
 				}
 
 				while (freeFences.Count > 0)
 				{
-					Vk->vkDestroyFence.Invoke(Handle, freeFences.Pop(), null);
+					Vk->vkDestroyFence(Handle, freeFences.Pop(), null);
 				}
 
 				while (freeSemaphores.Count > 0)
 				{
-					Vk->vkDestroySemaphore.Invoke(Handle, freeSemaphores.Pop(), null);
+					Vk->vkDestroySemaphore(Handle, freeSemaphores.Pop(), null);
 				}
 
 				foreach (VkQueryPool queries in queryPools)
 				{
-					Vk->vkDestroyQueryPool.Invoke(Handle, queries, null);
+					Vk->vkDestroyQueryPool(Handle, queries, null);
 				}
 
 				queryPools.Clear();
@@ -651,34 +633,36 @@ namespace LELEngine.Graphics.Vulkan
 				ReleaseCommandPools();
 				ReleaseQueues();
 
-				if (!pipelineCache.IsNull())
+				if (!pipelineCache.IsNull)
 				{
-					Vk->vkDestroyPipelineCache.Invoke(Handle, pipelineCache, null);
+					Vk->vkDestroyPipelineCache(Handle, pipelineCache, null);
 					pipelineCache = default;
 				}
 
-				if (!Allocator.IsNull())
+				if (!Allocator.IsNull)
 				{
-					Vma.PInvoke.vmaDestroyAllocator(Allocator);
+					Vma.vmaDestroyAllocator(Allocator);
 				}
 
-				device.Dispose();
+				Vk->vkDestroyDevice(Handle, null);
+				VulkanLoader.Free(Vk);
 			}
 
-			if (instance != null)
+			if (!InstanceHandle.IsNull)
 			{
 				foreach (VkSurfaceKHR surface in surfaces.Values)
 				{
-					InstanceVk->vkDestroySurfaceKHR.Invoke(InstanceHandle, surface, null);
+					InstanceVk->vkDestroySurfaceKHR(InstanceHandle, surface, null);
 				}
 
 				surfaces.Clear();
-				if (!messenger.IsNull())
+				if (!messenger.IsNull)
 				{
-					InstanceVk->vkDestroyDebugUtilsMessengerEXT.Invoke(InstanceHandle, messenger, null);
+					InstanceVk->vkDestroyDebugUtilsMessengerEXT(InstanceHandle, messenger, null);
 				}
 
-				instance.Dispose();
+				InstanceVk->vkDestroyInstance(InstanceHandle, null);
+				VulkanLoader.Free(InstanceVk);
 			}
 		}
 
@@ -767,13 +751,13 @@ namespace LELEngine.Graphics.Vulkan
 
 		private VkSurfaceKHR CreateSurface(GlfwWindow window)
 		{
-			int result = Glfw.CreateWindowSurface(InstanceHandle.VkHandle, window, out ulong surface);
+			int result = Glfw.CreateWindowSurface(InstanceHandle.Handle, window, out nint surface);
 			if (result != 0)
 			{
 				throw new InvalidOperationException("GLFW could not make a Vulkan surface for the window: " + (VkResult)result);
 			}
 
-			return new VkSurfaceKHR((nint)surface);
+			return new VkSurfaceKHR(surface);
 		}
 
 		#endregion
@@ -788,7 +772,7 @@ namespace LELEngine.Graphics.Vulkan
 		internal VkFormatFeatureFlags FormatFeatures(VkFormat format)
 		{
 			VkFormatProperties properties;
-			InstanceVk->vkGetPhysicalDeviceFormatProperties.Invoke(PhysicalHandle, format, &properties);
+			InstanceVk->vkGetPhysicalDeviceFormatProperties(PhysicalHandle, format, &properties);
 			return properties.OptimalTilingFeatures;
 		}
 
@@ -912,7 +896,7 @@ namespace LELEngine.Graphics.Vulkan
 				DstAccessMask = VkAccessFlags2.MemoryReadBit | VkAccessFlags2.MemoryWriteBit
 			};
 			VkDependencyInfo dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &barrier };
-			Vk->vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+			Vk->vkCmdPipelineBarrier2(commands, &dependency);
 		}
 
 		/// <summary>A command buffer of the submission being recorded for a stream (VulkanDeviceCommandPools.cs), begun.</summary>
@@ -920,7 +904,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			VkCommandBuffer commands = TakeSubmissionCommandBuffer(stream);
 			VkCommandBufferBeginInfo begin = new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit };
-			Check(Vk->vkBeginCommandBuffer.Invoke(commands, &begin), "vkBeginCommandBuffer");
+			Check(Vk->vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
 			return commands;
 		}
 
@@ -937,7 +921,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			SubmitCompute();
 			VulkanStream stream = graphicsStream;
-			if (!stream.HasRecorded && recording.ComputeValue == 0 && wait.IsNull() && signal.IsNull())
+			if (!stream.HasRecorded && recording.ComputeValue == 0 && wait.IsNull && signal.IsNull)
 			{
 				Poll();
 				return;
@@ -950,14 +934,14 @@ namespace LELEngine.Graphics.Vulkan
 			int count = EndCommandBuffers(stream, buffers, recording.Commands);
 			// Waits: the swapchain's image (the stages given), the compute queue's work this submission needs. Signals:
 			// the present's semaphore, the graphics queue's timeline (the compute queue waits for its values).
-			if (!wait.IsNull())
+			if (!wait.IsNull)
 			{
-				submitWaits.Add(new VkSemaphoreSubmitInfo { Semaphore = wait, Value = (nint)waitValue, StageMask = waitStages });
+				submitWaits.Add(new VkSemaphoreSubmitInfo { Semaphore = wait, Value = (ulong)waitValue, StageMask = waitStages });
 			}
 
-			if (!signal.IsNull())
+			if (!signal.IsNull)
 			{
-				submitSignals.Add(new VkSemaphoreSubmitInfo { Semaphore = signal, Value = (nint)signalValue, StageMask = VkPipelineStageFlags2.AllCommandsBit });
+				submitSignals.Add(new VkSemaphoreSubmitInfo { Semaphore = signal, Value = (ulong)signalValue, StageMask = VkPipelineStageFlags2.AllCommandsBit });
 			}
 
 			AddQueueSemaphores(stream);
@@ -996,21 +980,21 @@ namespace LELEngine.Graphics.Vulkan
 
 			VkFenceCreateInfo fenceInfo = new VkFenceCreateInfo();
 			VkFence fence;
-			Check(Vk->vkCreateFence.Invoke(Handle, &fenceInfo, null, &fence), "vkCreateFence");
+			Check(Vk->vkCreateFence(Handle, &fenceInfo, null, &fence), "vkCreateFence");
 			return fence;
 		}
 
 		/// <summary>Whether the GPU has run a submission: its graphics commands and the compute queue's recorded with it.</summary>
 		private bool Finished(Submission submission)
 		{
-			if (Vk->vkGetFenceStatus.Invoke(Handle, submission.Fence) != VkResult.Success)
+			if (Vk->vkGetFenceStatus(Handle, submission.Fence) != VkResult.Success)
 			{
 				return false;
 			}
 
 			foreach (VkFence computeFence in submission.ComputeFences)
 			{
-				if (Vk->vkGetFenceStatus.Invoke(Handle, computeFence) != VkResult.Success)
+				if (Vk->vkGetFenceStatus(Handle, computeFence) != VkResult.Success)
 				{
 					return false;
 				}
@@ -1055,7 +1039,7 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				Submission submission = pending.Peek();
 				VkFence fence = submission.Fence;
-				VkResult result = Vk->vkWaitForFences.Invoke(Handle, 1, &fence, true, (nint)Math.Max(0, timeoutNanoseconds));
+				VkResult result = Vk->vkWaitForFences(Handle, 1, &fence, true, (ulong)Math.Max(0, timeoutNanoseconds));
 				if (result == VkResult.Timeout)
 				{
 					return false;
@@ -1065,7 +1049,7 @@ namespace LELEngine.Graphics.Vulkan
 				foreach (VkFence computeFence in submission.ComputeFences)
 				{
 					VkFence waited = computeFence;
-					Check(Vk->vkWaitForFences.Invoke(Handle, 1, &waited, true, nint.MaxValue), "vkWaitForFences");
+					Check(Vk->vkWaitForFences(Handle, 1, &waited, true, (ulong)long.MaxValue), "vkWaitForFences");
 				}
 
 				if (submission.ComputeValue != 0 && !WaitForCompute(submission.ComputeValue, timeoutNanoseconds))
@@ -1095,7 +1079,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			CompletedSerial = submission.Serial;
 			VkFence fence = submission.Fence;
-			Vk->vkResetFences.Invoke(Handle, 1, &fence);
+			Vk->vkResetFences(Handle, 1, &fence);
 			freeFences.Push(fence);
 			ResetCommandPools(submission);
 			foreach (Chunk chunk in submission.Chunks)
@@ -1119,7 +1103,7 @@ namespace LELEngine.Graphics.Vulkan
 				}
 				else
 				{
-					Vma.PInvoke.vmaDestroyBuffer(Allocator, chunk.Buffer, chunk.Allocation);
+					Vma.vmaDestroyBuffer(Allocator, chunk.Buffer, chunk.Allocation);
 				}
 			}
 
@@ -1132,13 +1116,13 @@ namespace LELEngine.Graphics.Vulkan
 
 			foreach (VkDescriptorPool pool in submission.Pools)
 			{
-				Vk->vkResetDescriptorPool.Invoke(Handle, pool, default);
+				Vk->vkResetDescriptorPool(Handle, pool, default);
 				freePools.Push(pool);
 			}
 
 			releasedQueries.AddRange(submission.Queries);
 
-			if (!submission.WaitSemaphore.IsNull())
+			if (!submission.WaitSemaphore.IsNull)
 			{
 				freeSemaphores.Push(submission.WaitSemaphore);
 			}
@@ -1151,7 +1135,7 @@ namespace LELEngine.Graphics.Vulkan
 			foreach (VkFence computeFence in submission.ComputeFences)
 			{
 				VkFence reset = computeFence;
-				Vk->vkResetFences.Invoke(Handle, 1, &reset);
+				Vk->vkResetFences(Handle, 1, &reset);
 				freeFences.Push(reset);
 			}
 
@@ -1265,7 +1249,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			foreach (Chunk chunk in freeLargeChunks)
 			{
-				Vma.PInvoke.vmaDestroyBuffer(Allocator, chunk.Buffer, chunk.Allocation);
+				Vma.vmaDestroyBuffer(Allocator, chunk.Buffer, chunk.Allocation);
 			}
 
 			freeLargeChunks.Clear();
@@ -1276,7 +1260,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			VkBufferCreateInfo info = new VkBufferCreateInfo
 			{
-				Size = (Brutal.ByteSize64)(ulong)size,
+				Size = (ulong)size,
 				Usage = VkBufferUsageFlags.UniformBufferBit | VkBufferUsageFlags.IndirectBufferBit | VkBufferUsageFlags.TransferSrcBit | VkBufferUsageFlags.TransferDstBit
 			};
 			int* families = stackalloc int[2];
@@ -1290,10 +1274,10 @@ namespace LELEngine.Graphics.Vulkan
 			VkBuffer buffer;
 			VmaAllocation handle;
 			VmaAllocationInfo made;
-			Check(Vma.PInvoke.vmaCreateBuffer(Allocator, &info, &allocation, &buffer, &handle, &made), "vmaCreateBuffer");
+			Check(Vma.vmaCreateBuffer(Allocator, &info, &allocation, &buffer, &handle, &made), "vmaCreateBuffer");
 			chunk.Buffer = buffer;
 			chunk.Allocation = handle;
-			chunk.Mapped = (byte*)(void*)made.PMappedData;
+			chunk.Mapped = (byte*)made.MappedData;
 			return chunk;
 		}
 
@@ -1302,7 +1286,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			for (int attempt = 0; attempt < 2; attempt++)
 			{
-				if (currentPool.IsNull())
+				if (currentPool.IsNull)
 				{
 					if (cachePools.Count >= MaxCachePools)
 					{
@@ -1315,7 +1299,7 @@ namespace LELEngine.Graphics.Vulkan
 
 				VkDescriptorSetAllocateInfo info = new VkDescriptorSetAllocateInfo { DescriptorPool = currentPool, DescriptorSetCount = 1, SetLayouts = &layout };
 				VkDescriptorSet set;
-				VkResult result = Vk->vkAllocateDescriptorSets.Invoke(Handle, &info, &set);
+				VkResult result = Vk->vkAllocateDescriptorSets(Handle, &info, &set);
 				if (result == VkResult.Success)
 				{
 					DescriptorSetsWritten++;
@@ -1342,7 +1326,7 @@ namespace LELEngine.Graphics.Vulkan
 			sizes[6] = new VkDescriptorPoolSize { Type = VkDescriptorType.AccelerationStructureKHR, DescriptorCount = 256 };
 			VkDescriptorPoolCreateInfo info = new VkDescriptorPoolCreateInfo { MaxSets = 1024, PoolSizeCount = count, PoolSizes = sizes };
 			VkDescriptorPool pool;
-			Check(Vk->vkCreateDescriptorPool.Invoke(Handle, &info, null, &pool), "vkCreateDescriptorPool");
+			Check(Vk->vkCreateDescriptorPool(Handle, &info, null, &pool), "vkCreateDescriptorPool");
 			return pool;
 		}
 
@@ -1361,7 +1345,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			VkSemaphoreCreateInfo info = new VkSemaphoreCreateInfo();
 			VkSemaphore semaphore;
-			Check(Vk->vkCreateSemaphore.Invoke(Handle, &info, null, &semaphore), "vkCreateSemaphore");
+			Check(Vk->vkCreateSemaphore(Handle, &info, null, &semaphore), "vkCreateSemaphore");
 			return semaphore;
 		}
 
@@ -1381,8 +1365,8 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				VkQueryPoolCreateInfo info = new VkQueryPoolCreateInfo { QueryType = VkQueryType.Timestamp, QueryCount = QueriesPerPool };
 				VkQueryPool pool;
-				Check(Vk->vkCreateQueryPool.Invoke(Handle, &info, null, &pool), "vkCreateQueryPool");
-				Vk->vkResetQueryPool.Invoke(Handle, pool, 0, QueriesPerPool);
+				Check(Vk->vkCreateQueryPool(Handle, &info, null, &pool), "vkCreateQueryPool");
+				Vk->vkResetQueryPool(Handle, pool, 0, QueriesPerPool);
 				int first = queryPools.Count * QueriesPerPool;
 				queryPools.Add(pool);
 				AddQueryValues();
@@ -1504,37 +1488,37 @@ namespace LELEngine.Graphics.Vulkan
 			switch (item.Kind)
 			{
 				case RetiredKind.Buffer:
-					Vma.PInvoke.vmaDestroyBuffer(Allocator, new VkBuffer(item.Handle), new VmaAllocation(item.Allocation));
+					Vma.vmaDestroyBuffer(Allocator, new VkBuffer(item.Handle), new VmaAllocation(item.Allocation));
 					break;
 				case RetiredKind.Image:
-					Vma.PInvoke.vmaDestroyImage(Allocator, new VkImage(item.Handle), new VmaAllocation(item.Allocation));
+					Vma.vmaDestroyImage(Allocator, new VkImage(item.Handle), new VmaAllocation(item.Allocation));
 					break;
 				case RetiredKind.ImageView:
-					Vk->vkDestroyImageView.Invoke(Handle, new VkImageView(item.Handle), null);
+					Vk->vkDestroyImageView(Handle, new VkImageView(item.Handle), null);
 					break;
 				case RetiredKind.Pipeline:
-					Vk->vkDestroyPipeline.Invoke(Handle, new VkPipeline(item.Handle), null);
+					Vk->vkDestroyPipeline(Handle, new VkPipeline(item.Handle), null);
 					break;
 				case RetiredKind.ShaderModule:
-					Vk->vkDestroyShaderModule.Invoke(Handle, new VkShaderModule(item.Handle), null);
+					Vk->vkDestroyShaderModule(Handle, new VkShaderModule(item.Handle), null);
 					break;
 				case RetiredKind.SetLayout:
-					Vk->vkDestroyDescriptorSetLayout.Invoke(Handle, new VkDescriptorSetLayout(item.Handle), null);
+					Vk->vkDestroyDescriptorSetLayout(Handle, new VkDescriptorSetLayout(item.Handle), null);
 					break;
 				case RetiredKind.PipelineLayout:
-					Vk->vkDestroyPipelineLayout.Invoke(Handle, new VkPipelineLayout(item.Handle), null);
+					Vk->vkDestroyPipelineLayout(Handle, new VkPipelineLayout(item.Handle), null);
 					break;
 				case RetiredKind.Swapchain:
-					Vk->vkDestroySwapchainKHR.Invoke(Handle, new VkSwapchainKHR(item.Handle), null);
+					Vk->vkDestroySwapchainKHR(Handle, new VkSwapchainKHR(item.Handle), null);
 					break;
 				case RetiredKind.Semaphore:
-					Vk->vkDestroySemaphore.Invoke(Handle, new VkSemaphore(item.Handle), null);
+					Vk->vkDestroySemaphore(Handle, new VkSemaphore(item.Handle), null);
 					break;
 				case RetiredKind.AccelerationStructure:
-					Vk->vkDestroyAccelerationStructureKHR.Invoke(Handle, new VkAccelerationStructureKHR(item.Handle), null);
+					Vk->vkDestroyAccelerationStructureKHR(Handle, new VkAccelerationStructureKHR(item.Handle), null);
 					break;
 				case RetiredKind.Memory:
-					Vma.PInvoke.vmaFreeMemory(Allocator, new VmaAllocation(item.Allocation));
+					Vma.vmaFreeMemory(Allocator, new VmaAllocation(item.Allocation));
 					break;
 			}
 		}
@@ -1625,32 +1609,51 @@ namespace LELEngine.Graphics.Vulkan
 			}
 		}
 
+		/// <summary>Throws when a call that makes the instance, the device or a command buffer failed; the message has the error as Vulkan names it (VK_ERROR_DEVICE_LOST).</summary>
+		private static void CheckCall(VkResult result, string function)
+		{
+			if (result != VkResult.Success)
+			{
+				throw new InvalidOperationException("Vulkan call to " + function + " failed with error: " + ErrorName(result));
+			}
+		}
+
+		private static string ErrorName(VkResult result)
+		{
+			string member = result.ToString();
+			if (!char.IsLetter(member[0]))
+			{
+				// A number the bindings have no name for.
+				return member;
+			}
+
+			StringBuilder name = new StringBuilder("VK");
+			for (int i = 0; i < member.Length; i++)
+			{
+				if (char.IsUpper(member[i]) && (i == 0 || char.IsLower(member[i - 1])))
+				{
+					name.Append('_');
+				}
+
+				name.Append(char.ToUpperInvariant(member[i]));
+			}
+
+			return name.ToString();
+		}
+
 		/// <summary>Throws when this machine has no Vulkan loader, or one older than Vulkan 1.1 (the queries of devices the device makes need 1.1).</summary>
 		private static void RequireLoader()
 		{
-			try
+			if (!VulkanLoader.TryLoad(out string error))
 			{
-				// The bindings load vulkan-1 when their first static member is read.
-				if (Brutal.VulkanApi.Vulkan.GetInstanceProcAddr.Invoke == null)
-				{
-					throw new NotSupportedException("The Vulkan loader of this machine has no vkGetInstanceProcAddr.");
-				}
-			}
-			catch (TypeInitializationException e)
-			{
-				throw new NotSupportedException("This machine has no Vulkan loader (vulkan-1): " + (e.InnerException ?? e).Message, e);
+				throw new NotSupportedException(error);
 			}
 
-			int version;
-			try
+			// A loader of Vulkan 1.0 has no vkEnumerateInstanceVersion.
+			int version = 1 << 22;
+			if (VulkanLoader.Global->vkEnumerateInstanceVersion != null)
 			{
-				version = 0;
-				Check(Brutal.VulkanApi.Vulkan.PInvoke.vkEnumerateInstanceVersion(&version), "vkEnumerateInstanceVersion");
-			}
-			catch (EntryPointNotFoundException)
-			{
-				// A loader of Vulkan 1.0 has no vkEnumerateInstanceVersion.
-				version = 1 << 22;
+				Check(VulkanLoader.Global->vkEnumerateInstanceVersion(&version), "vkEnumerateInstanceVersion");
 			}
 
 			if (version >> 22 < 1 || (version >> 22 == 1 && (version >> 12 & 0x3FF) < 1))
@@ -1662,7 +1665,7 @@ namespace LELEngine.Graphics.Vulkan
 		private static bool HasLayer(string name)
 		{
 			int count = 0;
-			Brutal.VulkanApi.Vulkan.PInvoke.vkEnumerateInstanceLayerProperties(&count, null);
+			VulkanLoader.Global->vkEnumerateInstanceLayerProperties(&count, null);
 			if (count == 0)
 			{
 				return false;
@@ -1671,7 +1674,7 @@ namespace LELEngine.Graphics.Vulkan
 			VkLayerProperties[] layers = new VkLayerProperties[count];
 			fixed (VkLayerProperties* pointer = layers)
 			{
-				Brutal.VulkanApi.Vulkan.PInvoke.vkEnumerateInstanceLayerProperties(&count, pointer);
+				VulkanLoader.Global->vkEnumerateInstanceLayerProperties(&count, pointer);
 				for (int i = 0; i < count; i++)
 				{
 					if (Marshal.PtrToStringUTF8((IntPtr)pointer[i].LayerName) == name)
@@ -1684,21 +1687,142 @@ namespace LELEngine.Graphics.Vulkan
 			return false;
 		}
 
-		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-		private static int OnDebugMessage(VkDebugUtilsMessageSeverityFlagsEXT severity, VkDebugUtilsMessageTypeFlagsEXT type, VkDebugUtilsMessengerCallbackDataEXT* data, void* user)
+		private static VkInstance CreateInstance(HashSet<string> extensions, HashSet<string> layers)
+		{
+			byte[] engineName = Encoding.UTF8.GetBytes("LELEngine\0");
+			byte** extensionNames = AllocateNames(extensions);
+			byte** layerNames = AllocateNames(layers);
+			try
+			{
+				fixed (byte* name = engineName)
+				{
+					VkApplicationInfo application = new VkApplicationInfo { ApiVersion = 1 << 22 | 3 << 12, EngineName = name, ApplicationName = name };
+					VkInstanceCreateInfo info = new VkInstanceCreateInfo
+					{
+						Flags = VkInstanceCreateFlags.None,
+						ApplicationInfo = &application,
+						EnabledLayerCount = layers.Count,
+						EnabledLayerNames = layerNames,
+						EnabledExtensionCount = extensions.Count,
+						EnabledExtensionNames = extensionNames
+					};
+					VkInstance made;
+					CheckCall(VulkanLoader.Global->vkCreateInstance(&info, null, &made), "vkCreateInstance");
+					return made;
+				}
+			}
+			finally
+			{
+				FreeNames(layerNames, layers.Count);
+				FreeNames(extensionNames, extensions.Count);
+			}
+		}
+
+		/// <summary>The machine's GPUs, in the driver's order.</summary>
+		private VkPhysicalDevice[] ListPhysicalDevices()
+		{
+			int count = 0;
+			CheckCall(InstanceVk->vkEnumeratePhysicalDevices(InstanceHandle, &count, null), "vkEnumeratePhysicalDevices");
+			VkPhysicalDevice[] found = new VkPhysicalDevice[count];
+			fixed (VkPhysicalDevice* pointer = found)
+			{
+				CheckCall(InstanceVk->vkEnumeratePhysicalDevices(InstanceHandle, &count, pointer), "vkEnumeratePhysicalDevices");
+			}
+
+			return found;
+		}
+
+		/// <summary>Whether a GPU has a device extension; its list is read once.</summary>
+		private bool SupportsExtension(VkPhysicalDevice physical, string extension)
+		{
+			if (!physicalExtensions.TryGetValue(physical, out HashSet<string> names))
+			{
+				names = new HashSet<string>(StringComparer.Ordinal);
+				int count = 0;
+				CheckCall(InstanceVk->vkEnumerateDeviceExtensionProperties(physical, null, &count, null), "vkEnumerateDeviceExtensionProperties");
+				VkExtensionProperties[] extensions = new VkExtensionProperties[count];
+				fixed (VkExtensionProperties* pointer = extensions)
+				{
+					CheckCall(InstanceVk->vkEnumerateDeviceExtensionProperties(physical, null, &count, pointer), "vkEnumerateDeviceExtensionProperties");
+					for (int i = 0; i < count; i++)
+					{
+						names.Add(Marshal.PtrToStringUTF8((IntPtr)pointer[i].ExtensionName));
+					}
+				}
+
+				physicalExtensions.Add(physical, names);
+			}
+
+			return names.Contains(extension);
+		}
+
+		/// <summary>Makes the logical device of the GPU chosen, with the features of <paramref name="features" /> and its chain.</summary>
+		private VkDevice CreateDevice(VkDeviceQueueCreateInfo* queues, int queueCount, HashSet<string> extensions, VkPhysicalDeviceFeatures2* features)
+		{
+			byte** extensionNames = AllocateNames(extensions);
+			try
+			{
+				VkDeviceCreateInfo info = new VkDeviceCreateInfo
+				{
+					Next = features,
+					QueueCreateInfoCount = queueCount,
+					QueueCreateInfos = queues,
+					EnabledExtensionCount = extensions.Count,
+					EnabledExtensionNames = extensionNames
+				};
+				VkDevice made;
+				CheckCall(InstanceVk->vkCreateDevice(PhysicalHandle, &info, null, &made), "vkCreateDevice");
+				return made;
+			}
+			finally
+			{
+				FreeNames(extensionNames, extensions.Count);
+			}
+		}
+
+		/// <summary>Names as Vulkan takes them: an array of texts in UTF-8 that end with a zero, in native memory (null for none).</summary>
+		private static byte** AllocateNames(HashSet<string> names)
+		{
+			if (names.Count == 0)
+			{
+				return null;
+			}
+
+			byte** array = (byte**)NativeMemory.AllocZeroed((nuint)names.Count, (nuint)sizeof(byte*));
+			int count = 0;
+			foreach (string name in names)
+			{
+				array[count++] = (byte*)Marshal.StringToCoTaskMemUTF8(name);
+			}
+
+			return array;
+		}
+
+		private static void FreeNames(byte** names, int count)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				Marshal.FreeCoTaskMem((IntPtr)names[i]);
+			}
+
+			NativeMemory.Free(names);
+		}
+
+		[UnmanagedCallersOnly]
+		private static VkBool32 OnDebugMessage(VkDebugUtilsMessageSeverityFlagsEXT severity, VkDebugUtilsMessageTypeFlagsEXT type, VkDebugUtilsMessengerCallbackDataEXT* data, void* user)
 		{
 			string kind = (severity & VkDebugUtilsMessageSeverityFlagsEXT.ErrorBitEXT) != 0 ? "error" : "warning";
 			Console.WriteLine("[Vulkan validation " + kind + "] " + Marshal.PtrToStringUTF8((IntPtr)data->Message));
-			return 0;
+			return false;
 		}
 
 		/// <summary>How well a device suits (-1: not at all, with the reason added to <paramref name="why" />).</summary>
-		private int Rate(PhysicalDevice candidate, VkSurfaceKHR surface, out int family, ref string why)
+		private int Rate(VkPhysicalDevice candidate, VkSurfaceKHR surface, out int family, ref string why)
 		{
 			family = -1;
 			// Vulkan 1.0's query first: the queries of later versions are asked of devices that have them.
 			VkPhysicalDeviceProperties properties;
-			InstanceVk->vkGetPhysicalDeviceProperties.Invoke(candidate.Handle, &properties);
+			InstanceVk->vkGetPhysicalDeviceProperties(candidate, &properties);
 			string name = Marshal.PtrToStringUTF8((IntPtr)properties.DeviceName);
 			int version = properties.ApiVersion;
 			if (version >> 22 < 1 || (version >> 22 == 1 && (version >> 12 & 0x3FF) < 3))
@@ -1707,13 +1831,13 @@ namespace LELEngine.Graphics.Vulkan
 				return -1;
 			}
 
-			if (!candidate.SupportsExtension("VK_KHR_swapchain"))
+			if (!SupportsExtension(candidate, "VK_KHR_swapchain"))
 			{
 				why += $"\n  {name}: no VK_KHR_swapchain.";
 				return -1;
 			}
 
-			if (!candidate.SupportsExtension("VK_EXT_depth_clip_control"))
+			if (!SupportsExtension(candidate, "VK_EXT_depth_clip_control"))
 			{
 				why += $"\n  {name}: no VK_EXT_depth_clip_control (the engine's clip space has depth from -1 to 1).";
 				return -1;
@@ -1724,7 +1848,7 @@ namespace LELEngine.Graphics.Vulkan
 			VkPhysicalDeviceVulkan12Features features12 = new VkPhysicalDeviceVulkan12Features { Next = &features13 };
 			VkPhysicalDeviceVulkan11Features features11 = new VkPhysicalDeviceVulkan11Features { Next = &features12 };
 			VkPhysicalDeviceFeatures2 features = new VkPhysicalDeviceFeatures2 { Next = &features11 };
-			InstanceVk->vkGetPhysicalDeviceFeatures2.Invoke(candidate.Handle, &features);
+			InstanceVk->vkGetPhysicalDeviceFeatures2(candidate, &features);
 			if (!clip.DepthClipControl || !features13.DynamicRendering || !features13.Synchronization2 || !features12.HostQueryReset || !features11.ShaderDrawParameters)
 			{
 				why += $"\n  {name}: lacks one of depth clip control, dynamic rendering, synchronization2, host query reset, shader draw parameters.";
@@ -1732,13 +1856,13 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			int count = 0;
-			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties.Invoke(candidate.Handle, &count, null);
+			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties(candidate, &count, null);
 			VkQueueFamilyProperties* families = stackalloc VkQueueFamilyProperties[count];
-			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties.Invoke(candidate.Handle, &count, families);
+			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties(candidate, &count, families);
 			for (int i = 0; i < count; i++)
 			{
-				Brutal.Bool32 presents = false;
-				InstanceVk->vkGetPhysicalDeviceSurfaceSupportKHR.Invoke(candidate.Handle, i, surface, &presents);
+				VkBool32 presents = false;
+				InstanceVk->vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, surface, &presents);
 				VkQueueFlags needed = VkQueueFlags.GraphicsBit | VkQueueFlags.ComputeBit;
 				if ((families[i].QueueFlags & needed) == needed && presents)
 				{
@@ -1779,7 +1903,7 @@ namespace LELEngine.Graphics.Vulkan
 					(format.IsDepth() ? VkImageUsageFlags.DepthStencilAttachmentBit : VkImageUsageFlags.ColorAttachmentBit)
 			};
 			VkImageFormatProperties2 properties = new VkImageFormatProperties2();
-			return InstanceVk->vkGetPhysicalDeviceImageFormatProperties2.Invoke(PhysicalHandle, &info, &properties) == VkResult.Success
+			return InstanceVk->vkGetPhysicalDeviceImageFormatProperties2(PhysicalHandle, &info, &properties) == VkResult.Success
 				? (int)properties.ImageFormatProperties.SampleCounts : 1;
 		}
 
@@ -1835,7 +1959,7 @@ namespace LELEngine.Graphics.Vulkan
 				caps.MaxPassSamples *= 2;
 			}
 
-			caps.UniformBufferOffsetAlignment = (int)Math.Max(1UL, properties.Limits.MinUniformBufferOffsetAlignment.Value);
+			caps.UniformBufferOffsetAlignment = (int)Math.Max(1UL, properties.Limits.MinUniformBufferOffsetAlignment);
 			caps.DrawParameters = true;
 			caps.DrawParametersExtension = false;
 			caps.IndirectCount = HasIndirectCount;

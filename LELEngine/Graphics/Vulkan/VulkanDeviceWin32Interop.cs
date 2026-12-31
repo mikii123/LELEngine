@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -23,7 +23,7 @@ namespace LELEngine.Graphics.Vulkan
 		internal long DeviceLuid { get; private set; }
 
 		/// <summary>Asks for the extensions when the GPU can share what presenting through DXGI shares (before the device is made).</summary>
-		private void AskForWin32Interop(PhysicalDevice candidate, HashSet<string> extensions, bool timelineSemaphores)
+		private void AskForWin32Interop(VkPhysicalDevice candidate, HashSet<string> extensions, bool timelineSemaphores)
 		{
 			string disabled = Environment.GetEnvironmentVariable("LEL_VULKAN_DISABLE") ?? "";
 			string missing = null;
@@ -35,7 +35,7 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				missing = "disabled by LEL_VULKAN_DISABLE";
 			}
-			else if (!candidate.SupportsExtension("VK_KHR_external_memory_win32") || !candidate.SupportsExtension("VK_KHR_external_semaphore_win32"))
+			else if (!SupportsExtension(candidate, "VK_KHR_external_memory_win32") || !SupportsExtension(candidate, "VK_KHR_external_semaphore_win32"))
 			{
 				missing = "no VK_KHR_external_memory_win32 / VK_KHR_external_semaphore_win32";
 			}
@@ -43,11 +43,11 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				missing = "no timeline semaphores";
 			}
-			else if (!CanImportD3D12Fence(candidate.Handle))
+			else if (!CanImportD3D12Fence(candidate))
 			{
 				missing = "a Direct3D fence cannot be imported as a timeline semaphore";
 			}
-			else if (!CanImportD3D11Texture(candidate.Handle))
+			else if (!CanImportD3D11Texture(candidate))
 			{
 				missing = "a Direct3D 11 texture cannot be imported as an image of the window's format";
 			}
@@ -79,7 +79,7 @@ namespace LELEngine.Graphics.Vulkan
 			VkSemaphoreTypeCreateInfo type = new VkSemaphoreTypeCreateInfo { SemaphoreType = VkSemaphoreType.Timeline, InitialValue = 0 };
 			VkPhysicalDeviceExternalSemaphoreInfo info = new VkPhysicalDeviceExternalSemaphoreInfo { Next = &type, HandleType = VkExternalSemaphoreHandleTypeFlags.D3D12FenceBit };
 			VkExternalSemaphoreProperties properties = new VkExternalSemaphoreProperties();
-			InstanceVk->vkGetPhysicalDeviceExternalSemaphoreProperties.Invoke(physical, &info, &properties);
+			InstanceVk->vkGetPhysicalDeviceExternalSemaphoreProperties(physical, &info, &properties);
 			return (properties.ExternalSemaphoreFeatures & VkExternalSemaphoreFeatureFlags.ImportableBit) != 0;
 		}
 
@@ -96,7 +96,7 @@ namespace LELEngine.Graphics.Vulkan
 			};
 			VkExternalImageFormatProperties externalProperties = new VkExternalImageFormatProperties();
 			VkImageFormatProperties2 properties = new VkImageFormatProperties2 { Next = &externalProperties };
-			if (InstanceVk->vkGetPhysicalDeviceImageFormatProperties2.Invoke(physical, &info, &properties) != VkResult.Success)
+			if (InstanceVk->vkGetPhysicalDeviceImageFormatProperties2(physical, &info, &properties) != VkResult.Success)
 			{
 				return false;
 			}

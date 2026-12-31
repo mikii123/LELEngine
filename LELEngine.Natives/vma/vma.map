@@ -1,0 +1,2 @@
+/* Nothing of the static C++ runtime is exported. */
+{ global: vma*; local: *; };

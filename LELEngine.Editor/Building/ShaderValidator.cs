@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using LELEngine.Shaders;
 using LELEngine.Graphics;
-using Silk.NET.Shaderc;
+using LELEngine.Interop.Shaderc;
 
 namespace LELEngine.Editor
 {
@@ -20,7 +20,7 @@ namespace LELEngine.Editor
 	///     the line (#line directives in the checked copy, <see cref="ShaderProgram.ReadSources" />). Not covered: the
 	///     limits and bugs of drivers, and the interface between stages (the driver links them).
 	/// </summary>
-	internal static unsafe class ShaderValidator
+	internal static class ShaderValidator
 	{
 		#region PublicFields
 
@@ -61,10 +61,6 @@ namespace LELEngine.Editor
 
 		private static readonly Regex VersionLine = new Regex(@"^[ \t]*#version[ \t]+(\d+)", RegexOptions.Multiline | RegexOptions.Compiled);
 
-		// Loaded once and never freed: shaderc registers exit handlers inside itself, so unloading it (Dispose) left the
-		// process's exit calling into unmapped code (a segfault after every batch build on Linux).
-		private static readonly Lazy<Shaderc> Api = new Lazy<Shaderc>(Shaderc.GetApi);
-
 		#endregion
 
 		#region PublicMethods
@@ -74,26 +70,25 @@ namespace LELEngine.Editor
 		{
 			var result = new Result();
 			var watch = Stopwatch.StartNew();
-			Shaderc api = Api.Value;
-			Compiler* compiler = api.CompilerInitialize();
-			CompileOptions* options = api.CompileOptionsInitialize();
+			ShadercCompiler compiler = Shaderc.CreateCompiler();
+			ShadercCompileOptions options = Shaderc.CreateCompileOptions();
 			try
 			{
-				api.CompileOptionsSetSourceLanguage(options, SourceLanguage.Glsl);
-				api.CompileOptionsSetTargetEnv(options, TargetEnv.Opengl, (uint)EnvVersion.Opengl45);
+				options.SetSourceLanguage(ShadercSourceLanguage.Glsl);
+				options.SetTargetEnv(ShadercTargetEnv.OpenGL, ShadercEnvVersion.OpenGL_4_5);
 				// SPIR-V for OpenGL wants the locations and bindings that GLSL for OpenGL leaves to the linker.
-				api.CompileOptionsSetAutoMapLocations(options, true);
-				api.CompileOptionsSetAutoBindUniforms(options, true);
+				options.SetAutoMapLocations(true);
+				options.SetAutoBindUniforms(true);
 
 				var checkedSources = new HashSet<string>(StringComparer.Ordinal);
 				var reported = new HashSet<string>(StringComparer.Ordinal);
 				foreach (ShaderVariant variant in variants)
 				{
-					bool instancing = Check(api, compiler, options, variant, variant.Keywords, "", checkedSources, reported, result);
+					bool instancing = Check(compiler, options, variant, variant.Keywords, "", checkedSources, reported, result);
 					if (instancing)
 					{
 						var instanced = new List<string>(variant.Keywords) { ShaderProgram.InstancedDefine };
-						Check(api, compiler, options, variant, instanced, " (instanced)", checkedSources, reported, result);
+						Check(compiler, options, variant, instanced, " (instanced)", checkedSources, reported, result);
 					}
 
 					// The programs of the passes the shader draws itself (its own shadow caster, geometry prepass): the
@@ -111,19 +106,19 @@ namespace LELEngine.Editor
 
 					foreach (string pass in passes)
 					{
-						Check(api, compiler, options, variant, new List<string>(variant.Keywords) { pass }, " (" + pass + ")", checkedSources, reported, result);
+						Check(compiler, options, variant, new List<string>(variant.Keywords) { pass }, " (" + pass + ")", checkedSources, reported, result);
 						if (instancing)
 						{
 							var instanced = new List<string>(variant.Keywords) { ShaderProgram.InstancedDefine, pass };
-							Check(api, compiler, options, variant, instanced, " (" + pass + ", instanced)", checkedSources, reported, result);
+							Check(compiler, options, variant, instanced, " (" + pass + ", instanced)", checkedSources, reported, result);
 						}
 					}
 				}
 			}
 			finally
 			{
-				api.CompileOptionsRelease(options);
-				api.CompilerRelease(compiler);
+				options.Dispose();
+				compiler.Dispose();
 			}
 
 			result.Milliseconds = watch.ElapsedMilliseconds;
@@ -136,7 +131,7 @@ namespace LELEngine.Editor
 
 		// One program of a variant for every kind of GPU; true when the shader is drawn GPU-driven too (it includes the
 		// instancing library).
-		private static bool Check(Shaderc api, Compiler* compiler, CompileOptions* options, ShaderVariant variant, IReadOnlyList<string> defines, string which,
+		private static bool Check(ShadercCompiler compiler, ShadercCompileOptions options, ShaderVariant variant, IReadOnlyList<string> defines, string which,
 			HashSet<string> checkedSources, HashSet<string> reported, Result result)
 		{
 			// Each stage's code per kind of GPU, the same code once with the kinds that get it (most stages: all of them).
@@ -191,7 +186,7 @@ namespace LELEngine.Editor
 				}
 
 				result.Stages++;
-				string errors = Compile(api, compiler, options, type, source, variant.Shader, out int warnings);
+				string errors = Compile(compiler, options, type, source, variant.Shader, out int warnings);
 				result.Warnings += warnings;
 				if (errors != null && reported.Add(errors))
 				{
@@ -204,43 +199,36 @@ namespace LELEngine.Editor
 		}
 
 		// The compiler's errors (null when the stage compiles).
-		private static string Compile(Shaderc api, Compiler* compiler, CompileOptions* options, ShaderStage type, string source, string name, out int warnings)
+		private static string Compile(ShadercCompiler compiler, ShadercCompileOptions options, ShaderStage type, string source, string name, out int warnings)
 		{
-			byte[] text = Encoding.UTF8.GetBytes(source);
-			CompilationResult* compiled;
-			fixed (byte* bytes = text)
-			{
-				compiled = api.CompileIntoSpv(compiler, bytes, (nuint)text.Length, Kind(type), name, "main", options);
-			}
-
+			bool compiles = compiler.TryCompile(Encoding.UTF8.GetBytes(source), Kind(type), Encoding.UTF8.GetBytes(name), "main"u8, options, out ShadercCompilationResult compiled);
 			try
 			{
-				warnings = (int)api.ResultGetNumWarnings(compiled);
-				CompilationStatus status = api.ResultGetCompilationStatus(compiled);
-				if (status == CompilationStatus.Success)
+				warnings = (int)compiled.WarningCount;
+				if (compiles)
 				{
 					return null;
 				}
 
-				string message = api.ResultGetErrorMessageS(compiled);
-				return string.IsNullOrWhiteSpace(message) ? status.ToString() : message.Trim();
+				string message = compiled.ErrorMessage;
+				return string.IsNullOrWhiteSpace(message) ? compiled.Status.ToString() : message.Trim();
 			}
 			finally
 			{
-				api.ResultRelease(compiled);
+				compiled.Dispose();
 			}
 		}
 
-		private static ShaderKind Kind(ShaderStage type)
+		private static ShadercShaderKind Kind(ShaderStage type)
 		{
 			switch (type)
 			{
-				case ShaderStage.Fragment: return ShaderKind.FragmentShader;
-				case ShaderStage.Geometry: return ShaderKind.GeometryShader;
-				case ShaderStage.Compute: return ShaderKind.ComputeShader;
-				case ShaderStage.TessControl: return ShaderKind.TessControlShader;
-				case ShaderStage.TessEvaluation: return ShaderKind.TessEvaluationShader;
-				default: return ShaderKind.VertexShader;
+				case ShaderStage.Fragment: return ShadercShaderKind.FragmentShader;
+				case ShaderStage.Geometry: return ShadercShaderKind.GeometryShader;
+				case ShaderStage.Compute: return ShadercShaderKind.ComputeShader;
+				case ShaderStage.TessControl: return ShadercShaderKind.TessControlShader;
+				case ShaderStage.TessEvaluation: return ShadercShaderKind.TessEvaluationShader;
+				default: return ShadercShaderKind.VertexShader;
 			}
 		}
 

@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -170,7 +170,7 @@ namespace LELEngine.Graphics.Vulkan
 			VulkanStream other = stream.Index == 0 ? computeStream : graphicsStream;
 			if (stream.WaitValue > 0)
 			{
-				submitWaits.Add(new VkSemaphoreSubmitInfo { Semaphore = other.Timeline, Value = (nint)stream.WaitValue, StageMask = VkPipelineStageFlags2.AllCommandsBit });
+				submitWaits.Add(new VkSemaphoreSubmitInfo { Semaphore = other.Timeline, Value = (ulong)stream.WaitValue, StageMask = VkPipelineStageFlags2.AllCommandsBit });
 				if (binaryQueueWaits)
 				{
 					for (int i = 0; i < other.BinarySignals.Count; i++)
@@ -189,17 +189,17 @@ namespace LELEngine.Graphics.Vulkan
 				}
 			}
 
-			submitSignals.Add(new VkSemaphoreSubmitInfo { Semaphore = stream.Timeline, Value = (nint)stream.RecordingValue, StageMask = VkPipelineStageFlags2.AllCommandsBit });
+			submitSignals.Add(new VkSemaphoreSubmitInfo { Semaphore = stream.Timeline, Value = (ulong)stream.RecordingValue, StageMask = VkPipelineStageFlags2.AllCommandsBit });
 			if (binaryQueueWaits)
 			{
 				// Kept until the other queue waits for them (also after they have run: the validation layer learns the
 				// order from the wait, not from the CPU having seen the timeline), at most a few hundred.
 				if (stream.BinarySignals.Count >= 256)
 				{
-					Vk->vkQueueWaitIdle.Invoke(stream.Queue);
+					Vk->vkQueueWaitIdle(stream.Queue);
 					foreach ((long _, VkSemaphore stale) in stream.BinarySignals)
 					{
-						Vk->vkDestroySemaphore.Invoke(Handle, stale, null);
+						Vk->vkDestroySemaphore(Handle, stale, null);
 					}
 
 					stream.BinarySignals.Clear();
@@ -235,20 +235,20 @@ namespace LELEngine.Graphics.Vulkan
 			submitSignals.CopyTo(semaphoreInfos, submitWaits.Count);
 			if (traceQueues)
 			{
-				System.Text.StringBuilder line = new System.Text.StringBuilder($"[queues] batch to {(queue.VkHandle == Queue.VkHandle ? "graphics" : "compute")}:");
+				System.Text.StringBuilder line = new System.Text.StringBuilder($"[queues] batch to {(queue.Handle == Queue.Handle ? "graphics" : "compute")}:");
 				for (int i = 0; i < count; i++)
 				{
-					line.Append($" buffer {buffers[i].CommandBuffer.VkHandle:x}");
+					line.Append($" buffer {buffers[i].CommandBuffer.Handle:x}");
 				}
 
 				foreach (VkSemaphoreSubmitInfo wait in submitWaits)
 				{
-					line.Append($" wait {wait.Semaphore.VkHandle:x}={(long)wait.Value}");
+					line.Append($" wait {wait.Semaphore.Handle:x}={(long)wait.Value}");
 				}
 
 				foreach (VkSemaphoreSubmitInfo signal in submitSignals)
 				{
-					line.Append($" signal {signal.Semaphore.VkHandle:x}={(long)signal.Value}");
+					line.Append($" signal {signal.Semaphore.Handle:x}={(long)signal.Value}");
 				}
 
 				Console.WriteLine(line);
@@ -265,7 +265,7 @@ namespace LELEngine.Graphics.Vulkan
 					SignalSemaphoreInfoCount = submitSignals.Count,
 					SignalSemaphoreInfos = infos + submitWaits.Count
 				};
-				Check(Vk->vkQueueSubmit2.Invoke(queue, 1, &submit, fence), "vkQueueSubmit2");
+				Check(Vk->vkQueueSubmit2(queue, 1, &submit, fence), "vkQueueSubmit2");
 			}
 
 			submitWaits.Clear();
@@ -306,9 +306,9 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			int count = 0;
-			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties.Invoke(physical, &count, null);
+			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, null);
 			VkQueueFamilyProperties* families = stackalloc VkQueueFamilyProperties[Math.Max(1, count)];
-			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties.Invoke(physical, &count, families);
+			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, families);
 			for (int i = 0; i < count; i++)
 			{
 				VkQueueFlags flags = families[i].QueueFlags;
@@ -342,7 +342,7 @@ namespace LELEngine.Graphics.Vulkan
 		///     Returns the extension to enable, or null when no queue asks for one. A device that refuses the priority
 		///     (VK_ERROR_NOT_PERMITTED) is made again without.
 		/// </summary>
-		private string AskForQueuePriorities(PhysicalDevice physical, int graphicsFamily, int computeFamily, VkDeviceQueueGlobalPriorityCreateInfo* priorities)
+		private string AskForQueuePriorities(VkPhysicalDevice physical, int graphicsFamily, int computeFamily, VkDeviceQueueGlobalPriorityCreateInfo* priorities)
 		{
 			priorities[0] = new VkDeviceQueueGlobalPriorityCreateInfo();
 			priorities[1] = new VkDeviceQueueGlobalPriorityCreateInfo();
@@ -353,8 +353,8 @@ namespace LELEngine.Graphics.Vulkan
 				return null;
 			}
 
-			string extension = physical.SupportsExtension("VK_KHR_global_priority") ? "VK_KHR_global_priority"
-				: physical.SupportsExtension("VK_EXT_global_priority") && physical.SupportsExtension("VK_EXT_global_priority_query") ? "VK_EXT_global_priority" : null;
+			string extension = SupportsExtension(physical, "VK_KHR_global_priority") ? "VK_KHR_global_priority"
+				: SupportsExtension(physical, "VK_EXT_global_priority") && SupportsExtension(physical, "VK_EXT_global_priority_query") ? "VK_EXT_global_priority" : null;
 			if (extension == null)
 			{
 				return null;
@@ -362,7 +362,7 @@ namespace LELEngine.Graphics.Vulkan
 
 			// What each family offers.
 			int count = 0;
-			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties2.Invoke(physical.Handle, &count, null);
+			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties2(physical, &count, null);
 			VkQueueFamilyGlobalPriorityProperties* offered = stackalloc VkQueueFamilyGlobalPriorityProperties[Math.Max(1, count)];
 			VkQueueFamilyProperties2* families = stackalloc VkQueueFamilyProperties2[Math.Max(1, count)];
 			for (int i = 0; i < count; i++)
@@ -371,7 +371,7 @@ namespace LELEngine.Graphics.Vulkan
 				families[i] = new VkQueueFamilyProperties2 { Next = &offered[i] };
 			}
 
-			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties2.Invoke(physical.Handle, &count, families);
+			InstanceVk->vkGetPhysicalDeviceQueueFamilyProperties2(physical, &count, families);
 			string taken = "";
 			if (graphicsHigh && Offers(offered, count, graphicsFamily, VkQueueGlobalPriority.High))
 			{
@@ -402,11 +402,9 @@ namespace LELEngine.Graphics.Vulkan
 				return false;
 			}
 
-			// The sixteen priorities lie one after the other from the first.
-			VkQueueGlobalPriority* listed = &offered[family].Priorities.Items;
 			for (int i = 0; i < offered[family].PriorityCount && i < 16; i++)
 			{
-				if (listed[i] == priority)
+				if (offered[family].Priorities[i] == priority)
 				{
 					return true;
 				}
@@ -429,7 +427,7 @@ namespace LELEngine.Graphics.Vulkan
 			Console.WriteLine($"[Vulkan] Asynchronous compute queue: family {computeFamily}, global priorities: {QueuePriorities}");
 
 			VkQueue queue;
-			Vk->vkGetDeviceQueue.Invoke(Handle, computeFamily, 0, &queue);
+			Vk->vkGetDeviceQueue(Handle, computeFamily, 0, &queue);
 			computeStream = new VulkanStream(1, queue, computeFamily);
 			computeStream.Recorder = new VulkanRecorder(this, computeStream);
 			graphicsStream.Timeline = CreateTimeline();
@@ -443,7 +441,7 @@ namespace LELEngine.Graphics.Vulkan
 			VkSemaphoreTypeCreateInfo type = new VkSemaphoreTypeCreateInfo { SemaphoreType = VkSemaphoreType.Timeline, InitialValue = 0 };
 			VkSemaphoreCreateInfo info = new VkSemaphoreCreateInfo { Next = &type };
 			VkSemaphore semaphore;
-			Check(Vk->vkCreateSemaphore.Invoke(Handle, &info, null, &semaphore), "vkCreateSemaphore (timeline)");
+			Check(Vk->vkCreateSemaphore(Handle, &info, null, &semaphore), "vkCreateSemaphore (timeline)");
 			return semaphore;
 		}
 
@@ -681,7 +679,7 @@ namespace LELEngine.Graphics.Vulkan
 					GlobalBarrier(stream.Setup);
 				}
 
-				Check(Vk->vkEndCommandBuffer.Invoke(stream.Setup), "vkEndCommandBuffer");
+				Check(Vk->vkEndCommandBuffer(stream.Setup), "vkEndCommandBuffer");
 				buffers[count++] = new VkCommandBufferSubmitInfo { CommandBuffer = stream.Setup };
 				owner.Add(stream.Setup);
 			}
@@ -702,8 +700,8 @@ namespace LELEngine.Graphics.Vulkan
 				return true;
 			}
 
-			nint reached;
-			Check(Vk->vkGetSemaphoreCounterValue.Invoke(Handle, computeStream.Timeline, &reached), "vkGetSemaphoreCounterValue");
+			ulong reached;
+			Check(Vk->vkGetSemaphoreCounterValue(Handle, computeStream.Timeline, &reached), "vkGetSemaphoreCounterValue");
 			computeCompleted = Math.Max(computeCompleted, (long)reached);
 			return value <= computeCompleted;
 		}
@@ -717,9 +715,9 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			VkSemaphore semaphore = computeStream.Timeline;
-			nint target = (nint)value;
+			ulong target = (ulong)value;
 			VkSemaphoreWaitInfo info = new VkSemaphoreWaitInfo { SemaphoreCount = 1, Semaphores = &semaphore, Values = &target };
-			VkResult result = Vk->vkWaitSemaphores.Invoke(Handle, &info, (nint)Math.Max(0, timeoutNanoseconds));
+			VkResult result = Vk->vkWaitSemaphores(Handle, &info, (ulong)Math.Max(0, timeoutNanoseconds));
 			if (result == VkResult.Timeout)
 			{
 				return false;
@@ -742,13 +740,13 @@ namespace LELEngine.Graphics.Vulkan
 
 				foreach ((long _, VkSemaphore semaphore) in stream.BinarySignals)
 				{
-					Vk->vkDestroySemaphore.Invoke(Handle, semaphore, null);
+					Vk->vkDestroySemaphore(Handle, semaphore, null);
 				}
 
 				stream.BinarySignals.Clear();
-				if (!stream.Timeline.IsNull())
+				if (!stream.Timeline.IsNull)
 				{
-					Vk->vkDestroySemaphore.Invoke(Handle, stream.Timeline, null);
+					Vk->vkDestroySemaphore(Handle, stream.Timeline, null);
 				}
 			}
 

@@ -3,7 +3,7 @@
 The user's ask: check what a build ships for junk and tidy its folder ("jest tam pierdylion dllek"): 235 files lay next
 to the executable.
 
-- Layout: `<Name>.exe`, `Data/` (the assets), `NOTICE.txt` and `Licenses/`, and `Bin/` (`GameBuilder.BinariesFolder`)
+- Layout: `<Name>.exe`, `Data/` (the assets), `Licenses/`, and `Bin/` (`GameBuilder.BinariesFolder`)
   with everything that runs: the player, the engine, .NET, native libraries, `Shaders/`, `BuiltinAssets/`, `Game.dll`,
   boot.json, ProjectSettings.asset, Splash.bmp. Player.log is written next to the executable, as before (the folder
   that holds the data folder is the game's).

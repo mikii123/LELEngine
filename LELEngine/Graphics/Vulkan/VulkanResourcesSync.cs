@@ -1,5 +1,5 @@
 using System;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -301,7 +301,7 @@ namespace LELEngine.Graphics.Vulkan
 
 			foreach (VkImageView view in views.Values)
 			{
-				device.Retire(RetiredKind.ImageView, view.VkHandle, 0, Math.Max(LastUse, device.RecordingSerial));
+				device.Retire(RetiredKind.ImageView, view.Handle, 0, Math.Max(LastUse, device.RecordingSerial));
 			}
 
 			views.Clear();

@@ -1,0 +1,37 @@
+<!-- Packs one native library (pack.ps1 passes the properties): only runtimes/<rid>/native/* and the licenses, no managed
+     code. Not in the solution: nothing builds it but pack.ps1. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PackageId>LELEngine.Native.$(Library)</PackageId>
+    <Version>$(LibraryVersion)</Version>
+    <Authors>LELEngine</Authors>
+    <Description>$(LibraryDescription)</Description>
+    <PackageProjectUrl>$(LibraryUrl)</PackageProjectUrl>
+    <PackageLicenseFile>licenses/$(MainLicense)</PackageLicenseFile>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <Deterministic>true</Deterministic>
+    <!-- No commit of this repository in the package: versions.env is what it is built from. -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <!-- No lib/ or ref/ folder and no dependency group: there is no managed code. -->
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(Binaries)/win-x64/$(WindowsFile)" Pack="true" PackagePath="runtimes/win-x64/native/" />
+    <None Include="$(Binaries)/linux-x64/$(LinuxFile)" Pack="true" PackagePath="runtimes/linux-x64/native/" />
+    <None Include="$(Binaries)/osx-arm64/$(MacFile)" Pack="true" PackagePath="runtimes/osx-arm64/native/" />
+  </ItemGroup>
+
+  <!-- $(Licenses): names in LELEngine.Natives/licenses, separated by commas. -->
+  <Target Name="AddLicenses" BeforeTargets="GenerateNuspec;_GetPackageFiles">
+    <ItemGroup>
+      <LicenseName Include="$(Licenses.Split(','))" />
+      <None Include="@(LicenseName->'$(MSBuildThisFileDirectory)../licenses/%(Identity)')" Pack="true" PackagePath="licenses/" />
+    </ItemGroup>
+  </Target>
+
+</Project>

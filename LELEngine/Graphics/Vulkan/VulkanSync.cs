@@ -1,5 +1,5 @@
 using System;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -346,7 +346,7 @@ namespace LELEngine.Graphics.Vulkan
 			if (imageCount > 0)
 			{
 				ref VkImageMemoryBarrier2 last = ref images[imageCount - 1];
-				if (last.Image.VkHandle == image.VkHandle && last.OldLayout == from && last.NewLayout == to && last.SrcStageMask == source && last.SrcAccessMask == sourceAccess
+				if (last.Image.Handle == image.Handle && last.OldLayout == from && last.NewLayout == to && last.SrcStageMask == source && last.SrcAccessMask == sourceAccess
 					&& last.DstStageMask == destination && last.DstAccessMask == destinationAccess)
 				{
 					ref VkImageSubresourceRange range = ref last.SubresourceRange;
@@ -402,7 +402,7 @@ namespace LELEngine.Graphics.Vulkan
 					ImageMemoryBarrierCount = imageCount,
 					ImageMemoryBarriers = barriers
 				};
-				device.Vk->vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+				device.Vk->vkCmdPipelineBarrier2(commands, &dependency);
 			}
 
 			device.BarriersRecorded++;

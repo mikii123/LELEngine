@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -45,7 +45,7 @@ namespace LELEngine.Graphics.Vulkan
 				Console.WriteLine("[Vulkan] Program '" + Name + "' is drawn with whole pipelines: " + e.Message);
 				foreach (VkPipeline library in shaderLibraries.Values)
 				{
-					device.Retire(RetiredKind.Pipeline, library.VkHandle, 0, 0);
+					device.Retire(RetiredKind.Pipeline, library.Handle, 0, 0);
 				}
 
 				shaderLibraries = null;
@@ -82,7 +82,7 @@ namespace LELEngine.Graphics.Vulkan
 				Layout = pipelineLayout
 			};
 			VkPipeline pipeline;
-			VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines.Invoke(device.Handle, device.PipelineCache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines (" + Name + ", linked)");
+			VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines(device.Handle, device.PipelineCache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines (" + Name + ", linked)");
 			device.PipelineMade();
 			return pipeline;
 		}
@@ -105,7 +105,7 @@ namespace LELEngine.Graphics.Vulkan
 					lock (entry)
 					{
 						replaced = entry.Pipeline;
-						if (!replaced.IsNull())
+						if (!replaced.IsNull)
 						{
 							entry.Pipeline = optimized;
 						}
@@ -113,8 +113,8 @@ namespace LELEngine.Graphics.Vulkan
 
 					// The fast pipeline may be bound in the submission being recorded (or the program is gone and the
 					// optimized one is not needed): freed after the next one has run.
-					device.Retire(RetiredKind.Pipeline, replaced.IsNull() ? optimized.VkHandle : replaced.VkHandle, 0, device.RecordingSerial + 1);
-					if (device.HasShaderInfo && !replaced.IsNull())
+					device.Retire(RetiredKind.Pipeline, replaced.IsNull ? optimized.Handle : replaced.Handle, 0, device.RecordingSerial + 1);
+					if (device.HasShaderInfo && !replaced.IsNull)
 					{
 						foreach (Stage stage in stages)
 						{
@@ -157,7 +157,7 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				lock (entry)
 				{
-					device.Retire(RetiredKind.Pipeline, entry.Pipeline.VkHandle, 0, serial);
+					device.Retire(RetiredKind.Pipeline, entry.Pipeline.Handle, 0, serial);
 					entry.Pipeline = default;
 				}
 			}
@@ -185,12 +185,12 @@ namespace LELEngine.Graphics.Vulkan
 			long serial = Math.Max(LastUse, device.RecordingSerial);
 			foreach (VkPipeline library in shaderLibraries.Values)
 			{
-				device.Retire(RetiredKind.Pipeline, library.VkHandle, 0, serial);
+				device.Retire(RetiredKind.Pipeline, library.Handle, 0, serial);
 			}
 
 			foreach (VertexLibrary library in vertexLibraries.Values)
 			{
-				device.Retire(RetiredKind.Pipeline, library.Pipeline.VkHandle, 0, serial);
+				device.Retire(RetiredKind.Pipeline, library.Pipeline.Handle, 0, serial);
 			}
 		}
 
@@ -255,7 +255,7 @@ namespace LELEngine.Graphics.Vulkan
 					DynamicState = &dynamic,
 					Layout = pipelineLayout
 				};
-				VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines.Invoke(device.Handle, device.PipelineCache, 1, &info, null, &library), "vkCreateGraphicsPipelines (" + Name + ", vertex stages library)");
+				VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines(device.Handle, device.PipelineCache, 1, &info, null, &library), "vkCreateGraphicsPipelines (" + Name + ", vertex stages library)");
 			}
 
 			shaderLibraries.Add(variant, library);
@@ -300,7 +300,7 @@ namespace LELEngine.Graphics.Vulkan
 					DynamicState = &dynamic,
 					Layout = pipelineLayout
 				};
-				VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines.Invoke(device.Handle, device.PipelineCache, 1, &info, null, &library), "vkCreateGraphicsPipelines (" + Name + ", fragment stage library)");
+				VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines(device.Handle, device.PipelineCache, 1, &info, null, &library), "vkCreateGraphicsPipelines (" + Name + ", fragment stage library)");
 			}
 
 			shaderLibraries.Add(variant, library);
@@ -346,7 +346,7 @@ namespace LELEngine.Graphics.Vulkan
 				DynamicState = &dynamic
 			};
 			VkPipeline library;
-			VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines.Invoke(device.Handle, device.PipelineCache, 1, &info, null, &library), "vkCreateGraphicsPipelines (" + Name + ", vertex input library)");
+			VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines(device.Handle, device.PipelineCache, 1, &info, null, &library), "vkCreateGraphicsPipelines (" + Name + ", vertex input library)");
 			made.Pipeline = library;
 			vertexLibraries.Add(variant, made);
 			return made;

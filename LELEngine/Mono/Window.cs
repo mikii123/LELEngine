@@ -1,8 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Brutal.GlfwApi;
 using LELEngine.Graphics;
+using LELEngine.Interop.Glfw;
 using LELEngine.Mathematics;
 using LELEngine.Rendering;
 using LELEngine.Windowing;
@@ -301,12 +301,12 @@ namespace LELEngine
 			try
 			{
 				GlfwMonitor chosen = MonitorAtCentre();
-				if (chosen.IsNull())
+				if (chosen.IsNull)
 				{
 					return 0.0;
 				}
 
-				int refreshRate = chosen.VideoMode.RefreshRate;
+				int refreshRate = Glfw.GetVideoMode(chosen).RefreshRate;
 				return refreshRate > 0 ? 1.0 / refreshRate : 0.0;
 			}
 			catch (Exception)
@@ -324,15 +324,15 @@ namespace LELEngine
 			int centerY = location.Y + size.Y / 2;
 			foreach (GlfwMonitor monitor in Glfw.GetMonitors())
 			{
-				GlfwVidMode candidate = monitor.VideoMode;
-				Brutal.Numerics.int2 origin = monitor.Position;
-				if (centerX >= origin.X && centerX < origin.X + candidate.Width && centerY >= origin.Y && centerY < origin.Y + candidate.Height)
+				GlfwVidMode candidate = Glfw.GetVideoMode(monitor);
+				Glfw.GetMonitorPos(monitor, out int left, out int top);
+				if (centerX >= left && centerX < left + candidate.Width && centerY >= top && centerY < top + candidate.Height)
 				{
 					return monitor;
 				}
 			}
 
-			return Glfw.PrimaryMonitor;
+			return Glfw.GetPrimaryMonitor();
 		}
 
 		#endregion

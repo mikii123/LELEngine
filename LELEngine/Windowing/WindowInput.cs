@@ -1,7 +1,7 @@
 using System;
 using System.Collections;
 using System.Text;
-using Brutal.GlfwApi;
+using LELEngine.Interop.Glfw;
 using LELEngine.Mathematics;
 
 namespace LELEngine.Windowing
@@ -80,7 +80,7 @@ namespace LELEngine.Windowing
 			buttonsPrevious.Or(buttons);
 			PreviousPosition = Position;
 			PreviousScroll = Scroll;
-			Glfw.PInvoke.GetCursorPos(window, out double x, out double y);
+			Glfw.GetCursorPos(window, out double x, out double y);
 			Position = new Vector2((float)x, (float)y);
 		}
 
@@ -199,10 +199,10 @@ namespace LELEngine.Windowing
 				case StandardShape.IBeam: return GlfwStandardCursor.IBeam;
 				case StandardShape.Crosshair: return GlfwStandardCursor.Crosshair;
 				case StandardShape.PointingHand: return GlfwStandardCursor.PointingHand;
-				case StandardShape.ResizeEW: return GlfwStandardCursor.ResizeEw;
-				case StandardShape.ResizeNS: return GlfwStandardCursor.ResizeNs;
-				case StandardShape.ResizeNWSE: return GlfwStandardCursor.ResizeNwse;
-				case StandardShape.ResizeNESW: return GlfwStandardCursor.ResizeNesw;
+				case StandardShape.ResizeEW: return GlfwStandardCursor.ResizeEW;
+				case StandardShape.ResizeNS: return GlfwStandardCursor.ResizeNS;
+				case StandardShape.ResizeNWSE: return GlfwStandardCursor.ResizeNWSE;
+				case StandardShape.ResizeNESW: return GlfwStandardCursor.ResizeNESW;
 				case StandardShape.ResizeAll: return GlfwStandardCursor.ResizeAll;
 				case StandardShape.NotAllowed: return GlfwStandardCursor.NotAllowed;
 				default: return GlfwStandardCursor.Arrow;
@@ -249,7 +249,7 @@ namespace LELEngine.Windowing
 		/// <summary>The device's SDL-compatible GUID (the key of gamepad mappings).</summary>
 		public static string GetGuid(int index)
 		{
-			return WindowSystem.IsInitialized ? Glfw.GetJoystickGuid(index) : null;
+			return WindowSystem.IsInitialized ? Glfw.GetJoystickGUID(index) : null;
 		}
 
 		public static unsafe bool GetGamepadState(int index, out GamepadState state)

@@ -60,6 +60,18 @@ namespace LELEngine.Editor
 			"hostfxr.dll", "hostpolicy.dll", "libhostfxr.so", "libhostpolicy.so", "libhostfxr.dylib", "libhostpolicy.dylib"
 		};
 
+		/// <summary>The license of a library the engine no longer carries: a build that has it is an earlier engine's.</summary>
+		private const string FormerLicense = "Licenses/BRUTAL-LICENSE.txt";
+
+		/// <summary>
+		///     Every notice earlier engines shipped for that library, and the math library's license under the name it had
+		///     (OpenTK-LICENSE.txt now); the one that tells such a build last.
+		/// </summary>
+		private static readonly string[] FormerNotices =
+		{
+			"NOTICE.txt", "Licenses/OpenTK-LICENSE.md", "Licenses/BRUTAL-GLFW-THIRD-PARTY-NOTICES.txt", "Licenses/BRUTAL-OPENGL-THIRD-PARTY-NOTICES.txt", FormerLicense
+		};
+
 		private static readonly object Sync = new object();
 		private static string selfContainedRuntime;
 		private static bool selfContainedRuntimeRead;
@@ -120,7 +132,8 @@ namespace LELEngine.Editor
 		/// <summary>
 		///     Deletes from <paramref name="output" /> the files an earlier build with the other player left there and
 		///     <paramref name="player" /> does not have: a self-contained player's host libraries next to a
-		///     framework-dependent player start it as self-contained, which fails, and its runtime is ~70 MB.
+		///     framework-dependent player start it as self-contained, which fails, and its runtime is ~70 MB. Those of an
+		///     earlier engine's player that this one has no more go too (what its deps file names).
 		/// </summary>
 		public static void RemoveOtherPlayer(string output, string player, Action<string> log)
 		{
@@ -136,6 +149,11 @@ namespace LELEngine.Editor
 			if (!selfContained)
 			{
 				stale.UnionWith(HostLibraries);
+			}
+
+			if (IsPlayer(output))
+			{
+				stale.UnionWith(DependencyFiles(output));
 			}
 
 			int removed = 0;
@@ -170,7 +188,7 @@ namespace LELEngine.Editor
 
 			if (removed > 0)
 			{
-				log($"Removed {removed} files of the earlier {(selfContained ? "framework-dependent" : "self-contained")} player.");
+				log($"Removed {removed} files of an earlier player.");
 			}
 		}
 
@@ -203,11 +221,6 @@ namespace LELEngine.Editor
 			int removed = 0;
 			foreach (string name in stale)
 			{
-				if (IsNotice(name))
-				{
-					continue;
-				}
-
 				// An assembly's configuration file goes with it.
 				foreach (string file in new[] { Path.Combine(output, name), Path.Combine(output, name + ".config") })
 				{
@@ -232,10 +245,35 @@ namespace LELEngine.Editor
 			log($"Removed {removed} files of an earlier build from next to the executable.");
 		}
 
-		/// <summary>The notices a game ships in sight, next to its executable: the engine's NOTICE.txt and Licenses/.</summary>
+		/// <summary>
+		///     Deletes from <paramref name="output" /> the notices of a library the engine no longer carries, when an earlier
+		///     engine built the game there. A NOTICE.txt without that library's license next to it is the game's own.
+		/// </summary>
+		public static void RemoveFormerNotices(string output, Action<string> log)
+		{
+			if (!File.Exists(Path.Combine(output, FormerLicense)))
+			{
+				return;
+			}
+
+			int removed = 0;
+			foreach (string relative in FormerNotices)
+			{
+				string file = Path.Combine(output, relative);
+				if (File.Exists(file))
+				{
+					File.Delete(file);
+					removed++;
+				}
+			}
+
+			log($"Removed {removed} notices of an earlier engine.");
+		}
+
+		/// <summary>The notices a game ships in sight, next to its executable: the engine's Licenses/.</summary>
 		public static bool IsNotice(string relative)
 		{
-			return string.Equals(relative, "NOTICE.txt", StringComparison.OrdinalIgnoreCase) || IsUnder(relative, "Licenses");
+			return IsUnder(relative, "Licenses");
 		}
 
 		/// <summary>
@@ -266,7 +304,10 @@ namespace LELEngine.Editor
 			return relative.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 		}
 
-		/// <summary>The names of the assemblies and native libraries the deps file of the player in <paramref name="folder" /> lists.</summary>
+		/// <summary>
+		///     The assemblies and native libraries the deps file of the player in <paramref name="folder" /> lists, relative to
+		///     it: next to the player, but for a portable player's native libraries (runtimes/).
+		/// </summary>
 		private static IEnumerable<string> DependencyFiles(string folder)
 		{
 			var names = new List<string>();
@@ -285,6 +326,14 @@ namespace LELEngine.Editor
 								{
 									names.Add(Path.GetFileName(file.Name));
 								}
+							}
+						}
+
+						if (library.Value.TryGetProperty("runtimeTargets", out JsonElement platforms))
+						{
+							foreach (JsonProperty file in platforms.EnumerateObject())
+							{
+								names.Add(file.Name.Replace('/', Path.DirectorySeparatorChar));
 							}
 						}
 					}

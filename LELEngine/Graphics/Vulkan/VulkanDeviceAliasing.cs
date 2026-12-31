@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Brutal.VulkanApi;
-using Brutal.VulkanApi.Vma;
+using LELEngine.Interop.Vma;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -41,9 +41,9 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				textures[i] = new VulkanTexture(this, descriptors[i], false, 0, true);
 				VkMemoryRequirements need;
-				Vk->vkGetImageMemoryRequirements.Invoke(Handle, textures[i].Image, &need);
+				Vk->vkGetImageMemoryRequirements(Handle, textures[i].Image, &need);
 				needs[i] = need;
-				unsharedBytes += (long)need.Size.Value;
+				unsharedBytes += (long)need.Size;
 			}
 
 			// One block per kind of memory the images can live in (render targets: usually one), largest textures first.
@@ -69,13 +69,13 @@ namespace LELEngine.Graphics.Vulkan
 					}
 				}
 
-				group.Sort((a, b) => ((long)needs[b].Size.Value).CompareTo((long)needs[a].Size.Value));
+				group.Sort((a, b) => ((long)needs[b].Size).CompareTo((long)needs[a].Size));
 				long size = Pack(group, needs, lifetimes, offsets, out long alignment);
 				VulkanHeap heap = AllocateHeap(size, alignment, types);
 				bytes += size;
 				foreach (int i in group)
 				{
-					textures[i].BindPlaced(heap, offsets[i], (long)needs[i].Size.Value);
+					textures[i].BindPlaced(heap, offsets[i], (long)needs[i].Size);
 				}
 
 				// The textures whose memory overlaps: each takes it over from the others at its first use after them.
@@ -84,7 +84,7 @@ namespace LELEngine.Graphics.Vulkan
 					List<VulkanTexture> aliases = null;
 					foreach (int j in group)
 					{
-						if (i != j && offsets[i] < offsets[j] + (long)needs[j].Size.Value && offsets[j] < offsets[i] + (long)needs[i].Size.Value)
+						if (i != j && offsets[i] < offsets[j] + (long)needs[j].Size && offsets[j] < offsets[i] + (long)needs[i].Size)
 						{
 							(aliases ??= new List<VulkanTexture>()).Add(textures[j]);
 						}
@@ -109,15 +109,15 @@ namespace LELEngine.Graphics.Vulkan
 			List<(long Start, long End)> taken = new List<(long Start, long End)>();
 			foreach (int i in group)
 			{
-				long need = (long)needs[i].Size.Value;
-				long align = Math.Max(1, (long)needs[i].Alignment.Value);
+				long need = (long)needs[i].Size;
+				long align = Math.Max(1, (long)needs[i].Alignment);
 				alignment = Math.Max(alignment, align);
 				taken.Clear();
 				foreach (int j in done)
 				{
 					if (lifetimes[i].First <= lifetimes[j].Last && lifetimes[j].First <= lifetimes[i].Last)
 					{
-						taken.Add((offsets[j], offsets[j] + (long)needs[j].Size.Value));
+						taken.Add((offsets[j], offsets[j] + (long)needs[j].Size));
 					}
 				}
 
@@ -144,19 +144,19 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>A block of device-local memory for placed textures (one allocation of its own).</summary>
 		private VulkanHeap AllocateHeap(long size, long alignment, int types)
 		{
-			VkMemoryRequirements need = new VkMemoryRequirements { Size = (Brutal.ByteSize64)(ulong)size, Alignment = (Brutal.ByteSize64)(ulong)alignment, MemoryTypeBits = types };
+			VkMemoryRequirements need = new VkMemoryRequirements { Size = (ulong)size, Alignment = (ulong)alignment, MemoryTypeBits = types };
 			VmaAllocationCreateInfo info = new VmaAllocationCreateInfo
 			{
 				Flags = VmaAllocationCreateFlags.DedicatedMemoryBit,
 				RequiredFlags = VkMemoryPropertyFlags.DeviceLocalBit
 			};
 			VmaAllocation allocation;
-			VkResult result = Vma.PInvoke.vmaAllocateMemory(Allocator, &need, &info, &allocation, null);
+			VkResult result = Vma.vmaAllocateMemory(Allocator, &need, &info, &allocation, null);
 			if (result != VkResult.Success)
 			{
 				// No device-local type among those the images take: any of them.
 				info.RequiredFlags = default;
-				Check(Vma.PInvoke.vmaAllocateMemory(Allocator, &need, &info, &allocation, null), "vmaAllocateMemory (transient textures)");
+				Check(Vma.vmaAllocateMemory(Allocator, &need, &info, &allocation, null), "vmaAllocateMemory (transient textures)");
 			}
 
 			return new VulkanHeap { Allocation = allocation, Size = size };
@@ -165,7 +165,7 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>The last placed texture of a heap was disposed: its memory goes once the GPU has finished with all of them.</summary>
 		internal void ReleaseHeap(VulkanHeap heap)
 		{
-			Retire(RetiredKind.Memory, heap.Allocation.VkHandle, heap.Allocation.VkHandle, heap.LastUse);
+			Retire(RetiredKind.Memory, heap.Allocation.Handle, heap.Allocation.Handle, heap.LastUse);
 		}
 	}
 
@@ -186,7 +186,7 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>Binds the image into a block at an offset (a texture made with placed set: <see cref="VulkanDevice.CreateTransientTextures" />).</summary>
 		internal void BindPlaced(VulkanHeap block, long offset, long size)
 		{
-			VulkanDevice.Check(Vma.PInvoke.vmaBindImageMemory2(device.Allocator, block.Allocation, (Brutal.ByteSize64)(ulong)offset, Image, null), "vmaBindImageMemory2 (" + Name + ")");
+			VulkanDevice.Check(Vma.vmaBindImageMemory2(device.Allocator, block.Allocation, (ulong)offset, Image, null), "vmaBindImageMemory2 (" + Name + ")");
 			heap = block;
 			block.Alive++;
 		}

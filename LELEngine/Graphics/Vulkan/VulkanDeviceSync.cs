@@ -1,6 +1,6 @@
 using System;
-using Brutal.VulkanApi;
-using Brutal.VulkanApi.Vma;
+using LELEngine.Interop.Vma;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -179,14 +179,14 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			VmaBudget* budgets = stackalloc VmaBudget[16];
-			Vma.PInvoke.vmaGetHeapBudgets(Allocator, budgets);
+			Vma.vmaGetHeapBudgets(Allocator, budgets);
 			int heaps = (int)Math.Min(16u, (uint)memoryHeapCount);
 			for (int i = 0; i < heaps; i++)
 			{
 				if ((deviceLocalHeaps & (1u << i)) != 0)
 				{
-					usage += budgets[i].Usage.Value;
-					budget += budgets[i].Budget.Value;
+					usage += budgets[i].Usage;
+					budget += budgets[i].Budget;
 				}
 			}
 
@@ -197,7 +197,7 @@ namespace LELEngine.Graphics.Vulkan
 		internal string MemoryStatistics()
 		{
 			VmaBudget* budgets = stackalloc VmaBudget[16];
-			Vma.PInvoke.vmaGetHeapBudgets(Allocator, budgets);
+			Vma.vmaGetHeapBudgets(Allocator, budgets);
 			int heaps = (int)Math.Min(16u, (uint)memoryHeapCount);
 			ulong blocks = 0;
 			ulong blockBytes = 0;
@@ -206,9 +206,9 @@ namespace LELEngine.Graphics.Vulkan
 			for (int i = 0; i < heaps; i++)
 			{
 				blocks += budgets[i].Statistics.BlockCount;
-				blockBytes += budgets[i].Statistics.BlockBytes.Value;
-				allocationBytes += budgets[i].Statistics.AllocationBytes.Value;
-				budget += budgets[i].Budget.Value;
+				blockBytes += budgets[i].Statistics.BlockBytes;
+				allocationBytes += budgets[i].Statistics.AllocationBytes;
+				budget += budgets[i].Budget;
 			}
 
 			const double MB = 1 << 20;

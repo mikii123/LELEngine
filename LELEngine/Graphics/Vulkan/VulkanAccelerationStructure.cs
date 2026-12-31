@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Brutal.VulkanApi;
-using Brutal.VulkanApi.Vma;
+using LELEngine.Interop.Vma;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -61,7 +61,7 @@ namespace LELEngine.Graphics.Vulkan
 		///     (<paramref name="features" />, the caller's, holds them until the device is made). False, asking for nothing,
 		///     when one is missing or LEL_VULKAN_DISABLE names "rayqueries" (a device without them, to test the fallbacks).
 		/// </summary>
-		private bool AskForRayQueries(PhysicalDevice candidate, HashSet<string> extensions, RayQueryFeatures* features, VkPhysicalDeviceFeatures2* want, VkPhysicalDeviceVulkan12Features* want12)
+		private bool AskForRayQueries(VkPhysicalDevice candidate, HashSet<string> extensions, RayQueryFeatures* features, VkPhysicalDeviceFeatures2* want, VkPhysicalDeviceVulkan12Features* want12)
 		{
 			string disabled = Environment.GetEnvironmentVariable("LEL_VULKAN_DISABLE") ?? "";
 			if (disabled.IndexOf("rayqueries", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -70,7 +70,7 @@ namespace LELEngine.Graphics.Vulkan
 				return false;
 			}
 
-			if (!candidate.SupportsExtension("VK_KHR_acceleration_structure") || !candidate.SupportsExtension("VK_KHR_ray_query") || !candidate.SupportsExtension("VK_KHR_deferred_host_operations"))
+			if (!SupportsExtension(candidate, "VK_KHR_acceleration_structure") || !SupportsExtension(candidate, "VK_KHR_ray_query") || !SupportsExtension(candidate, "VK_KHR_deferred_host_operations"))
 			{
 				return false;
 			}
@@ -79,7 +79,7 @@ namespace LELEngine.Graphics.Vulkan
 			VkPhysicalDeviceAccelerationStructureFeaturesKHR structuresHave = new VkPhysicalDeviceAccelerationStructureFeaturesKHR { Next = &queriesHave };
 			VkPhysicalDeviceVulkan12Features have12 = new VkPhysicalDeviceVulkan12Features { Next = &structuresHave };
 			VkPhysicalDeviceFeatures2 have = new VkPhysicalDeviceFeatures2 { Next = &have12 };
-			InstanceVk->vkGetPhysicalDeviceFeatures2.Invoke(candidate.Handle, &have);
+			InstanceVk->vkGetPhysicalDeviceFeatures2(candidate, &have);
 			if (!structuresHave.AccelerationStructure || !queriesHave.RayQuery || !have12.BufferDeviceAddress)
 			{
 				return false;
@@ -106,15 +106,15 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				Console.WriteLine("[Vulkan] Disabled by LEL_VULKAN_DISABLE: positionfetch");
 			}
-			else if (validationLayerOn && !askedForFetch && candidate.SupportsExtension("VK_KHR_ray_tracing_position_fetch"))
+			else if (validationLayerOn && !askedForFetch && SupportsExtension(candidate, "VK_KHR_ray_tracing_position_fetch"))
 			{
 				Console.WriteLine("[Vulkan] Ray tracing position fetch left out under the validation layer (LEL_VULKAN_ENABLE=positionfetch asks for it)");
 			}
-			else if ((askedForFetch || !validationLayerOn) && candidate.SupportsExtension("VK_KHR_ray_tracing_position_fetch"))
+			else if ((askedForFetch || !validationLayerOn) && SupportsExtension(candidate, "VK_KHR_ray_tracing_position_fetch"))
 			{
 				VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR fetchHave = new VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR();
 				VkPhysicalDeviceFeatures2 haveFetch = new VkPhysicalDeviceFeatures2 { Next = &fetchHave };
-				InstanceVk->vkGetPhysicalDeviceFeatures2.Invoke(candidate.Handle, &haveFetch);
+				InstanceVk->vkGetPhysicalDeviceFeatures2(candidate, &haveFetch);
 				if (fetchHave.RayTracingPositionFetch)
 				{
 					features->PositionFetch = new VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR { RayTracingPositionFetch = true, Next = want->Next };
@@ -145,7 +145,7 @@ namespace LELEngine.Graphics.Vulkan
 		internal ulong BufferAddress(VkBuffer buffer)
 		{
 			VkBufferDeviceAddressInfo info = new VkBufferDeviceAddressInfo { Buffer = buffer };
-			return Vk->vkGetBufferDeviceAddress.Invoke(Handle, &info).Value;
+			return Vk->vkGetBufferDeviceAddress(Handle, &info);
 		}
 
 		/// <summary>What the build memory of every build starts at a multiple of (minAccelerationStructureScratchOffsetAlignment).</summary>
@@ -157,7 +157,7 @@ namespace LELEngine.Graphics.Vulkan
 				{
 					VkPhysicalDeviceAccelerationStructurePropertiesKHR structures = new VkPhysicalDeviceAccelerationStructurePropertiesKHR();
 					VkPhysicalDeviceProperties2 properties = new VkPhysicalDeviceProperties2 { Next = &structures };
-					InstanceVk->vkGetPhysicalDeviceProperties2.Invoke(PhysicalHandle, &properties);
+					InstanceVk->vkGetPhysicalDeviceProperties2(PhysicalHandle, &properties);
 					scratchAlignment = Math.Max(16, structures.MinAccelerationStructureScratchOffsetAlignment);
 				}
 
@@ -175,9 +175,9 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			if (size > scratchSize)
 			{
-				if (!scratchBuffer.IsNull())
+				if (!scratchBuffer.IsNull)
 				{
-					Retire(RetiredKind.Buffer, scratchBuffer.VkHandle, scratchAllocation.VkHandle, RecordingSerial);
+					Retire(RetiredKind.Buffer, scratchBuffer.Handle, scratchAllocation.Handle, RecordingSerial);
 				}
 
 				long capacity = Math.Max(size, Math.Max(1L << 20, scratchSize * 2));
@@ -196,13 +196,13 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>A buffer in the GPU's own memory, of the device's own use (build memory, a structure's storage, a top level's instances).</summary>
 		internal void CreateDeviceBuffer(long size, VkBufferUsageFlags usage, string what, out VkBuffer buffer, out VmaAllocation allocation)
 		{
-			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)(ulong)size, Usage = usage };
+			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (ulong)size, Usage = usage };
 			int* families = stackalloc int[2];
 			ShareBuffer(ref info, families);
 			VmaAllocationCreateInfo allocationInfo = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto };
 			VkBuffer made;
 			VmaAllocation handle;
-			Check(Vma.PInvoke.vmaCreateBuffer(Allocator, &info, &allocationInfo, &made, &handle, default), "vmaCreateBuffer (" + what + ", " + size + " bytes)");
+			Check(Vma.vmaCreateBuffer(Allocator, &info, &allocationInfo, &made, &handle, default), "vmaCreateBuffer (" + what + ", " + size + " bytes)");
 			buffer = made;
 			allocation = handle;
 		}
@@ -223,7 +223,7 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				VkQueryPoolCreateInfo info = new VkQueryPoolCreateInfo { QueryType = VkQueryType.AccelerationStructureCompactedSizeKHR, QueryCount = CompactionQueriesPerPool };
 				VkQueryPool pool;
-				Check(Vk->vkCreateQueryPool.Invoke(Handle, &info, null, &pool), "vkCreateQueryPool (compacted sizes)");
+				Check(Vk->vkCreateQueryPool(Handle, &info, null, &pool), "vkCreateQueryPool (compacted sizes)");
 				int first = compactionPools.Count * CompactionQueriesPerPool;
 				compactionPools.Add(pool);
 				for (int i = CompactionQueriesPerPool - 1; i >= 0; i--)
@@ -233,7 +233,7 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			int query = freeCompactionQueries.Pop();
-			Vk->vkResetQueryPool.Invoke(Handle, compactionPools[query / CompactionQueriesPerPool], query % CompactionQueriesPerPool, 1);
+			Vk->vkResetQueryPool(Handle, compactionPools[query / CompactionQueriesPerPool], query % CompactionQueriesPerPool, 1);
 			return query;
 		}
 
@@ -253,8 +253,8 @@ namespace LELEngine.Graphics.Vulkan
 		internal long ReadCompactionQuery(int query)
 		{
 			ulong bytes = 0;
-			VkResult result = Vk->vkGetQueryPoolResults.Invoke(Handle, compactionPools[query / CompactionQueriesPerPool], query % CompactionQueriesPerPool, 1, sizeof(ulong), &bytes,
-				(Brutal.ByteSize64)(ulong)sizeof(ulong), VkQueryResultFlags._64Bit);
+			VkResult result = Vk->vkGetQueryPoolResults(Handle, compactionPools[query / CompactionQueriesPerPool], query % CompactionQueriesPerPool, 1, sizeof(ulong), &bytes,
+				(ulong)sizeof(ulong), VkQueryResultFlags._64Bit);
 			return result == VkResult.Success ? (long)bytes : 0;
 		}
 
@@ -278,16 +278,16 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			emptyTopLevel?.Dispose();
 			emptyTopLevel = null;
-			if (!scratchBuffer.IsNull())
+			if (!scratchBuffer.IsNull)
 			{
-				Retire(RetiredKind.Buffer, scratchBuffer.VkHandle, scratchAllocation.VkHandle, 0);
+				Retire(RetiredKind.Buffer, scratchBuffer.Handle, scratchAllocation.Handle, 0);
 				scratchBuffer = default;
 				scratchSize = 0;
 			}
 
 			foreach (VkQueryPool pool in compactionPools)
 			{
-				Vk->vkDestroyQueryPool.Invoke(Handle, pool, null);
+				Vk->vkDestroyQueryPool(Handle, pool, null);
 			}
 
 			compactionPools.Clear();
@@ -403,7 +403,7 @@ namespace LELEngine.Graphics.Vulkan
 						Geometries = &geometry
 					};
 					int count = Math.Max(1, MaxInstances);
-					device.Vk->vkGetAccelerationStructureBuildSizesKHR.Invoke(device.Handle, VkAccelerationStructureBuildTypeKHR.DeviceKHR, &build, &count, &sizes);
+					device.Vk->vkGetAccelerationStructureBuildSizesKHR(device.Handle, VkAccelerationStructureBuildTypeKHR.DeviceKHR, &build, &count, &sizes);
 				}
 				else
 				{
@@ -439,33 +439,33 @@ namespace LELEngine.Graphics.Vulkan
 							GeometryCount = Geometries.Length,
 							Geometries = described
 						};
-						device.Vk->vkGetAccelerationStructureBuildSizesKHR.Invoke(device.Handle, VkAccelerationStructureBuildTypeKHR.DeviceKHR, &build, primitives, &sizes);
+						device.Vk->vkGetAccelerationStructureBuildSizesKHR(device.Handle, VkAccelerationStructureBuildTypeKHR.DeviceKHR, &build, primitives, &sizes);
 					}
 				}
 
-				size = (long)sizes.AccelerationStructureSize.Value;
-				BuildScratchSize = (long)sizes.BuildScratchSize.Value;
-				UpdateScratchSize = (long)sizes.UpdateScratchSize.Value;
+				size = (long)sizes.AccelerationStructureSize;
+				BuildScratchSize = (long)sizes.BuildScratchSize;
+				UpdateScratchSize = (long)sizes.UpdateScratchSize;
 			}
 
 			device.CreateDeviceBuffer(size, VkBufferUsageFlags.AccelerationStructureStorageBitKHR | VkBufferUsageFlags.ShaderDeviceAddressBit, Name ?? "acceleration structure", out buffer, out allocation);
 			VkAccelerationStructureCreateInfoKHR info = new VkAccelerationStructureCreateInfoKHR
 			{
 				Buffer = buffer,
-				Size = (Brutal.ByteSize64)(ulong)size,
+				Size = (ulong)size,
 				Type = top ? VkAccelerationStructureTypeKHR.TopLevelKHR : VkAccelerationStructureTypeKHR.BottomLevelKHR
 			};
 			VkAccelerationStructureKHR made;
-			VkResult result = device.Vk->vkCreateAccelerationStructureKHR.Invoke(device.Handle, &info, null, &made);
+			VkResult result = device.Vk->vkCreateAccelerationStructureKHR(device.Handle, &info, null, &made);
 			if (result != VkResult.Success)
 			{
-				device.Retire(RetiredKind.Buffer, buffer.VkHandle, allocation.VkHandle, 0);
+				device.Retire(RetiredKind.Buffer, buffer.Handle, allocation.Handle, 0);
 				VulkanDevice.Check(result, "vkCreateAccelerationStructureKHR (" + Name + ")");
 			}
 
 			Handle = made;
 			VkAccelerationStructureDeviceAddressInfoKHR addressInfo = new VkAccelerationStructureDeviceAddressInfoKHR { AccelerationStructure = made };
-			Address = device.Vk->vkGetAccelerationStructureDeviceAddressKHR.Invoke(device.Handle, &addressInfo).Value;
+			Address = device.Vk->vkGetAccelerationStructureDeviceAddressKHR(device.Handle, &addressInfo);
 			Size = size;
 			if (top && !IsCompactCopy)
 			{
@@ -577,17 +577,17 @@ namespace LELEngine.Graphics.Vulkan
 				{
 					// R32G32_SFLOAT or R32G32B32_SFLOAT.
 					VertexFormat = (VkFormat)(source.PositionFormat == VertexFormat.Float2 ? 103 : 106),
-					VertexStride = (Brutal.ByteSize64)(ulong)source.VertexStride,
+					VertexStride = (ulong)source.VertexStride,
 					MaxVertex = Math.Max(0, source.VertexCount - 1),
 					IndexType = indices == null ? VkIndexType.NoneKHR : source.IndexFormat == IndexFormat.UInt16 ? VkIndexType.UInt16 : VkIndexType.UInt32
 				};
 				if (withAddresses)
 				{
-					triangles.VertexData = new VkDeviceOrHostAddressConstKHR { DeviceAddress = new VkDeviceAddress(device.BufferAddress(vertices.Handle) + (ulong)source.VertexOffset) };
+					triangles.VertexData = new VkDeviceOrHostAddressConstKHR { DeviceAddress = device.BufferAddress(vertices.Handle) + (ulong)source.VertexOffset };
 					vertices.Use();
 					if (indices != null)
 					{
-						triangles.IndexData = new VkDeviceOrHostAddressConstKHR { DeviceAddress = new VkDeviceAddress(device.BufferAddress(indices.Handle) + (ulong)source.IndexOffset) };
+						triangles.IndexData = new VkDeviceOrHostAddressConstKHR { DeviceAddress = device.BufferAddress(indices.Handle) + (ulong)source.IndexOffset };
 						indices.Use();
 					}
 				}
@@ -609,7 +609,7 @@ namespace LELEngine.Graphics.Vulkan
 			geometry.Geometry.Instances = new VkAccelerationStructureGeometryInstancesDataKHR
 			{
 				ArrayOfPointers = false,
-				Data = new VkDeviceOrHostAddressConstKHR { DeviceAddress = new VkDeviceAddress(address) }
+				Data = new VkDeviceOrHostAddressConstKHR { DeviceAddress = address }
 			};
 			return geometry;
 		}
@@ -700,11 +700,11 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			// The structure before the memory it lies in.
-			device.Retire(RetiredKind.AccelerationStructure, Handle.VkHandle, 0, LastUse);
-			device.Retire(RetiredKind.Buffer, buffer.VkHandle, allocation.VkHandle, LastUse);
-			if (!instanceBuffer.IsNull())
+			device.Retire(RetiredKind.AccelerationStructure, Handle.Handle, 0, LastUse);
+			device.Retire(RetiredKind.Buffer, buffer.Handle, allocation.Handle, LastUse);
+			if (!instanceBuffer.IsNull)
 			{
-				device.Retire(RetiredKind.Buffer, instanceBuffer.VkHandle, instanceAllocation.VkHandle, LastUse);
+				device.Retire(RetiredKind.Buffer, instanceBuffer.Handle, instanceAllocation.Handle, LastUse);
 			}
 
 			BottomLevels = noBottomLevels;

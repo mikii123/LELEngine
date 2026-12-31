@@ -4,8 +4,8 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
-using Brutal.GlfwApi;
 using LELEngine.InputSystem;
+using LELEngine.Interop.Glfw;
 using LELEngine.Mathematics;
 using LELEngine.Rendering;
 
@@ -981,17 +981,17 @@ namespace LELEngine.Editor
 				ReadOnlySpan<GlfwMonitor> monitors = Glfw.GetMonitors();
 				foreach (GlfwMonitor monitor in monitors)
 				{
-					GlfwVidMode mode = monitor.VideoMode;
-					Brutal.Numerics.int2 origin = monitor.Position;
-					hash.Add(monitor.NativeHandle);
-					hash.Add(origin.X);
-					hash.Add(origin.Y);
+					GlfwVidMode mode = Glfw.GetVideoMode(monitor);
+					Glfw.GetMonitorPos(monitor, out int left, out int top);
+					hash.Add(monitor.Handle);
+					hash.Add(left);
+					hash.Add(top);
 					hash.Add(mode.Width);
 					hash.Add(mode.Height);
 					hash.Add(mode.RefreshRate);
 				}
 
-				hash.Add(at.NativeHandle);
+				hash.Add(at.Handle);
 				hash.Add(location.X);
 				hash.Add(location.Y);
 				hash.Add(size.X);
@@ -1009,28 +1009,28 @@ namespace LELEngine.Editor
 
 				displayWritten = true;
 				displaySignature = signature;
-				IntPtr primary = Glfw.PrimaryMonitor.NativeHandle;
+				GlfwMonitor primary = Glfw.GetPrimaryMonitor();
 				var list = new SessionDisplayEvent.Monitor[monitors.Length];
 				for (int i = 0; i < monitors.Length; i++)
 				{
-					GlfwVidMode mode = monitors[i].VideoMode;
-					Brutal.Numerics.int2 origin = monitors[i].Position;
+					GlfwVidMode mode = Glfw.GetVideoMode(monitors[i]);
+					Glfw.GetMonitorPos(monitors[i], out int left, out int top);
 					list[i] = new SessionDisplayEvent.Monitor
 					{
-						Name = monitors[i].Name,
-						X = origin.X,
-						Y = origin.Y,
+						Name = Glfw.GetMonitorName(monitors[i]),
+						X = left,
+						Y = top,
 						Width = mode.Width,
 						Height = mode.Height,
 						RefreshHz = mode.RefreshRate,
-						Primary = monitors[i].NativeHandle == primary
+						Primary = monitors[i] == primary
 					};
 				}
 
 				Add(new SessionDisplayEvent
 				{
 					Monitors = list,
-					WindowMonitor = at.NativeHandle != IntPtr.Zero ? at.Name : null,
+					WindowMonitor = !at.IsNull ? Glfw.GetMonitorName(at) : null,
 					WindowMonitorDevice = display.MonitorDevice,
 					WindowX = location.X,
 					WindowY = location.Y,

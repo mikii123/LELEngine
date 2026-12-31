@@ -1,5 +1,5 @@
 using System;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -292,86 +292,86 @@ namespace LELEngine.Graphics.Vulkan
 					case Op.BindPipeline:
 					{
 						BindPipelineArgs* args = (BindPipelineArgs*)body;
-						vk->vkCmdBindPipeline.Invoke(commands, args->Point, args->Pipeline);
+						vk->vkCmdBindPipeline(commands, args->Point, args->Pipeline);
 						break;
 					}
 					case Op.BindDescriptorSet:
 					{
 						BindSetArgs* args = (BindSetArgs*)body;
 						VkDescriptorSet set = args->Set;
-						vk->vkCmdBindDescriptorSets.Invoke(commands, args->Point, args->Layout, 0, 1, &set, args->Count, args->Offsets);
+						vk->vkCmdBindDescriptorSets(commands, args->Point, args->Layout, 0, 1, &set, args->Count, args->Offsets);
 						break;
 					}
 					case Op.PushConstants:
 					{
 						PushArgs* args = (PushArgs*)body;
-						vk->vkCmdPushConstants.Invoke(commands, args->Layout, args->Stages, 0, args->Size, args + 1);
+						vk->vkCmdPushConstants(commands, args->Layout, args->Stages, 0, args->Size, args + 1);
 						break;
 					}
 					case Op.BindVertexBuffer:
 					{
 						BufferArgs* args = (BufferArgs*)body;
 						VkBuffer buffer = args->Buffer;
-						Brutal.ByteSize64 offset = (Brutal.ByteSize64)(ulong)args->Offset;
-						vk->vkCmdBindVertexBuffers.Invoke(commands, args->A, 1, &buffer, &offset);
+						ulong offset = (ulong)args->Offset;
+						vk->vkCmdBindVertexBuffers(commands, args->A, 1, &buffer, &offset);
 						break;
 					}
 					case Op.BindIndexBuffer:
 					{
 						BufferArgs* args = (BufferArgs*)body;
-						vk->vkCmdBindIndexBuffer.Invoke(commands, args->Buffer, default, (VkIndexType)args->A);
+						vk->vkCmdBindIndexBuffer(commands, args->Buffer, default, (VkIndexType)args->A);
 						break;
 					}
 					case Op.SetState:
 						ReplayState(commands, (StateArgs*)body);
 						break;
 					case Op.SetViewport:
-						vk->vkCmdSetViewportWithCount.Invoke(commands, 1, (VkViewport*)body);
+						vk->vkCmdSetViewportWithCount(commands, 1, (VkViewport*)body);
 						break;
 					case Op.SetScissor:
-						vk->vkCmdSetScissorWithCount.Invoke(commands, 1, (VkRect2D*)body);
+						vk->vkCmdSetScissorWithCount(commands, 1, (VkRect2D*)body);
 						break;
 					case Op.Draw:
 					{
 						int* args = (int*)body;
-						vk->vkCmdDraw.Invoke(commands, args[0], args[1], args[2], args[3]);
+						vk->vkCmdDraw(commands, args[0], args[1], args[2], args[3]);
 						break;
 					}
 					case Op.DrawIndexed:
 					{
 						int* args = (int*)body;
-						vk->vkCmdDrawIndexed.Invoke(commands, args[0], args[1], args[2], args[3], args[4]);
+						vk->vkCmdDrawIndexed(commands, args[0], args[1], args[2], args[3], args[4]);
 						break;
 					}
 					case Op.DrawIndirect:
 					{
 						BufferArgs* args = (BufferArgs*)body;
-						vk->vkCmdDrawIndirect.Invoke(commands, args->Buffer, (Brutal.ByteSize64)(ulong)args->Offset, args->A, args->B);
+						vk->vkCmdDrawIndirect(commands, args->Buffer, (ulong)args->Offset, args->A, args->B);
 						break;
 					}
 					case Op.DrawIndexedIndirect:
 					{
 						BufferArgs* args = (BufferArgs*)body;
-						vk->vkCmdDrawIndexedIndirect.Invoke(commands, args->Buffer, (Brutal.ByteSize64)(ulong)args->Offset, args->A, args->B);
+						vk->vkCmdDrawIndexedIndirect(commands, args->Buffer, (ulong)args->Offset, args->A, args->B);
 						break;
 					}
 					case Op.DrawIndexedIndirectCount:
 					{
 						CountArgs* args = (CountArgs*)body;
-						vk->vkCmdDrawIndexedIndirectCount.Invoke(commands, args->Buffer, (Brutal.ByteSize64)(ulong)args->Offset, args->Counts, (Brutal.ByteSize64)(ulong)args->CountOffset,
+						vk->vkCmdDrawIndexedIndirectCount(commands, args->Buffer, (ulong)args->Offset, args->Counts, (ulong)args->CountOffset,
 							args->MaxDrawCount, args->Stride);
 						break;
 					}
 					case Op.Dispatch:
 					{
 						int* args = (int*)body;
-						vk->vkCmdDispatch.Invoke(commands, args[0], args[1], args[2]);
+						vk->vkCmdDispatch(commands, args[0], args[1], args[2]);
 						break;
 					}
 					case Op.DispatchIndirect:
 					{
 						BufferArgs* args = (BufferArgs*)body;
-						vk->vkCmdDispatchIndirect.Invoke(commands, args->Buffer, (Brutal.ByteSize64)(ulong)args->Offset);
+						vk->vkCmdDispatchIndirect(commands, args->Buffer, (ulong)args->Offset);
 						break;
 					}
 					case Op.BeginRendering:
@@ -385,16 +385,16 @@ namespace LELEngine.Graphics.Vulkan
 							ColorAttachments = (VkRenderingAttachmentInfo*)(args + 1),
 							DepthAttachment = args->HasDepth != 0 ? &args->Depth : null
 						};
-						vk->vkCmdBeginRendering.Invoke(commands, &info);
+						vk->vkCmdBeginRendering(commands, &info);
 						break;
 					}
 					case Op.EndRendering:
-						vk->vkCmdEndRendering.Invoke(commands);
+						vk->vkCmdEndRendering(commands);
 						break;
 					case Op.ClearAttachment:
 					{
 						ClearArgs* args = (ClearArgs*)body;
-						vk->vkCmdClearAttachments.Invoke(commands, 1, &args->Clear, 1, &args->Rect);
+						vk->vkCmdClearAttachments(commands, 1, &args->Clear, 1, &args->Rect);
 						break;
 					}
 					case Op.PipelineBarrier:
@@ -407,49 +407,49 @@ namespace LELEngine.Graphics.Vulkan
 							ImageMemoryBarrierCount = args->ImageCount,
 							ImageMemoryBarriers = (VkImageMemoryBarrier2*)(args + 1)
 						};
-						vk->vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+						vk->vkCmdPipelineBarrier2(commands, &dependency);
 						break;
 					}
 					case Op.CopyBuffer:
 					{
 						CopyBufferArgs* args = (CopyBufferArgs*)body;
-						vk->vkCmdCopyBuffer.Invoke(commands, args->Source, args->Destination, 1, &args->Region);
+						vk->vkCmdCopyBuffer(commands, args->Source, args->Destination, 1, &args->Region);
 						break;
 					}
 					case Op.CopyImage:
 					{
 						CopyImageArgs* args = (CopyImageArgs*)body;
-						vk->vkCmdCopyImage.Invoke(commands, args->Source, args->SourceLayout, args->Destination, args->DestinationLayout, 1, &args->Region);
+						vk->vkCmdCopyImage(commands, args->Source, args->SourceLayout, args->Destination, args->DestinationLayout, 1, &args->Region);
 						break;
 					}
 					case Op.BlitImage:
 					{
 						BlitArgs* args = (BlitArgs*)body;
-						vk->vkCmdBlitImage.Invoke(commands, args->Source, args->SourceLayout, args->Destination, args->DestinationLayout, 1, &args->Region, args->Filter);
+						vk->vkCmdBlitImage(commands, args->Source, args->SourceLayout, args->Destination, args->DestinationLayout, 1, &args->Region, args->Filter);
 						break;
 					}
 					case Op.ClearColorImage:
 					{
 						ClearImageArgs* args = (ClearImageArgs*)body;
-						vk->vkCmdClearColorImage.Invoke(commands, args->Image, args->Layout, (VkClearColorValue*)args->Value, 1, &args->Range);
+						vk->vkCmdClearColorImage(commands, args->Image, args->Layout, (VkClearColorValue*)args->Value, 1, &args->Range);
 						break;
 					}
 					case Op.ClearDepthImage:
 					{
 						ClearImageArgs* args = (ClearImageArgs*)body;
-						vk->vkCmdClearDepthStencilImage.Invoke(commands, args->Image, args->Layout, (VkClearDepthStencilValue*)args->Value, 1, &args->Range);
+						vk->vkCmdClearDepthStencilImage(commands, args->Image, args->Layout, (VkClearDepthStencilValue*)args->Value, 1, &args->Range);
 						break;
 					}
 					case Op.CopyImageToBuffer:
 					{
 						ImageBufferArgs* args = (ImageBufferArgs*)body;
-						vk->vkCmdCopyImageToBuffer.Invoke(commands, args->Image, args->Layout, args->Buffer, 1, &args->Region);
+						vk->vkCmdCopyImageToBuffer(commands, args->Image, args->Layout, args->Buffer, 1, &args->Region);
 						break;
 					}
 					case Op.WriteTimestamp:
 					{
 						TimestampArgs* args = (TimestampArgs*)body;
-						vk->vkCmdWriteTimestamp2.Invoke(commands, args->Stage, args->Pool, args->Query);
+						vk->vkCmdWriteTimestamp2(commands, args->Stage, args->Pool, args->Query);
 						break;
 					}
 					default:
@@ -463,25 +463,25 @@ namespace LELEngine.Graphics.Vulkan
 			switch (args->Kind)
 			{
 				case StateKind.CullMode:
-					vk->vkCmdSetCullMode.Invoke(commands, (VkCullModeFlags)args->Value);
+					vk->vkCmdSetCullMode(commands, (VkCullModeFlags)args->Value);
 					break;
 				case StateKind.DepthTest:
-					vk->vkCmdSetDepthTestEnable.Invoke(commands, args->Value != 0);
+					vk->vkCmdSetDepthTestEnable(commands, args->Value != 0);
 					break;
 				case StateKind.DepthWrite:
-					vk->vkCmdSetDepthWriteEnable.Invoke(commands, args->Value != 0);
+					vk->vkCmdSetDepthWriteEnable(commands, args->Value != 0);
 					break;
 				case StateKind.DepthCompare:
-					vk->vkCmdSetDepthCompareOp.Invoke(commands, (VkCompareOp)args->Value);
+					vk->vkCmdSetDepthCompareOp(commands, (VkCompareOp)args->Value);
 					break;
 				case StateKind.DepthBiasEnable:
-					vk->vkCmdSetDepthBiasEnable.Invoke(commands, args->Value != 0);
+					vk->vkCmdSetDepthBiasEnable(commands, args->Value != 0);
 					break;
 				case StateKind.DepthBias:
-					vk->vkCmdSetDepthBias.Invoke(commands, args->A, 0f, args->B);
+					vk->vkCmdSetDepthBias(commands, args->A, 0f, args->B);
 					break;
 				default:
-					vk->vkCmdSetPrimitiveTopology.Invoke(commands, (VkPrimitiveTopology)args->Value);
+					vk->vkCmdSetPrimitiveTopology(commands, (VkPrimitiveTopology)args->Value);
 					break;
 			}
 		}

@@ -1,0 +1,14 @@
+{
+  "vk.xml": {
+    "source": "Vulkan-Headers",
+    "version": "vulkan-sdk-1.4.370.0",
+    "url": "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/vulkan-sdk-1.4.370.0/registry/vk.xml",
+    "sha256": "c063bcdbd06e9df7285044913bee4ac1588246141ababe7dec7028e89aa68b09"
+  },
+  "gl.xml": {
+    "source": "OpenGL-Registry",
+    "version": "commit 6af574a14089ccfee87efe230ebcdd8742859813",
+    "url": "https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/6af574a14089ccfee87efe230ebcdd8742859813/xml/gl.xml",
+    "sha256": "b9ca2cfa5c676e901c20d34af3407f1687cde0f1336a5ff7a8974d04c7494ad3"
+  }
+}

@@ -2,16 +2,17 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
-using Brutal.GlfwApi;
-using Brutal.Numerics;
+using System.Runtime.InteropServices;
+using LELEngine.Interop.Glfw;
 using LELEngine.Mathematics;
 
 namespace LELEngine.Windowing
 {
 	/// <summary>
-	///     A window of the desktop with its input and, unless made for Vulkan, its OpenGL context: the BRUTAL
-	///     framework's GLFW window (<see cref="Handle" />) with events, input state and window states on top.
+	///     A window of the desktop with its input and, unless made for Vulkan, its OpenGL context: a GLFW window
+	///     (<see cref="Handle" />) with events, input state and window states on top.
 	///     Windows are created, read and destroyed on the main thread; a context may be handed to another thread.
 	/// </summary>
 	public class NativeWindow : IDisposable
@@ -50,14 +51,14 @@ namespace LELEngine.Windowing
 		private WindowBorder windowBorder;
 		private bool disposed;
 
-		/// <summary>The BRUTAL framework's window.</summary>
-		public GlfwWindow Handle { get; private set; }
+		/// <summary>GLFW's window; null once this one is disposed.</summary>
+		internal GlfwWindow Handle { get; private set; }
 
 		/// <summary>The native GLFW window (GLFWwindow*).</summary>
-		public IntPtr WindowPtr => Handle != null ? Handle.NativeHandle : IntPtr.Zero;
+		public IntPtr WindowPtr => Handle.Handle;
 
 		/// <summary>The window's Win32 handle (HWND); zero on other systems.</summary>
-		public IntPtr Win32Window => Handle != null && OperatingSystem.IsWindows() ? Glfw.PInvoke.GetWin32Window(Handle) : IntPtr.Zero;
+		public IntPtr Win32Window => !Handle.IsNull && OperatingSystem.IsWindows() ? Glfw.GetWin32Window(Handle) : IntPtr.Zero;
 
 		public KeyboardState KeyboardState { get; } = new KeyboardState();
 		public MouseState MouseState { get; } = new MouseState();
@@ -125,15 +126,15 @@ namespace LELEngine.Windowing
 			bool vulkan = drawn && Graphics.GraphicsDevice.CurrentApi == Graphics.GraphicsApi.Vulkan;
 			if (!drawn || vulkan)
 			{
-				Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.Constants.GLFW_NO_API);
+				Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.NoApi);
 			}
 			else if (settings.API == ContextAPI.OpenGLES)
 			{
-				Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.Constants.GLFW_OPENGL_ES_API);
+				Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.OpenGLESApi);
 			}
 			else
 			{
-				Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.Constants.GLFW_OPENGL_API);
+				Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.OpenGLApi);
 			}
 
 			Glfw.WindowHint(GlfwWindowHint.ContextVersionMajor, settings.APIVersion.Major);
@@ -142,25 +143,25 @@ namespace LELEngine.Windowing
 			Flags = settings.Flags;
 			if ((settings.Flags & ContextFlags.ForwardCompatible) != 0)
 			{
-				Glfw.WindowHint(GlfwWindowHint.OpenGlForwardCompat, 1);
+				Glfw.WindowHint(GlfwWindowHint.OpenGLForwardCompat, 1);
 			}
 
 			if ((settings.Flags & ContextFlags.Debug) != 0)
 			{
-				Glfw.WindowHint(GlfwWindowHint.OpenGlDebugContext, 1);
+				Glfw.WindowHint(GlfwWindowHint.OpenGLDebugContext, 1);
 			}
 
 			Profile = settings.Profile;
 			switch (settings.Profile)
 			{
 				case ContextProfile.Any:
-					Glfw.WindowHint(GlfwWindowHint.OpenGlProfile, Glfw.Constants.GLFW_OPENGL_ANY_PROFILE);
+					Glfw.WindowHint(GlfwWindowHint.OpenGLProfile, Glfw.OpenGLAnyProfile);
 					break;
 				case ContextProfile.Compatability:
-					Glfw.WindowHint(GlfwWindowHint.OpenGlProfile, Glfw.Constants.GLFW_OPENGL_COMPAT_PROFILE);
+					Glfw.WindowHint(GlfwWindowHint.OpenGLProfile, Glfw.OpenGLCompatProfile);
 					break;
 				default:
-					Glfw.WindowHint(GlfwWindowHint.OpenGlProfile, Glfw.Constants.GLFW_OPENGL_CORE_PROFILE);
+					Glfw.WindowHint(GlfwWindowHint.OpenGLProfile, Glfw.OpenGLCoreProfile);
 					break;
 			}
 
@@ -174,9 +175,9 @@ namespace LELEngine.Windowing
 
 			// No monitor (a remote session disconnected): GLFW's own defaults, and a window that cannot be fullscreen.
 			// Asking a missing monitor for its mode is an access violation, which nothing catches.
-			GlfwMonitor monitor = Glfw.PrimaryMonitor;
-			bool display = !monitor.IsNull();
-			GlfwVidMode mode = display ? monitor.VideoMode : default;
+			GlfwMonitor monitor = Glfw.GetPrimaryMonitor();
+			bool display = !monitor.IsNull;
+			GlfwVidMode mode = display ? Glfw.GetVideoMode(monitor) : default;
 			if (display)
 			{
 				Glfw.WindowHint(GlfwWindowHint.RedBits, mode.RedBits);
@@ -194,19 +195,19 @@ namespace LELEngine.Windowing
 			cachedClientSize = settings.ClientSize;
 
 			// Vulkan shares nothing at the window's level: every window of the process draws with the one device.
-			GlfwWindow share = vulkan ? null : settings.SharedContext?.Window;
+			GlfwWindow share = vulkan ? default : settings.SharedContext?.Window ?? default;
 			if (settings.WindowState == WindowState.Fullscreen && isVisible && display)
 			{
 				windowState = WindowState.Fullscreen;
-				Handle = Glfw.CreateWindow(new GlfwWindow.CreateInfo { Title = title, Size = new int2(mode.Width, mode.Height), Monitor = monitor, Share = share });
+				Handle = Glfw.CreateWindow(mode.Width, mode.Height, title, monitor, share);
 			}
 			else
 			{
-				Handle = Glfw.CreateWindow(new GlfwWindow.CreateInfo { Title = title, Size = new int2(settings.ClientSize.X, settings.ClientSize.Y), Share = share });
+				Handle = Glfw.CreateWindow(settings.ClientSize.X, settings.ClientSize.Y, title, default, share);
 			}
 
 			Exists = true;
-			windows[Handle.NativeHandle] = this;
+			windows[WindowPtr] = this;
 			if (drawn)
 			{
 				// The graphics device starts with the process's first window that draws; the window's context is
@@ -219,8 +220,9 @@ namespace LELEngine.Windowing
 				{
 					// No window is left behind: the caller may make it again for another graphics API.
 					disposed = true;
-					windows.TryRemove(Handle.NativeHandle, out _);
-					Handle.Dispose();
+					windows.TryRemove(WindowPtr, out _);
+					Glfw.DestroyWindow(Handle);
+					Handle = default;
 					Exists = false;
 					GC.SuppressFinalize(this);
 					throw;
@@ -236,7 +238,7 @@ namespace LELEngine.Windowing
 			}
 
 			// The lock keys' state arrives with the key events' modifiers.
-			Handle.SetInputMode(GlfwInputMode.LockKeyMods, 1);
+			Glfw.SetInputMode(Handle, GlfwInputMode.LockKeyMods, 1);
 			RegisterCallbacks();
 
 			isFocused = settings.StartFocused;
@@ -257,10 +259,10 @@ namespace LELEngine.Windowing
 				Location = settings.Location.Value;
 			}
 
-			Glfw.PInvoke.GetCursorPos(Handle, out double mouseX, out double mouseY);
+			Glfw.GetCursorPos(Handle, out double mouseX, out double mouseY);
 			lastReportedMousePosition = new Vector2((float)mouseX, (float)mouseY);
 			MouseState.Position = lastReportedMousePosition;
-			isFocused = Handle.GetAttribute(GlfwWindowAttribute.Focused) != 0;
+			isFocused = Glfw.GetWindowAttrib(Handle, GlfwWindowAttrib.Focused) != 0;
 
 			if (Context != null)
 			{
@@ -273,7 +275,7 @@ namespace LELEngine.Windowing
 		public Vector2 MousePosition
 		{
 			get => lastReportedMousePosition;
-			set => Glfw.PInvoke.SetCursorPos(Handle, value.X, value.Y);
+			set => Glfw.SetCursorPos(Handle, value.X, value.Y);
 		}
 
 		public bool IsAnyKeyDown => KeyboardState.IsAnyKeyDown;
@@ -314,8 +316,8 @@ namespace LELEngine.Windowing
 
 		public string ClipboardString
 		{
-			get => Glfw.Clipboard;
-			set => Glfw.Clipboard = value ?? string.Empty;
+			get => Glfw.GetClipboardString();
+			set => Glfw.SetClipboardString(value ?? string.Empty);
 		}
 
 		public string Title
@@ -323,7 +325,7 @@ namespace LELEngine.Windowing
 			get => title;
 			set
 			{
-				Glfw.PInvoke.SetWindowTitle(Handle, value);
+				Glfw.SetWindowTitle(Handle, value);
 				title = value;
 			}
 		}
@@ -342,18 +344,18 @@ namespace LELEngine.Windowing
 					isVisible = value;
 					if (isVisible)
 					{
-						Glfw.PInvoke.ShowWindow(Handle);
+						Glfw.ShowWindow(Handle);
 					}
 					else
 					{
-						Glfw.PInvoke.HideWindow(Handle);
+						Glfw.HideWindow(Handle);
 					}
 				}
 			}
 		}
 
 		/// <summary>The window was asked to close and its loop will end.</summary>
-		public bool IsExiting => Glfw.PInvoke.WindowShouldClose(Handle) != 0;
+		public bool IsExiting => Glfw.WindowShouldClose(Handle);
 
 		public WindowState WindowState
 		{
@@ -362,7 +364,7 @@ namespace LELEngine.Windowing
 			{
 				// No monitor (a remote session disconnected): the window stays as it is, as it is never made fullscreen.
 				// Going on threw past the state already set, which then said fullscreen for a window that was not.
-				if (value == WindowState.Fullscreen && windowState != WindowState.Fullscreen && Glfw.PrimaryMonitor.IsNull())
+				if (value == WindowState.Fullscreen && windowState != WindowState.Fullscreen && Glfw.GetPrimaryMonitor().IsNull)
 				{
 					return;
 				}
@@ -373,19 +375,19 @@ namespace LELEngine.Windowing
 
 				if (previous == WindowState.Fullscreen && value != WindowState.Fullscreen)
 				{
-					Glfw.PInvoke.SetWindowMonitor(Handle, default, cachedLocation.X, cachedLocation.Y, cachedClientSize.X, cachedClientSize.Y, Glfw.Constants.GLFW_DONT_CARE);
+					Glfw.SetWindowMonitor(Handle, default, cachedLocation.X, cachedLocation.Y, cachedClientSize.X, cachedClientSize.Y, Glfw.DontCare);
 				}
 
 				switch (value)
 				{
 					case WindowState.Normal:
-						Handle.Restore();
+						Glfw.RestoreWindow(Handle);
 						break;
 					case WindowState.Minimized:
-						Handle.Iconify();
+						Glfw.IconifyWindow(Handle);
 						break;
 					case WindowState.Maximized:
-						Handle.Maximize();
+						Glfw.MaximizeWindow(Handle);
 						break;
 					case WindowState.Fullscreen:
 						if (previous != WindowState.Fullscreen)
@@ -395,8 +397,8 @@ namespace LELEngine.Windowing
 						}
 
 						GlfwMonitor monitor = CurrentMonitor.Handle;
-						GlfwVidMode mode = monitor.VideoMode;
-						Glfw.PInvoke.SetWindowMonitor(Handle, monitor, 0, 0, mode.Width, mode.Height, mode.RefreshRate);
+						GlfwVidMode mode = Glfw.GetVideoMode(monitor);
+						Glfw.SetWindowMonitor(Handle, monitor, 0, 0, mode.Width, mode.Height, mode.RefreshRate);
 						break;
 				}
 			}
@@ -412,15 +414,15 @@ namespace LELEngine.Windowing
 				switch (value)
 				{
 					case WindowBorder.Hidden:
-						Handle.SetAttribute(GlfwWindowAttribute.Decorated, 0);
+						Glfw.SetWindowAttrib(Handle, GlfwWindowAttrib.Decorated, 0);
 						break;
 					case WindowBorder.Resizable:
-						Handle.SetAttribute(GlfwWindowAttribute.Decorated, 1);
-						Handle.SetAttribute(GlfwWindowAttribute.Resizable, 1);
+						Glfw.SetWindowAttrib(Handle, GlfwWindowAttrib.Decorated, 1);
+						Glfw.SetWindowAttrib(Handle, GlfwWindowAttrib.Resizable, 1);
 						break;
 					case WindowBorder.Fixed:
-						Handle.SetAttribute(GlfwWindowAttribute.Decorated, 1);
-						Handle.SetAttribute(GlfwWindowAttribute.Resizable, 0);
+						Glfw.SetWindowAttrib(Handle, GlfwWindowAttrib.Decorated, 1);
+						Glfw.SetWindowAttrib(Handle, GlfwWindowAttrib.Resizable, 0);
 						break;
 				}
 
@@ -436,14 +438,14 @@ namespace LELEngine.Windowing
 		{
 			get
 			{
-				Handle.GetWindowFrameSize(out int left, out int top, out _, out _);
-				Glfw.PInvoke.GetWindowPos(Handle, out int x, out int y);
+				Glfw.GetWindowFrameSize(Handle, out int left, out int top, out _, out _);
+				Glfw.GetWindowPos(Handle, out int x, out int y);
 				return new Vector2i(x - left, y - top);
 			}
 			set
 			{
-				Handle.GetWindowFrameSize(out int left, out int top, out _, out _);
-				Glfw.PInvoke.SetWindowPos(Handle, value.X + left, value.Y + top);
+				Glfw.GetWindowFrameSize(Handle, out int left, out int top, out _, out _);
+				Glfw.SetWindowPos(Handle, value.X + left, value.Y + top);
 			}
 		}
 
@@ -452,10 +454,10 @@ namespace LELEngine.Windowing
 		{
 			get
 			{
-				Glfw.PInvoke.GetWindowPos(Handle, out int x, out int y);
+				Glfw.GetWindowPos(Handle, out int x, out int y);
 				return new Vector2i(x, y);
 			}
-			set => Glfw.PInvoke.SetWindowPos(Handle, value.X, value.Y);
+			set => Glfw.SetWindowPos(Handle, value.X, value.Y);
 		}
 
 		/// <summary>The window's size with its frame.</summary>
@@ -463,14 +465,14 @@ namespace LELEngine.Windowing
 		{
 			get
 			{
-				Handle.GetWindowFrameSize(out int left, out int top, out int right, out int bottom);
-				Glfw.PInvoke.GetWindowSize(Handle, out int width, out int height);
+				Glfw.GetWindowFrameSize(Handle, out int left, out int top, out int right, out int bottom);
+				Glfw.GetWindowSize(Handle, out int width, out int height);
 				return new Vector2i(width + left + right, height + top + bottom);
 			}
 			set
 			{
-				Handle.GetWindowFrameSize(out int left, out int top, out int right, out int bottom);
-				Glfw.PInvoke.SetWindowSize(Handle, Math.Max(value.X - left - right, 0), Math.Max(value.Y - top - bottom, 0));
+				Glfw.GetWindowFrameSize(Handle, out int left, out int top, out int right, out int bottom);
+				Glfw.SetWindowSize(Handle, Math.Max(value.X - left - right, 0), Math.Max(value.Y - top - bottom, 0));
 			}
 		}
 
@@ -479,10 +481,10 @@ namespace LELEngine.Windowing
 		{
 			get
 			{
-				Glfw.PInvoke.GetWindowSize(Handle, out int width, out int height);
+				Glfw.GetWindowSize(Handle, out int width, out int height);
 				return new Vector2i(width, height);
 			}
-			set => Glfw.PInvoke.SetWindowSize(Handle, value.X, value.Y);
+			set => Glfw.SetWindowSize(Handle, value.X, value.Y);
 		}
 
 		/// <summary>The size of the window's content in pixels (what is drawn into).</summary>
@@ -490,7 +492,7 @@ namespace LELEngine.Windowing
 		{
 			get
 			{
-				Glfw.PInvoke.GetFramebufferSize(Handle, out int width, out int height);
+				Glfw.GetFramebufferSize(Handle, out int width, out int height);
 				return new Vector2i(width, height);
 			}
 		}
@@ -523,12 +525,12 @@ namespace LELEngine.Windowing
 				cursor = value;
 				GlfwCursor old = glfwCursor;
 				// The default cursor is no cursor object: GLFW shows the system's arrow.
-				glfwCursor = ReferenceEquals(value, MouseCursor.Default) ? default : Glfw.CreateCursor(value.ToGlfw());
-				Handle.SetCursor(glfwCursor);
-				if (!old.IsNull())
+				glfwCursor = ReferenceEquals(value, MouseCursor.Default) ? default : Glfw.CreateStandardCursor(value.ToGlfw());
+				Glfw.SetCursor(Handle, glfwCursor);
+				if (!old.IsNull)
 				{
 					// After the new one is set, so that the system's cursor does not show in between.
-					old.Dispose();
+					Glfw.DestroyCursor(old);
 				}
 			}
 		}
@@ -537,7 +539,7 @@ namespace LELEngine.Windowing
 		{
 			get
 			{
-				switch ((GlfwCursorMode)Handle.GetInputMode(GlfwInputMode.Cursor))
+				switch ((GlfwCursorMode)Glfw.GetInputMode(Handle, GlfwInputMode.Cursor))
 				{
 					case GlfwCursorMode.Hidden: return CursorState.Hidden;
 					case GlfwCursorMode.Disabled: return CursorState.Grabbed;
@@ -564,7 +566,7 @@ namespace LELEngine.Windowing
 						break;
 				}
 
-				Handle.SetInputMode(GlfwInputMode.Cursor, (int)mode);
+				Glfw.SetInputMode(Handle, GlfwInputMode.Cursor, (int)mode);
 			}
 		}
 
@@ -574,7 +576,7 @@ namespace LELEngine.Windowing
 
 		public void Focus()
 		{
-			Handle.Focus();
+			Glfw.FocusWindow(Handle);
 		}
 
 		/// <summary>Asks the window to close: <see cref="Closing" /> may refuse.</summary>
@@ -584,7 +586,7 @@ namespace LELEngine.Windowing
 			OnClosing(e);
 			if (!e.Cancel)
 			{
-				Glfw.PInvoke.SetWindowShouldClose(Handle, 1);
+				Glfw.SetWindowShouldClose(Handle, true);
 			}
 		}
 
@@ -694,11 +696,19 @@ namespace LELEngine.Windowing
 			}
 
 			disposed = true;
-			if (Handle != null)
+			if (!Handle.IsNull)
 			{
-				windows.TryRemove(Handle.NativeHandle, out _);
+				windows.TryRemove(WindowPtr, out _);
 				Context?.Dispose();
-				Handle.Dispose();
+				Glfw.DestroyWindow(Handle);
+				Handle = default;
+				Context?.ForgetWindow();
+				if (self.IsAllocated)
+				{
+					// No callback comes for a destroyed window.
+					self.Free();
+				}
+
 				Exists = false;
 			}
 
@@ -808,175 +818,311 @@ namespace LELEngine.Windowing
 
 		private WindowState StateFromGlfw()
 		{
-			if (Handle.GetAttribute(GlfwWindowAttribute.Iconified) != 0)
+			if (Glfw.GetWindowAttrib(Handle, GlfwWindowAttrib.Iconified) != 0)
 			{
 				return WindowState.Minimized;
 			}
 
-			if (Handle.GetAttribute(GlfwWindowAttribute.Maximized) != 0)
+			if (Glfw.GetWindowAttrib(Handle, GlfwWindowAttrib.Maximized) != 0)
 			{
 				return WindowState.Maximized;
 			}
 
-			return Glfw.PInvoke.GetWindowMonitor(Handle).IsNull() ? WindowState.Normal : WindowState.Fullscreen;
+			return Glfw.GetWindowMonitor(Handle).IsNull ? WindowState.Normal : WindowState.Fullscreen;
 		}
 
-		private void RegisterCallbacks()
+		// This window for GLFW's callbacks (the native window's user pointer), until the native window is destroyed.
+		private GCHandle self;
+
+		private unsafe void RegisterCallbacks()
 		{
-			Handle.OnPosition += (_, position) => Guarded(() => OnMove(new WindowPositionEventArgs(position.X, position.Y)));
-			Handle.OnSize += (_, size) => Guarded(() => OnResize(new ResizeEventArgs(size.X, size.Y)));
-			Handle.OnFramebufferSize += (_, size) => Guarded(() => OnFramebufferResize(new FramebufferResizeEventArgs(size.X, size.Y)));
-			Handle.OnRefresh += _ => Guarded(OnRefresh);
-			Handle.OnFocus += (_, focus) => Guarded(() => OnFocusedChanged(new FocusedChangedEventArgs((int)focus != 0)));
-			Handle.OnIconify += (_, iconify) => Guarded(() => OnMinimized(new MinimizedEventArgs((int)iconify != 0)));
-			Handle.OnMaximize += (_, maximize) => Guarded(() => OnMaximized(new MaximizedEventArgs((int)maximize != 0)));
-			Handle.OnClose += _ => Guarded(() =>
+			self = GCHandle.Alloc(this);
+			Glfw.SetWindowUserPointer(Handle, GCHandle.ToIntPtr(self));
+			Glfw.SetWindowPosCallback(Handle, &OnGlfwPosition);
+			Glfw.SetWindowSizeCallback(Handle, &OnGlfwSize);
+			Glfw.SetFramebufferSizeCallback(Handle, &OnGlfwFramebufferSize);
+			Glfw.SetWindowRefreshCallback(Handle, &OnGlfwRefresh);
+			Glfw.SetWindowFocusCallback(Handle, &OnGlfwFocus);
+			Glfw.SetWindowIconifyCallback(Handle, &OnGlfwIconify);
+			Glfw.SetWindowMaximizeCallback(Handle, &OnGlfwMaximize);
+			Glfw.SetWindowCloseCallback(Handle, &OnGlfwClose);
+			Glfw.SetMouseButtonCallback(Handle, &OnGlfwMouseButton);
+			Glfw.SetCursorPosCallback(Handle, &OnGlfwCursorPosition);
+			Glfw.SetCursorEnterCallback(Handle, &OnGlfwCursorEnter);
+			Glfw.SetScrollCallback(Handle, &OnGlfwScroll);
+			Glfw.SetKeyCallback(Handle, &OnGlfwKey);
+			Glfw.SetCharCallback(Handle, &OnGlfwChar);
+			Glfw.SetDropCallback(Handle, &OnGlfwDrop);
+		}
+
+		private static NativeWindow Of(GlfwWindow window)
+		{
+			return (NativeWindow)GCHandle.FromIntPtr(Glfw.GetWindowUserPointer(window)).Target;
+		}
+
+		/// <summary>A callback's exception, for <see cref="RethrowCallbackExceptions" />: it cannot cross GLFW's frames.</summary>
+		private static void Keep(Exception exception)
+		{
+			callbackExceptions.Enqueue(ExceptionDispatchInfo.Capture(exception));
+		}
+
+		// GLFW's callbacks. Whatever a handler throws is caught in them.
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwPosition(GlfwWindow window, int x, int y)
+		{
+			try
 			{
+				Of(window).OnMove(new WindowPositionEventArgs(x, y));
+			}
+			catch (Exception exception)
+			{
+				Keep(exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwSize(GlfwWindow window, int width, int height)
+		{
+			try
+			{
+				Of(window).OnResize(new ResizeEventArgs(width, height));
+			}
+			catch (Exception exception)
+			{
+				Keep(exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwFramebufferSize(GlfwWindow window, int width, int height)
+		{
+			try
+			{
+				Of(window).OnFramebufferResize(new FramebufferResizeEventArgs(width, height));
+			}
+			catch (Exception exception)
+			{
+				Keep(exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwRefresh(GlfwWindow window)
+		{
+			try
+			{
+				Of(window).OnRefresh();
+			}
+			catch (Exception exception)
+			{
+				Keep(exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwFocus(GlfwWindow window, int focused)
+		{
+			try
+			{
+				Of(window).OnFocusedChanged(new FocusedChangedEventArgs(focused != 0));
+			}
+			catch (Exception exception)
+			{
+				Keep(exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwIconify(GlfwWindow window, int iconified)
+		{
+			try
+			{
+				Of(window).OnMinimized(new MinimizedEventArgs(iconified != 0));
+			}
+			catch (Exception exception)
+			{
+				Keep(exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwMaximize(GlfwWindow window, int maximized)
+		{
+			try
+			{
+				Of(window).OnMaximized(new MaximizedEventArgs(maximized != 0));
+			}
+			catch (Exception exception)
+			{
+				Keep(exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwClose(GlfwWindow window)
+		{
+			try
+			{
+				NativeWindow target = Of(window);
 				CancelEventArgs e = new CancelEventArgs();
-				OnClosing(e);
-				if (e.Cancel)
+				target.OnClosing(e);
+				if (e.Cancel && !target.Handle.IsNull)
 				{
-					Glfw.PInvoke.SetWindowShouldClose(Handle, 0);
+					Glfw.SetWindowShouldClose(window, false);
 				}
-			});
-			Handle.OnMouseButton += OnGlfwMouseButton;
-			Handle.OnCursorPos += OnGlfwCursorPosition;
-			Handle.OnCursorEnter += (_, entered) => Guarded(() =>
+			}
+			catch (Exception exception)
 			{
-				if (entered)
+				Keep(exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwMouseButton(GlfwWindow window, int button, int action, int mods)
+		{
+			try
+			{
+				NativeWindow target = Of(window);
+				MouseButton engineButton = (MouseButton)button;
+				MouseButtonEventArgs e = new MouseButtonEventArgs(engineButton, (InputAction)action, (KeyModifiers)mods);
+				if (e.Action == InputAction.Release)
 				{
-					OnMouseEnter();
+					target.MouseState[engineButton] = false;
+					target.OnMouseUp(e);
 				}
 				else
 				{
-					OnMouseLeave();
+					target.MouseState[engineButton] = true;
+					target.OnMouseDown(e);
 				}
-			});
-			Handle.OnScroll += OnGlfwScroll;
-			Handle.OnKey += OnGlfwKey;
-			// GLFW reports the drop's place as a mouse move right before the drop.
-			Handle.OnDrop += (_, _, paths) => Guarded(() => OnFileDrop(new FileDropEventArgs(paths, lastReportedMousePosition)));
-			RegisterCharCallback();
+			}
+			catch (Exception exception)
+			{
+				Keep(exception);
+			}
 		}
 
-		// Rooted: GLFW keeps only the native function pointer.
-		private GlfwCharUnmanagedCallback charCallback;
-
-		/// <summary>
-		///     Typed characters straight from GLFW: the framework's own character event narrows the code point to 16 bits,
-		///     which loses the characters past the basic plane (emoji, rare scripts).
-		/// </summary>
-		private unsafe void RegisterCharCallback()
-		{
-			charCallback = (_, codepoint) => OnGlfwChar(codepoint);
-			Glfw.PInvoke.SetCharCallback(Handle, charCallback);
-		}
-
-		private void OnGlfwMouseButton(GlfwWindow window, GlfwMouseButton button, GlfwButtonAction action, GlfwModifier mods)
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwCursorPosition(GlfwWindow window, double x, double y)
 		{
 			try
 			{
-				MouseButton engineButton = (MouseButton)(int)button;
-				MouseButtonEventArgs e = new MouseButtonEventArgs(engineButton, (InputAction)(int)action, (KeyModifiers)(int)mods);
-				if (action == GlfwButtonAction.Release)
+				NativeWindow target = Of(window);
+				Vector2 newPosition = new Vector2((float)x, (float)y);
+				Vector2 delta = newPosition - target.lastReportedMousePosition;
+				target.lastReportedMousePosition = newPosition;
+				target.OnMouseMove(new MouseMoveEventArgs(newPosition, delta));
+			}
+			catch (Exception exception)
+			{
+				Keep(exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwCursorEnter(GlfwWindow window, int entered)
+		{
+			try
+			{
+				NativeWindow target = Of(window);
+				if (entered != 0)
 				{
-					MouseState[engineButton] = false;
-					OnMouseUp(e);
+					target.OnMouseEnter();
 				}
 				else
 				{
-					MouseState[engineButton] = true;
-					OnMouseDown(e);
+					target.OnMouseLeave();
 				}
 			}
 			catch (Exception exception)
 			{
-				callbackExceptions.Enqueue(ExceptionDispatchInfo.Capture(exception));
+				Keep(exception);
 			}
 		}
 
-		private void OnGlfwCursorPosition(GlfwWindow window, double2 position)
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwScroll(GlfwWindow window, double x, double y)
 		{
 			try
 			{
-				Vector2 newPosition = new Vector2((float)position.X, (float)position.Y);
-				Vector2 delta = newPosition - lastReportedMousePosition;
-				lastReportedMousePosition = newPosition;
-				OnMouseMove(new MouseMoveEventArgs(newPosition, delta));
+				NativeWindow target = Of(window);
+				Vector2 scroll = new Vector2((float)x, (float)y);
+				target.MouseState.Scroll += scroll;
+				target.OnMouseWheel(new MouseWheelEventArgs(scroll));
 			}
 			catch (Exception exception)
 			{
-				callbackExceptions.Enqueue(ExceptionDispatchInfo.Capture(exception));
+				Keep(exception);
 			}
 		}
 
-		private void OnGlfwScroll(GlfwWindow window, double2 offset)
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwKey(GlfwWindow window, int key, int scanCode, int action, int mods)
 		{
 			try
 			{
-				Vector2 scroll = new Vector2((float)offset.X, (float)offset.Y);
-				MouseState.Scroll += scroll;
-				OnMouseWheel(new MouseWheelEventArgs(scroll));
-			}
-			catch (Exception exception)
-			{
-				callbackExceptions.Enqueue(ExceptionDispatchInfo.Capture(exception));
-			}
-		}
-
-		private void OnGlfwKey(GlfwWindow window, GlfwKey key, int scanCode, GlfwKeyAction action, GlfwModifier mods)
-		{
-			try
-			{
-				Keys engineKey = (Keys)(int)key;
-				KeyboardKeyEventArgs e = new KeyboardKeyEventArgs(engineKey, scanCode, (KeyModifiers)(int)mods, action == GlfwKeyAction.Repeat);
+				NativeWindow target = Of(window);
+				Keys engineKey = (Keys)key;
+				KeyboardKeyEventArgs e = new KeyboardKeyEventArgs(engineKey, scanCode, (KeyModifiers)mods, action == (int)InputAction.Repeat);
 				bool known = engineKey != Keys.Unknown && (int)engineKey <= (int)Keys.LastKey;
-				if (action == GlfwKeyAction.Release)
+				if (action == (int)InputAction.Release)
 				{
 					if (known)
 					{
-						KeyboardState.SetKeyState(engineKey, false);
+						target.KeyboardState.SetKeyState(engineKey, false);
 					}
 
-					OnKeyUp(e);
+					target.OnKeyUp(e);
 				}
 				else
 				{
 					if (known)
 					{
-						KeyboardState.SetKeyState(engineKey, true);
+						target.KeyboardState.SetKeyState(engineKey, true);
 					}
 
-					OnKeyDown(e);
+					target.OnKeyDown(e);
 				}
 			}
 			catch (Exception exception)
 			{
-				callbackExceptions.Enqueue(ExceptionDispatchInfo.Capture(exception));
+				Keep(exception);
 			}
 		}
 
-		private void OnGlfwChar(uint codepoint)
+		/// <summary>A typed character: the whole code point, past the basic plane too (emoji, rare scripts).</summary>
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnGlfwChar(GlfwWindow window, uint codepoint)
 		{
 			try
 			{
-				OnTextInput(new TextInputEventArgs((int)codepoint));
+				Of(window).OnTextInput(new TextInputEventArgs((int)codepoint));
 			}
 			catch (Exception exception)
 			{
-				callbackExceptions.Enqueue(ExceptionDispatchInfo.Capture(exception));
+				Keep(exception);
 			}
 		}
 
-		private static void Guarded(Action action)
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static unsafe void OnGlfwDrop(GlfwWindow window, int count, byte** paths)
 		{
 			try
 			{
-				action();
+				NativeWindow target = Of(window);
+				string[] names = new string[count];
+				for (int i = 0; i < count; i++)
+				{
+					names[i] = Marshal.PtrToStringUTF8((IntPtr)paths[i]);
+				}
+
+				// GLFW reports the drop's place as a mouse move right before the drop.
+				target.OnFileDrop(new FileDropEventArgs(names, target.lastReportedMousePosition));
 			}
 			catch (Exception exception)
 			{
-				callbackExceptions.Enqueue(ExceptionDispatchInfo.Capture(exception));
+				Keep(exception);
 			}
 		}
 

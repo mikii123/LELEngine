@@ -1,8 +1,8 @@
 # LELEngine
 
 A C# game engine with a Unity-like workflow: GameObjects and components, prefabs and ScriptableObjects, an editor
-with scene and game views and play mode, and a standalone player for game builds. Built on .NET 10 and the BRUTAL
-framework (GLFW, OpenGL and Vulkan bindings); renders on OpenGL 4.3+ or Vulkan 1.3.
+with scene and game views and play mode, and a standalone player for game builds. Built on .NET 10 with its own
+bindings of GLFW, OpenGL and Vulkan; renders on OpenGL 4.3+ or Vulkan 1.3.
 
 ![The editor: hierarchy, scene view with a point light selected, inspector and project browser](docs/images/editor.png)
 
@@ -58,6 +58,8 @@ framework (GLFW, OpenGL and Vulkan bindings); renders on OpenGL 4.3+ or Vulkan 1
 | `LELEngine.TestFramework` | The games' unit test framework (`LELEngine.Testing`) |
 | `TestGame`, `TestGame.Scenes` | Test and measurement harness and its scenes |
 | `LELEngine.Benchmarks` | Headless benchmarks (`physics2d`, `physics2d-scene`) |
+| `LELEngine.BindingsGenerator` | Writes the Vulkan and OpenGL bindings from the Khronos registries |
+| `LELEngine.Natives` | Packages of the native libraries (GLFW, VMA, shaderc) and how they are built |
 
 ## Building and running
 

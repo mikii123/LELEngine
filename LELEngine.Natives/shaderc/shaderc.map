@@ -1,0 +1,2 @@
+/* Nothing of glslang, SPIRV-Tools and the static C++ runtime is exported. */
+{ global: shaderc_*; local: *; };

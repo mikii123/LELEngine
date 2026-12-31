@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
-using Brutal.GlfwApi;
 using Hexa.NET.ImGui;
 using Hexa.NET.ImGuizmo;
 using LELEngine.Graphics;
+using LELEngine.Interop.Glfw;
 using LELEngine.Mathematics;
 using LELEngine.Windowing;
 using NVector2 = System.Numerics.Vector2;
@@ -514,7 +514,7 @@ namespace LELEngine.Editor
 					continue;
 				}
 
-				Glfw.PInvoke.GetCursorPos(focused.Handle, out double x, out double y);
+				Glfw.GetCursorPos(focused.Handle, out double x, out double y);
 				Vector2i client = focused.ClientLocation;
 				ImGui.GetIO().AddMousePosEvent((float)x + client.X, (float)y + client.Y);
 				return;

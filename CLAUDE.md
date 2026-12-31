@@ -77,7 +77,7 @@
   the sources (path in the `LELEngine.PlayerProject` assembly metadata, absent when publishing) the first time a build
   asks for it and again when `Player/` changed (`PlayerSelfContained.stamp`). Project setting `BuildSelfContained`
   (Project.json, Build tab "Self-contained", batch `-selfContained [true|false]`) picks the player (`PlayerFiles`).
-  A build's folder holds the executable, `Data/`, `NOTICE.txt`, `Licenses/` and `Bin/` with everything that runs
+  A build's folder holds the executable, `Data/`, `Licenses/` and `Bin/` with everything that runs
   (`notes/platform/player-build.md`, "The build's folder"). `GameBuilder` renames the player's app host
   (`LELEngine.Player.exe`, or `LELEngine.Player` for a Linux / macOS player) to the game's name. A player published
   with a runtime identifier is compiled ahead of time (ReadyToRun, 2026-11-19: the publish restores the SDK's
@@ -100,7 +100,10 @@
 
 ### platform: the framework, the player, builds
 
-- `notes/platform/brutal-framework.md`: the engine on BRUTAL instead of OpenTK (2026-11-22): windowing, input, math.
+- `notes/platform/native-bindings.md`: the engine's own bindings (`LELEngine/Interop`; 2026-12-31, no framework under the
+  engine any more): Vulkan and OpenGL generated from Khronos' registries (`LELEngine.BindingsGenerator`: a new Vulkan
+  extension starts there), GLFW, VMA and shaderc built from source (GLFW for macOS: its own release) and shipped as
+  packages in the repository (`LELEngine.Natives`, a rebuild needs a new version); windowing, input, math.
 - `notes/platform/player-startup.md`: the player's start, boot.json, the hidden window, the splash screen.
 - `notes/platform/player-build.md`: the build's scenes only by the Build settings' list (a saved scene no longer joins
   it, 2026-12-21); what `GameBuilder` ships (`BuildDependencies`), always included shaders, batch builds;

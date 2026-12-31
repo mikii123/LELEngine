@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Brutal.VulkanApi;
-using Brutal.VulkanApi.Vma;
+using LELEngine.Interop.Vma;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -36,7 +36,7 @@ namespace LELEngine.Graphics.Vulkan
 					: descriptor.Border == SamplerBorder.OpaqueBlack ? VkBorderColor.FloatOpaqueBlack : VkBorderColor.FloatTransparentBlack
 			};
 			VkSampler sampler;
-			VulkanDevice.Check(device.Vk->vkCreateSampler.Invoke(device.Handle, &info, null, &sampler), "vkCreateSampler");
+			VulkanDevice.Check(device.Vk->vkCreateSampler(device.Handle, &info, null, &sampler), "vkCreateSampler");
 			Handle = sampler;
 		}
 
@@ -230,14 +230,14 @@ namespace LELEngine.Graphics.Vulkan
 			if (placed)
 			{
 				// Memory comes from the device's shared block (BindPlaced).
-				VulkanDevice.Check(device.Vk->vkCreateImage.Invoke(device.Handle, &info, null, &image), "vkCreateImage (" + Name + ", " + Format + ")");
+				VulkanDevice.Check(device.Vk->vkCreateImage(device.Handle, &info, null, &image), "vkCreateImage (" + Name + ", " + Format + ")");
 				Image = image;
 				return;
 			}
 
 			VmaAllocationCreateInfo allocationInfo = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto };
 			VmaAllocation handle;
-			VulkanDevice.Check(Vma.PInvoke.vmaCreateImage(device.Allocator, &info, &allocationInfo, &image, &handle, default), "vmaCreateImage (" + Name + ", " + Format + ")");
+			VulkanDevice.Check(Vma.vmaCreateImage(device.Allocator, &info, &allocationInfo, &image, &handle, default), "vmaCreateImage (" + Name + ", " + Format + ")");
 			Image = image;
 			allocation = handle;
 			// Undefined until its first use takes it into the layout of that use.
@@ -264,7 +264,7 @@ namespace LELEngine.Graphics.Vulkan
 			VkCommandBuffer commands = device.CommandList.UploadCommands(this, 0, MipLevels, 0, Layers, true);
 			VkClearColorValue zero = default;
 			VkImageSubresourceRange range = new VkImageSubresourceRange { AspectMask = Aspect, BaseMipLevel = 0, LevelCount = MipLevels, BaseArrayLayer = 0, LayerCount = Layers };
-			device.Vk->vkCmdClearColorImage.Invoke(commands, Image, CopyDestinationLayout, &zero, 1, &range);
+			device.Vk->vkCmdClearColorImage(commands, Image, CopyDestinationLayout, &zero, 1, &range);
 		}
 
 		/// <summary>LEL_VULKAN_DISABLE=zerotextures: new textures keep what their memory held (to compare).</summary>
@@ -326,7 +326,7 @@ namespace LELEngine.Graphics.Vulkan
 				Format = decoded ? SampledFormat : VkFormat,
 				SubresourceRange = new VkImageSubresourceRange { AspectMask = Aspect, BaseMipLevel = baseMip, LevelCount = mipCount, BaseArrayLayer = baseLayer, LayerCount = layerCount }
 			};
-			VulkanDevice.Check(device.Vk->vkCreateImageView.Invoke(device.Handle, &info, null, &view), "vkCreateImageView (" + Name + ")");
+			VulkanDevice.Check(device.Vk->vkCreateImageView(device.Handle, &info, null, &view), "vkCreateImageView (" + Name + ")");
 			views.Add(key, view);
 			return view;
 		}
@@ -369,7 +369,7 @@ namespace LELEngine.Graphics.Vulkan
 			VkBufferImageCopy region = Region(mip, x, y, z, width, height, depth, offset);
 			bool volume = Kind == TextureKind.Texture3D;
 			VkCommandBuffer commands = device.CommandList.UploadCommands(this, mip, 1, volume ? 0 : z, volume ? 1 : depth, Covers(mip, x, y, z, width, height, depth));
-			device.Vk->vkCmdCopyBufferToImage.Invoke(commands, buffer, Image, CopyDestinationLayout, 1, &region);
+			device.Vk->vkCmdCopyBufferToImage(commands, buffer, Image, CopyDestinationLayout, 1, &region);
 		}
 
 		public override void GetData(int mip, int x, int y, int z, int width, int height, int depth, void* destination, long size)
@@ -389,7 +389,7 @@ namespace LELEngine.Graphics.Vulkan
 			VulkanCommandList list = device.CommandList;
 			list.EndRenderPass();
 			list.UseGraphicsQueue();
-			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)(ulong)expected, Usage = VkBufferUsageFlags.TransferDstBit };
+			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (ulong)expected, Usage = VkBufferUsageFlags.TransferDstBit };
 			VmaAllocationCreateInfo allocationInfo = new VmaAllocationCreateInfo
 			{
 				Usage = VmaMemoryUsage.Auto,
@@ -398,7 +398,7 @@ namespace LELEngine.Graphics.Vulkan
 			VkBuffer buffer;
 			VmaAllocation handle;
 			VmaAllocationInfo made;
-			VulkanDevice.Check(Vma.PInvoke.vmaCreateBuffer(device.Allocator, &info, &allocationInfo, &buffer, &handle, &made), "vmaCreateBuffer");
+			VulkanDevice.Check(Vma.vmaCreateBuffer(device.Allocator, &info, &allocationInfo, &buffer, &handle, &made), "vmaCreateBuffer");
 			VkBufferImageCopy region = Region(mip, x, y, z, width, height, depth, 0);
 			bool volume = Kind == TextureKind.Texture3D;
 			int layer = volume ? 0 : z;
@@ -406,7 +406,7 @@ namespace LELEngine.Graphics.Vulkan
 			// What is being recorded does not use the texture: the copy goes alone, and only what was sent before is waited for.
 			bool aside = LastUse < device.RecordingSerial && !TakesMemory;
 			VkCommandBuffer commands = aside ? list.AsideCommands(this, mip, 1, layer, layers) : list.TransferCommands(this, false, mip, 1, layer, layers, CopySourceLayout, false, false);
-			device.Vk->vkCmdCopyImageToBuffer.Invoke(commands, Image, CopySourceLayout, buffer, 1, &region);
+			device.Vk->vkCmdCopyImageToBuffer(commands, Image, CopySourceLayout, buffer, 1, &region);
 			list.TransfersToHost(commands);
 			if (aside)
 			{
@@ -417,8 +417,8 @@ namespace LELEngine.Graphics.Vulkan
 				device.Submit();
 				device.WaitFor(device.RecordingSerial - 1, long.MaxValue);
 			}
-			Vma.PInvoke.vmaInvalidateAllocation(device.Allocator, handle, default, (Brutal.ByteSize64)(ulong)expected);
-			byte* mapped = (byte*)(void*)made.PMappedData;
+			Vma.vmaInvalidateAllocation(device.Allocator, handle, default, (ulong)expected);
+			byte* mapped = (byte*)made.MappedData;
 			if (packedDepth)
 			{
 				UnpackDepth((uint*)mapped, (float*)destination, expected / 4);
@@ -428,7 +428,7 @@ namespace LELEngine.Graphics.Vulkan
 				Buffer.MemoryCopy(mapped, destination, size, expected);
 			}
 
-			Vma.PInvoke.vmaDestroyBuffer(device.Allocator, buffer, handle);
+			Vma.vmaDestroyBuffer(device.Allocator, buffer, handle);
 		}
 
 		public override void GenerateMipmaps()
@@ -463,7 +463,7 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				VkCommandBuffer commands = device.CommandList.MipCommands(this, ahead, level);
 				VkImageBlit blit = LevelBlit(level);
-				device.Vk->vkCmdBlitImage.Invoke(commands, Image, CopySourceLayout, Image, CopyDestinationLayout, 1, &blit, filter);
+				device.Vk->vkCmdBlitImage(commands, Image, CopySourceLayout, Image, CopyDestinationLayout, 1, &blit, filter);
 			}
 		}
 
@@ -498,7 +498,7 @@ namespace LELEngine.Graphics.Vulkan
 				SubresourceRange = new VkImageSubresourceRange { AspectMask = Aspect, BaseMipLevel = mip, LevelCount = mips, BaseArrayLayer = 0, LayerCount = Layers }
 			};
 			VkDependencyInfo dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &barrier };
-			device.Vk->vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+			device.Vk->vkCmdPipelineBarrier2(commands, &dependency);
 		}
 
 		/// <summary>
@@ -533,7 +533,7 @@ namespace LELEngine.Graphics.Vulkan
 			device.BeforeUpload(scratchBytes);
 			VkImage scratch;
 			VmaAllocation scratchAllocation;
-			VulkanDevice.Check(Vma.PInvoke.vmaCreateImage(device.Allocator, &info, &allocationInfo, &scratch, &scratchAllocation, default), "vmaCreateImage (mip levels of " + Name + ")");
+			VulkanDevice.Check(Vma.vmaCreateImage(device.Allocator, &info, &allocationInfo, &scratch, &scratchAllocation, default), "vmaCreateImage (mip levels of " + Name + ")");
 			device.AddRecordingMemory(scratchBytes);
 			VkImageCopy* regions = stackalloc VkImageCopy[MipLevels];
 			for (int level = 0; level < MipLevels; level++)
@@ -551,18 +551,18 @@ namespace LELEngine.Graphics.Vulkan
 			VulkanCommandList list = device.CommandList;
 			VkCommandBuffer commands = list.TransferCommands(this, ahead, 0, 1, 0, Layers, CopySourceLayout, false, false);
 			ScratchBarrier(commands, scratch, 0, MipLevels, VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal);
-			device.Vk->vkCmdCopyImage.Invoke(commands, Image, CopySourceLayout, scratch, VkImageLayout.TransferDstOptimal, 1, regions);
+			device.Vk->vkCmdCopyImage(commands, Image, CopySourceLayout, scratch, VkImageLayout.TransferDstOptimal, 1, regions);
 			for (int level = 1; level < MipLevels; level++)
 			{
 				ScratchBarrier(commands, scratch, level - 1, 1, VkImageLayout.TransferDstOptimal, VkImageLayout.TransferSrcOptimal);
 				VkImageBlit blit = LevelBlit(level);
-				device.Vk->vkCmdBlitImage.Invoke(commands, scratch, VkImageLayout.TransferSrcOptimal, scratch, VkImageLayout.TransferDstOptimal, 1, &blit, filter);
+				device.Vk->vkCmdBlitImage(commands, scratch, VkImageLayout.TransferSrcOptimal, scratch, VkImageLayout.TransferDstOptimal, 1, &blit, filter);
 			}
 
 			ScratchBarrier(commands, scratch, MipLevels - 1, 1, VkImageLayout.TransferDstOptimal, VkImageLayout.TransferSrcOptimal);
 			commands = list.TransferCommands(this, ahead, 1, MipLevels - 1, 0, Layers, CopyDestinationLayout, true, true);
-			device.Vk->vkCmdCopyImage.Invoke(commands, scratch, VkImageLayout.TransferSrcOptimal, Image, CopyDestinationLayout, MipLevels - 1, regions + 1);
-			device.Retire(RetiredKind.Image, scratch.VkHandle, scratchAllocation.VkHandle, device.RecordingSerial);
+			device.Vk->vkCmdCopyImage(commands, scratch, VkImageLayout.TransferSrcOptimal, Image, CopyDestinationLayout, MipLevels - 1, regions + 1);
+			device.Retire(RetiredKind.Image, scratch.Handle, scratchAllocation.Handle, device.RecordingSerial);
 		}
 
 		public override void Dispose()
@@ -576,12 +576,12 @@ namespace LELEngine.Graphics.Vulkan
 			device.BindingEpoch++;
 			foreach (VkImageView view in views.Values)
 			{
-				device.Retire(RetiredKind.ImageView, view.VkHandle, 0, LastUse);
+				device.Retire(RetiredKind.ImageView, view.Handle, 0, LastUse);
 			}
 
 			views.Clear();
 			// A placed texture's memory is its heap's (no allocation of its own): freed with the heap's last texture.
-			device.Retire(RetiredKind.Image, Image.VkHandle, allocation.VkHandle, LastUse);
+			device.Retire(RetiredKind.Image, Image.Handle, allocation.Handle, LastUse);
 			ReleasePlacement();
 		}
 
@@ -591,7 +591,7 @@ namespace LELEngine.Graphics.Vulkan
 			bool volume = Kind == TextureKind.Texture3D;
 			return new VkBufferImageCopy
 			{
-				BufferOffset = (Brutal.ByteSize64)(ulong)bufferOffset,
+				BufferOffset = (ulong)bufferOffset,
 				ImageSubresource = new VkImageSubresourceLayers { AspectMask = Aspect, MipLevel = mip, BaseArrayLayer = volume ? 0 : z, LayerCount = volume ? 1 : depth },
 				ImageOffset = new VkOffset3D { X = x, Y = y, Z = volume ? z : 0 },
 				ImageExtent = new VkExtent3D { Width = width, Height = height, Depth = volume ? depth : 1 }
@@ -687,7 +687,7 @@ namespace LELEngine.Graphics.Vulkan
 				return;
 			}
 
-			if (storage.Buffer.IsNull() || storage.Size != Capacity(size) || Busy)
+			if (storage.Buffer.IsNull || storage.Size != Capacity(size) || Busy)
 			{
 				Release();
 				storage = TakeStorage(Capacity(size));
@@ -754,8 +754,8 @@ namespace LELEngine.Graphics.Vulkan
 					// Ordered with the commands that wrote the old storage.
 					bool inStream = oldMainUse == serial;
 					VkCommandBuffer commands = CopyIntoNewStorage(inStream);
-					VkBufferCopy region = new VkBufferCopy { Size = (Brutal.ByteSize64)(ulong)copied };
-					device.Vk->vkCmdCopyBuffer.Invoke(commands, old.Buffer, fresh.Buffer, 1, &region);
+					VkBufferCopy region = new VkBufferCopy { Size = (ulong)copied };
+					device.Vk->vkCmdCopyBuffer(commands, old.Buffer, fresh.Buffer, 1, &region);
 					oldLastUse = serial;
 					LastUse = serial;
 					MainUse = inStream ? serial : 0;
@@ -767,9 +767,9 @@ namespace LELEngine.Graphics.Vulkan
 				ForgetUses();
 			}
 
-			if (!old.Buffer.IsNull())
+			if (!old.Buffer.IsNull)
 			{
-				device.Retire(RetiredKind.Buffer, old.Buffer.VkHandle, old.Allocation.VkHandle, oldLastUse);
+				device.Retire(RetiredKind.Buffer, old.Buffer.Handle, old.Allocation.Handle, oldLastUse);
 			}
 
 			storage = fresh;
@@ -799,12 +799,12 @@ namespace LELEngine.Graphics.Vulkan
 					device.WaitFor(LastUse, long.MaxValue);
 				}
 
-				Vma.PInvoke.vmaInvalidateAllocation(device.Allocator, storage.Allocation, (Brutal.ByteSize64)(ulong)offset, (Brutal.ByteSize64)(ulong)size);
+				Vma.vmaInvalidateAllocation(device.Allocator, storage.Allocation, (ulong)offset, (ulong)size);
 				Buffer.MemoryCopy(storage.Mapped + offset, destination, size, size);
 				return;
 			}
 
-			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)(ulong)size, Usage = VkBufferUsageFlags.TransferDstBit };
+			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (ulong)size, Usage = VkBufferUsageFlags.TransferDstBit };
 			VmaAllocationCreateInfo allocationInfo = new VmaAllocationCreateInfo
 			{
 				Usage = VmaMemoryUsage.Auto,
@@ -813,12 +813,12 @@ namespace LELEngine.Graphics.Vulkan
 			VkBuffer buffer;
 			VmaAllocation handle;
 			VmaAllocationInfo made;
-			VulkanDevice.Check(Vma.PInvoke.vmaCreateBuffer(device.Allocator, &info, &allocationInfo, &buffer, &handle, &made), "vmaCreateBuffer");
+			VulkanDevice.Check(Vma.vmaCreateBuffer(device.Allocator, &info, &allocationInfo, &buffer, &handle, &made), "vmaCreateBuffer");
 			// What is being recorded does not use the buffer: the copy goes alone, and only what was sent before is waited for.
 			bool aside = LastUse < device.RecordingSerial;
 			VkCommandBuffer commands = aside ? list.AsideCommands(this) : list.ReadCommands(this);
-			VkBufferCopy region = new VkBufferCopy { SrcOffset = (Brutal.ByteSize64)(ulong)offset, Size = (Brutal.ByteSize64)(ulong)size };
-			device.Vk->vkCmdCopyBuffer.Invoke(commands, storage.Buffer, buffer, 1, &region);
+			VkBufferCopy region = new VkBufferCopy { SrcOffset = (ulong)offset, Size = (ulong)size };
+			device.Vk->vkCmdCopyBuffer(commands, storage.Buffer, buffer, 1, &region);
 			list.TransfersToHost(commands);
 			if (aside)
 			{
@@ -829,9 +829,9 @@ namespace LELEngine.Graphics.Vulkan
 				device.Submit();
 				device.WaitFor(device.RecordingSerial - 1, long.MaxValue);
 			}
-			Vma.PInvoke.vmaInvalidateAllocation(device.Allocator, handle, default, (Brutal.ByteSize64)(ulong)size);
-			Buffer.MemoryCopy((void*)made.PMappedData, destination, size, size);
-			Vma.PInvoke.vmaDestroyBuffer(device.Allocator, buffer, handle);
+			Vma.vmaInvalidateAllocation(device.Allocator, handle, default, (ulong)size);
+			Buffer.MemoryCopy(made.MappedData, destination, size, size);
+			Vma.vmaDestroyBuffer(device.Allocator, buffer, handle);
 		}
 
 		public override void Dispose()
@@ -846,7 +846,7 @@ namespace LELEngine.Graphics.Vulkan
 			Release();
 			foreach (Storage spare in spares)
 			{
-				device.Retire(RetiredKind.Buffer, spare.Buffer.VkHandle, spare.Allocation.VkHandle, 0);
+				device.Retire(RetiredKind.Buffer, spare.Buffer.Handle, spare.Allocation.Handle, 0);
 			}
 
 			spares.Clear();
@@ -860,7 +860,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			for (int i = 0; i < outgoing.Count; i++)
 			{
-				if (outgoing[i].Buffer.VkHandle == handle)
+				if (outgoing[i].Buffer.Handle == handle)
 				{
 					Storage old = outgoing[i];
 					outgoing.RemoveAt(i);
@@ -898,7 +898,7 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>Gives the storage up: the commands that use it keep it until they have run.</summary>
 		private void Release()
 		{
-			if (storage.Buffer.IsNull())
+			if (storage.Buffer.IsNull)
 			{
 				return;
 			}
@@ -909,7 +909,7 @@ namespace LELEngine.Graphics.Vulkan
 				outgoing.Add(storage);
 			}
 
-			device.Retire(RetiredKind.Buffer, storage.Buffer.VkHandle, storage.Allocation.VkHandle, LastUse, recycle ? this : null);
+			device.Retire(RetiredKind.Buffer, storage.Buffer.Handle, storage.Allocation.Handle, LastUse, recycle ? this : null);
 			storage = default;
 			LastUse = MainUse = 0;
 			ForgetUses();
@@ -926,7 +926,7 @@ namespace LELEngine.Graphics.Vulkan
 					return spare;
 				}
 
-				device.Retire(RetiredKind.Buffer, spare.Buffer.VkHandle, spare.Allocation.VkHandle, 0);
+				device.Retire(RetiredKind.Buffer, spare.Buffer.Handle, spare.Allocation.Handle, 0);
 			}
 
 			return CreateStorage(size);
@@ -966,7 +966,7 @@ namespace LELEngine.Graphics.Vulkan
 				usage |= VkBufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKHR | VkBufferUsageFlags.ShaderDeviceAddressBit;
 			}
 
-			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)(ulong)size, Usage = usage };
+			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (ulong)size, Usage = usage };
 			int* families = stackalloc int[2];
 			device.ShareBuffer(ref info, families);
 			VmaAllocationCreateInfo allocationInfo = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto };
@@ -979,8 +979,8 @@ namespace LELEngine.Graphics.Vulkan
 			VkBuffer buffer;
 			VmaAllocation handle;
 			VmaAllocationInfo made;
-			VulkanDevice.Check(Vma.PInvoke.vmaCreateBuffer(device.Allocator, &info, &allocationInfo, &buffer, &handle, &made), "vmaCreateBuffer (" + Name + ", " + size + " bytes)");
-			return new Storage { Buffer = buffer, Allocation = handle, Mapped = hostVisible ? (byte*)(void*)made.PMappedData : null, Size = size };
+			VulkanDevice.Check(Vma.vmaCreateBuffer(device.Allocator, &info, &allocationInfo, &buffer, &handle, &made), "vmaCreateBuffer (" + Name + ", " + size + " bytes)");
+			return new Storage { Buffer = buffer, Allocation = handle, Mapped = hostVisible ? (byte*)made.MappedData : null, Size = size };
 		}
 
 		/// <summary>Writes bytes into the storage, at once when no unfinished command uses it, else ordered with the commands.</summary>
@@ -998,11 +998,11 @@ namespace LELEngine.Graphics.Vulkan
 			VkCommandBuffer commands = device.CommandList.UploadCommands(this);
 			VkBufferCopy region = new VkBufferCopy
 			{
-				SrcOffset = (Brutal.ByteSize64)(ulong)sourceOffset,
-				DstOffset = (Brutal.ByteSize64)(ulong)offset,
-				Size = (Brutal.ByteSize64)(ulong)size
+				SrcOffset = (ulong)sourceOffset,
+				DstOffset = (ulong)offset,
+				Size = (ulong)size
 			};
-			device.Vk->vkCmdCopyBuffer.Invoke(commands, source, storage.Buffer, 1, &region);
+			device.Vk->vkCmdCopyBuffer(commands, source, storage.Buffer, 1, &region);
 		}
 
 		private struct Storage

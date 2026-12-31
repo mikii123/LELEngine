@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -69,7 +69,7 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>Ends the stream's own command buffer: it takes its place in the sequence of the submission's segments.</summary>
 		private void EndDirectCommands(VulkanStream stream)
 		{
-			Check(Vk->vkEndCommandBuffer.Invoke(stream.Main), "vkEndCommandBuffer");
+			Check(Vk->vkEndCommandBuffer(stream.Main), "vkEndCommandBuffer");
 			stream.Recorder.AddRecordedHere(stream.Main);
 			stream.MainBegun = false;
 		}

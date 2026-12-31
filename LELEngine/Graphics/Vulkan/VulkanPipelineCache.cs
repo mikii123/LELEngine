@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 using LELEngine.Shaders;
 
 namespace LELEngine.Graphics.Vulkan
@@ -55,14 +55,14 @@ namespace LELEngine.Graphics.Vulkan
 			get
 			{
 				VkPipelineCache cache = pipelineCache;
-				if (!cache.IsNull())
+				if (!cache.IsNull)
 				{
 					return cache;
 				}
 
 				lock (pipelineCacheSync)
 				{
-					if (pipelineCache.IsNull())
+					if (pipelineCache.IsNull)
 					{
 						pipelineCache = CreatePipelineCache();
 					}
@@ -100,7 +100,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			lock (pipelineCacheSync)
 			{
-				if (pipelineCacheFile == null || pipelineCache.IsNull() || Interlocked.Exchange(ref pipelinesMade, 0) == 0)
+				if (pipelineCacheFile == null || pipelineCache.IsNull || Interlocked.Exchange(ref pipelinesMade, 0) == 0)
 				{
 					return;
 				}
@@ -108,11 +108,11 @@ namespace LELEngine.Graphics.Vulkan
 				try
 				{
 					nuint size = 0;
-					Check(Vk->vkGetPipelineCacheData.Invoke(Handle, pipelineCache, &size, null), "vkGetPipelineCacheData");
+					Check(Vk->vkGetPipelineCacheData(Handle, pipelineCache, &size, null), "vkGetPipelineCacheData");
 					byte[] data = new byte[(int)size];
 					fixed (byte* pointer = data)
 					{
-						Check(Vk->vkGetPipelineCacheData.Invoke(Handle, pipelineCache, &size, pointer), "vkGetPipelineCacheData");
+						Check(Vk->vkGetPipelineCacheData(Handle, pipelineCache, &size, pointer), "vkGetPipelineCacheData");
 					}
 
 					// Written aside and moved in: another instance never reads half a file.
@@ -153,10 +153,10 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				// The driver checks the data's header (its own identity) and starts empty with data of another driver.
 				VkPipelineCacheCreateInfo info = new VkPipelineCacheCreateInfo { InitialDataSize = (nuint)(data?.Length ?? 0), InitialData = initial };
-				if (data == null || Vk->vkCreatePipelineCache.Invoke(Handle, &info, null, &cache) != VkResult.Success)
+				if (data == null || Vk->vkCreatePipelineCache(Handle, &info, null, &cache) != VkResult.Success)
 				{
 					info = new VkPipelineCacheCreateInfo();
-					Check(Vk->vkCreatePipelineCache.Invoke(Handle, &info, null, &cache), "vkCreatePipelineCache");
+					Check(Vk->vkCreatePipelineCache(Handle, &info, null, &cache), "vkCreatePipelineCache");
 				}
 			}
 

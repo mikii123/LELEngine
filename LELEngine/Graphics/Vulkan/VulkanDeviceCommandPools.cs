@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -38,7 +38,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			if (used > 0)
 			{
-				VulkanDevice.Check(device.Vk->vkResetCommandPool.Invoke(device.Handle, Handle, default), "vkResetCommandPool");
+				VulkanDevice.Check(device.Vk->vkResetCommandPool(device.Handle, Handle, default), "vkResetCommandPool");
 			}
 
 			used = 0;
@@ -68,7 +68,7 @@ namespace LELEngine.Graphics.Vulkan
 			// Transient: each buffer lives for one submission; no flag for resetting buffers one by one.
 			VkCommandPoolCreateInfo info = new VkCommandPoolCreateInfo { Flags = VkCommandPoolCreateFlags.TransientBit, QueueFamilyIndex = stream.Family };
 			VkCommandPool handle;
-			Check(Vk->vkCreateCommandPool.Invoke(Handle, &info, null, &handle), "vkCreateCommandPool");
+			Check(Vk->vkCreateCommandPool(Handle, &info, null, &handle), "vkCreateCommandPool");
 			VulkanCommandPool pool = new VulkanCommandPool(handle, stream);
 			allCommandPools.Add(pool);
 			return pool;
@@ -77,7 +77,10 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>A new primary command buffer of a pool.</summary>
 		internal VkCommandBuffer AllocateCommandBuffer(VkCommandPool pool)
 		{
-			return Brutal.VulkanApi.Abstractions.DeviceExtensions.AllocateCommandBuffer(device, new VkCommandBufferAllocateInfo { CommandPool = pool, Level = VkCommandBufferLevel.Primary }).Handle;
+			VkCommandBufferAllocateInfo info = new VkCommandBufferAllocateInfo { CommandPool = pool, Level = VkCommandBufferLevel.Primary, CommandBufferCount = 1 };
+			VkCommandBuffer commands;
+			CheckCall(Vk->vkAllocateCommandBuffers(Handle, &info, &commands), "vkAllocateCommandBuffers");
+			return commands;
 		}
 
 		/// <summary>A command buffer of the submission being recorded for a stream, from the pool of the thread that records the device's commands.</summary>
@@ -115,7 +118,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			foreach (VulkanCommandPool pool in allCommandPools)
 			{
-				Vk->vkDestroyCommandPool.Invoke(Handle, pool.Handle, null);
+				Vk->vkDestroyCommandPool(Handle, pool.Handle, null);
 			}
 
 			allCommandPools.Clear();

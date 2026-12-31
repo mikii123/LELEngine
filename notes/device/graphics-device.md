@@ -66,8 +66,8 @@
   CPU. Programs: parallel compile (KHR / ARB), binaries (`GetBinary`), labels with `LEL_GRAPHICS_LABELS=1`. A window's
   back buffer is colour only (no depth / stencil bits: draws with depth testing in a second window sharing the context
   were tested against whatever its depth buffer held).
-- The Vulkan device (`Graphics/Vulkan`; BRUTAL's `Ahwoo.BRUTAL.Vulkan`, `.Vulkan.Abstractions`, `.Vulkan.Vma`,
-  `.ShaderC`): Vulkan 1.3 core (dynamic rendering, synchronization2, the extended dynamic states), VMA, and
+- The Vulkan device (`Graphics/Vulkan`, on the engine's own bindings of Vulkan, VMA and shaderc:
+  `notes/platform/native-bindings.md`): Vulkan 1.3 core (dynamic rendering, synchronization2, the extended dynamic states), VMA, and
   `VK_EXT_depth_clip_control` (required: the engine's clip z -1..1). The engine's conventions without a flip anywhere:
   viewports as given, `frontFace` clockwise, a back buffer of its own (RGBA8 at the window's size) blitted flipped into
   the swapchain at present (vsync through present modes). Programs: each stage's GLSL compiled by shaderc (Vulkan 1.3

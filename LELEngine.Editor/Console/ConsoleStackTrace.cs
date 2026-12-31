@@ -17,7 +17,7 @@ namespace LELEngine.Editor
 		/// <summary>The engine and the editor (LELEngine.*).</summary>
 		Engine,
 
-		/// <summary>.NET and third-party libraries (System.*, Brutal.*, ...).</summary>
+		/// <summary>.NET, third-party libraries and the engine's bindings of native ones (System.*, LELEngine.Interop.*, ...).</summary>
 		Library
 	}
 
@@ -47,7 +47,7 @@ namespace LELEngine.Editor
 
 		private static readonly Regex FrameLine = new Regex(@"^\s*at (?<method>.+?)(?: in (?<file>.+):line (?<line>\d+))?\s*$", RegexOptions.Compiled);
 
-		private static readonly string[] LibraryNamespaces = { "System.", "Microsoft.", "Internal.", "Brutal.", "Hexa.", "Silk.", "Mono.Cecil." };
+		private static readonly string[] LibraryNamespaces = { "System.", "Microsoft.", "Internal.", "LELEngine.Interop.", "Hexa.", "Silk.", "Mono.Cecil." };
 
 		/// <summary>The type, then a closure class (&lt;&gt;c, &lt;&gt;c__DisplayClass3_0) or not, then &lt;Method&gt;kind__..., what follows.</summary>
 		private static readonly Regex GeneratedName = new Regex(@"^(?<type>.+?)(?:\.<>c(?:__DisplayClass[\d_]+)?)?\.<(?<method>[^>]+)>(?<kind>[a-z])__(?:(?<local>[^|.]+)\|)?[^.]*(?:\..*)?$", RegexOptions.Compiled);
@@ -102,8 +102,9 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>
-		///     The frame a message opens and shows the source of: the first with source that is no logging wrapper
-		///     (<see cref="ConsolePreferences.HiddenFrames" />), the project's before the engine's; -1 when none has source.
+		///     The frame a message opens and shows the source of: the first with source that is no library's
+		///     and no logging wrapper (<see cref="ConsolePreferences.HiddenFrames" />), the project's before the engine's; -1
+		///     when none has source.
 		/// </summary>
 		public static int SourceFrame(IReadOnlyList<ConsoleFrame> frames)
 		{
@@ -111,7 +112,7 @@ namespace LELEngine.Editor
 			for (int i = 0; i < frames.Count; i++)
 			{
 				ConsoleFrame frame = frames[i];
-				if (!frame.HasSource || IsHidden(frame))
+				if (!frame.HasSource || frame.Kind == ConsoleFrameKind.Library || IsHidden(frame))
 				{
 					continue;
 				}

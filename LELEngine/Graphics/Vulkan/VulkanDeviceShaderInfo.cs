@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -21,7 +21,7 @@ namespace LELEngine.Graphics.Vulkan
 		private readonly HashSet<string> shaderInfoWritten = new HashSet<string>(StringComparer.Ordinal);
 
 		/// <summary>Asks for VK_AMD_shader_info when LEL_VULKAN_SHADER_INFO names what to report and the GPU has it.</summary>
-		private void AskForShaderInfo(PhysicalDevice candidate, HashSet<string> extensions)
+		private void AskForShaderInfo(VkPhysicalDevice candidate, HashSet<string> extensions)
 		{
 			string value = Environment.GetEnvironmentVariable("LEL_VULKAN_SHADER_INFO");
 			if (string.IsNullOrEmpty(value) || value == "0")
@@ -29,7 +29,7 @@ namespace LELEngine.Graphics.Vulkan
 				return;
 			}
 
-			if (!candidate.SupportsExtension("VK_AMD_shader_info"))
+			if (!SupportsExtension(candidate, "VK_AMD_shader_info"))
 			{
 				Console.WriteLine("[Vulkan] LEL_VULKAN_SHADER_INFO: this GPU has no VK_AMD_shader_info, nothing is reported.");
 				return;
@@ -47,21 +47,21 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>Prints what the driver made of one stage of a pipeline (and writes its machine code to the folder asked for).</summary>
 		internal void ReportShaderInfo(VkPipeline pipeline, VkShaderStageFlags stage, string program, string variant)
 		{
-			if (!HasShaderInfo || Vk->vkGetShaderInfoAMD.Invoke == null)
+			if (!HasShaderInfo || Vk->vkGetShaderInfoAMD == null)
 			{
 				return;
 			}
 
 			VkShaderStatisticsInfoAMD statistics = default;
 			nuint size = (nuint)sizeof(VkShaderStatisticsInfoAMD);
-			if (Vk->vkGetShaderInfoAMD.Invoke(Handle, pipeline, stage, VkShaderInfoTypeAMD.StatisticsAMD, &size, &statistics) != VkResult.Success)
+			if (Vk->vkGetShaderInfoAMD(Handle, pipeline, stage, VkShaderInfoTypeAMD.StatisticsAMD, &size, &statistics) != VkResult.Success)
 			{
 				return;
 			}
 
 			VkShaderResourceUsageAMD usage = statistics.ResourceUsage;
 			string group = stage == VkShaderStageFlags.ComputeBit
-				? $", work group {statistics.ComputeWorkGroupSize.X}x{statistics.ComputeWorkGroupSize.Y}x{statistics.ComputeWorkGroupSize.Z}"
+				? $", work group {statistics.ComputeWorkGroupSize[0]}x{statistics.ComputeWorkGroupSize[1]}x{statistics.ComputeWorkGroupSize[2]}"
 				: "";
 			Console.WriteLine($"[Vulkan] Shader info {program} {StageName(stage)}{variant}: VGPRs {usage.NumUsedVgprs} of {statistics.NumAvailableVgprs} ({statistics.NumPhysicalVgprs}), "
 				+ $"SGPRs {usage.NumUsedSgprs} of {statistics.NumAvailableSgprs}, LDS {(ulong)usage.LdsUsageSizeInBytes} bytes, scratch {(ulong)usage.ScratchMemUsageInBytes} bytes{group}");
@@ -78,7 +78,7 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			nuint length = 0;
-			if (Vk->vkGetShaderInfoAMD.Invoke(Handle, pipeline, stage, VkShaderInfoTypeAMD.DisassemblyAMD, &length, null) != VkResult.Success || length == 0)
+			if (Vk->vkGetShaderInfoAMD(Handle, pipeline, stage, VkShaderInfoTypeAMD.DisassemblyAMD, &length, null) != VkResult.Success || length == 0)
 			{
 				return;
 			}
@@ -86,7 +86,7 @@ namespace LELEngine.Graphics.Vulkan
 			byte[] text = new byte[(int)length];
 			fixed (byte* bytes = text)
 			{
-				if (Vk->vkGetShaderInfoAMD.Invoke(Handle, pipeline, stage, VkShaderInfoTypeAMD.DisassemblyAMD, &length, bytes) != VkResult.Success)
+				if (Vk->vkGetShaderInfoAMD(Handle, pipeline, stage, VkShaderInfoTypeAMD.DisassemblyAMD, &length, bytes) != VkResult.Success)
 				{
 					return;
 				}

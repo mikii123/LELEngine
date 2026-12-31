@@ -1,8 +1,6 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using Brutal.VulkanApi;
-using Brutal.VulkanApi.Win32;
+using LELEngine.Interop.Vulkan;
 using LELEngine.Windowing;
 using static LELEngine.Graphics.Vulkan.DxgiInterop;
 
@@ -77,27 +75,6 @@ namespace LELEngine.Graphics.Vulkan
 			public VkImage Image;
 			public VkDeviceMemory Memory;
 			public ulong Copied;
-		}
-
-		[StructLayout(LayoutKind.Sequential)]
-		private struct ImportSemaphoreWin32HandleInfo
-		{
-			public VkStructureType SType;
-			public void* Next;
-			public VkSemaphore Semaphore;
-			public uint Flags;
-			public VkExternalSemaphoreHandleTypeFlags HandleType;
-			public IntPtr Handle;
-			public char* Name;
-		}
-
-		[StructLayout(LayoutKind.Sequential)]
-		private struct MemoryDedicatedAllocateInfo
-		{
-			public VkStructureType SType;
-			public void* Next;
-			public VkImage Image;
-			public VkBuffer Buffer;
 		}
 
 		private readonly VulkanDevice device;
@@ -178,7 +155,7 @@ namespace LELEngine.Graphics.Vulkan
 				why = null;
 				return presenter;
 			}
-			catch (Exception e) when (e is DxgiPresentException || e is VkResultError || e is DllNotFoundException || e is EntryPointNotFoundException || e is InvalidOperationException)
+			catch (Exception e) when (e is DxgiPresentException || e is DllNotFoundException || e is EntryPointNotFoundException || e is InvalidOperationException)
 			{
 				why = e.Message;
 				presenter.Dispose();
@@ -306,15 +283,15 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			DestroySlots();
-			if (!vulkanDone.IsNull())
+			if (!vulkanDone.IsNull)
 			{
-				device.Vk->vkDestroySemaphore.Invoke(device.Handle, vulkanDone, null);
+				device.Vk->vkDestroySemaphore(device.Handle, vulkanDone, null);
 				vulkanDone = default;
 			}
 
-			if (!d3dDone.IsNull())
+			if (!d3dDone.IsNull)
 			{
-				device.Vk->vkDestroySemaphore.Invoke(device.Handle, d3dDone, null);
+				device.Vk->vkDestroySemaphore(device.Handle, d3dDone, null);
 				d3dDone = default;
 			}
 
@@ -451,18 +428,17 @@ namespace LELEngine.Graphics.Vulkan
 				VkSemaphoreTypeCreateInfo type = new VkSemaphoreTypeCreateInfo { SemaphoreType = VkSemaphoreType.Timeline, InitialValue = 0 };
 				VkSemaphoreCreateInfo info = new VkSemaphoreCreateInfo { Next = &type };
 				VkSemaphore semaphore;
-				VulkanDevice.Check(device.Vk->vkCreateSemaphore.Invoke(device.Handle, &info, null, &semaphore), "vkCreateSemaphore (timeline)");
-				ImportSemaphoreWin32HandleInfo import = new ImportSemaphoreWin32HandleInfo
+				VulkanDevice.Check(device.Vk->vkCreateSemaphore(device.Handle, &info, null, &semaphore), "vkCreateSemaphore (timeline)");
+				VkImportSemaphoreWin32HandleInfoKHR import = new VkImportSemaphoreWin32HandleInfoKHR
 				{
-					SType = VkStructureType.ImportSemaphoreWin32HandleInfoKHR,
 					Semaphore = semaphore,
 					HandleType = VkExternalSemaphoreHandleTypeFlags.D3D12FenceBit,
 					Handle = handle
 				};
-				VkResult result = ((delegate* unmanaged<VkDevice, ImportSemaphoreWin32HandleInfo*, VkResult>)(void*)device.Vk->vkImportSemaphoreWin32HandleKHR.Invoke)(device.Handle, &import);
+				VkResult result = device.Vk->vkImportSemaphoreWin32HandleKHR(device.Handle, &import);
 				if (result != VkResult.Success)
 				{
-					device.Vk->vkDestroySemaphore.Invoke(device.Handle, semaphore, null);
+					device.Vk->vkDestroySemaphore(device.Handle, semaphore, null);
 					throw new DxgiPresentException("vkImportSemaphoreWin32HandleKHR failed: " + result);
 				}
 
@@ -556,13 +532,13 @@ namespace LELEngine.Graphics.Vulkan
 				InitialLayout = VkImageLayout.Undefined
 			};
 			VkImage image;
-			VulkanDevice.Check(device.Vk->vkCreateImage.Invoke(device.Handle, &info, null, &image), "vkCreateImage (shared with Direct3D)");
+			VulkanDevice.Check(device.Vk->vkCreateImage(device.Handle, &info, null, &image), "vkCreateImage (shared with Direct3D)");
 			slot.Image = image;
 			VkMemoryRequirements requirements;
-			device.Vk->vkGetImageMemoryRequirements.Invoke(device.Handle, image, &requirements);
+			device.Vk->vkGetImageMemoryRequirements(device.Handle, image, &requirements);
 			VkMemoryWin32HandlePropertiesKHR properties = new VkMemoryWin32HandlePropertiesKHR();
 			int types = (int)requirements.MemoryTypeBits;
-			if (device.Vk->vkGetMemoryWin32HandlePropertiesKHR.Invoke(device.Handle, VkExternalMemoryHandleTypeFlags.D3D11TextureBit, handle, &properties) == VkResult.Success && (types & properties.MemoryTypeBits) != 0)
+			if (device.Vk->vkGetMemoryWin32HandlePropertiesKHR(device.Handle, VkExternalMemoryHandleTypeFlags.D3D11TextureBit, handle, &properties) == VkResult.Success && (types & properties.MemoryTypeBits) != 0)
 			{
 				types &= properties.MemoryTypeBits;
 			}
@@ -572,13 +548,13 @@ namespace LELEngine.Graphics.Vulkan
 				throw new DxgiPresentException("no memory type for a texture shared with Direct3D");
 			}
 
-			MemoryDedicatedAllocateInfo dedicated = new MemoryDedicatedAllocateInfo { SType = VkStructureType.MemoryDedicatedAllocateInfo, Image = image };
+			VkMemoryDedicatedAllocateInfo dedicated = new VkMemoryDedicatedAllocateInfo { Image = image };
 			VkImportMemoryWin32HandleInfoKHR import = new VkImportMemoryWin32HandleInfoKHR { Next = &dedicated, HandleType = VkExternalMemoryHandleTypeFlags.D3D11TextureBit, Handle = handle };
 			VkMemoryAllocateInfo allocate = new VkMemoryAllocateInfo { Next = &import, AllocationSize = requirements.Size, MemoryTypeIndex = System.Numerics.BitOperations.TrailingZeroCount(types) };
 			VkDeviceMemory memory;
-			VulkanDevice.Check(device.Vk->vkAllocateMemory.Invoke(device.Handle, &allocate, null, &memory), "vkAllocateMemory (imported from Direct3D)");
+			VulkanDevice.Check(device.Vk->vkAllocateMemory(device.Handle, &allocate, null, &memory), "vkAllocateMemory (imported from Direct3D)");
 			slot.Memory = memory;
-			VulkanDevice.Check(device.Vk->vkBindImageMemory.Invoke(device.Handle, image, memory, default),"vkBindImageMemory (shared with Direct3D)");
+			VulkanDevice.Check(device.Vk->vkBindImageMemory(device.Handle, image, memory, default),"vkBindImageMemory (shared with Direct3D)");
 		}
 
 		// The slots' textures and their Vulkan images: the GPU's work on both sides must be done with them.
@@ -586,14 +562,14 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			for (int i = 0; i < Slots; i++)
 			{
-				if (!slots[i].Image.IsNull())
+				if (!slots[i].Image.IsNull)
 				{
-					device.Vk->vkDestroyImage.Invoke(device.Handle, slots[i].Image, null);
+					device.Vk->vkDestroyImage(device.Handle, slots[i].Image, null);
 				}
 
-				if (!slots[i].Memory.IsNull())
+				if (!slots[i].Memory.IsNull)
 				{
-					device.Vk->vkFreeMemory.Invoke(device.Handle, slots[i].Memory, null);
+					device.Vk->vkFreeMemory(device.Handle, slots[i].Memory, null);
 				}
 
 				Release(ref slots[i].Texture);

@@ -45,13 +45,13 @@ namespace LELEngine.Editor
 	///     <code>
 	///     Output/
 	///       &lt;Name&gt;.exe        starts Bin/LELEngine.Player.dll (<see cref="AppHost" />)
-	///       NOTICE.txt, Licenses/
+	///       Licenses/         the licenses of the third-party code in it
 	///       Data/             the assets the build uses, with their .meta files: the scenes, everything in Resources
 	///                         folders and what those use (<see cref="BuildDependencies" />; Library/BuildReport.txt
 	///                         lists what went in and what was left out). Documents binary, models imported, images
 	///                         baked to KTX, models' GI distance fields next to them (.sdf)
-	///       Bin/              the player, engine and BRUTAL assemblies, the native libraries, and the .NET runtime when
-	///                         the build is self-contained (see <see cref="PlayerFiles" />)
+	///       Bin/              the player and engine assemblies, the native libraries, and the .NET runtime when the build
+	///                         is self-contained (see <see cref="PlayerFiles" />)
 	///         Shaders/Engine/        engine shader library
 	///         Game.dll               the scripts, compiled in the chosen configuration
 	///         ProjectSettings.asset  physics and lighting quality (binary)
@@ -167,6 +167,7 @@ namespace LELEngine.Editor
 				PlayerFiles.RemoveOtherPlayer(output, playerSource, log);
 			}
 
+			PlayerFiles.RemoveFormerNotices(output, log);
 			foreach (string file in Directory.GetFiles(playerSource, "*", SearchOption.AllDirectories))
 			{
 				string relative = Path.GetRelativePath(playerSource, file);

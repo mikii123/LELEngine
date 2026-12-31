@@ -2,9 +2,9 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Brutal.GlfwApi;
 using Hexa.NET.ImGui;
 using LELEngine.Graphics;
+using LELEngine.Interop.Glfw;
 using LELEngine.Mathematics;
 using LELEngine.Windowing;
 using NVector2 = System.Numerics.Vector2;
@@ -174,7 +174,7 @@ namespace LELEngine.Editor
 			{
 				ImGuiViewport* viewport = viewports.Data[i].Handle;
 				ViewportWindow data = Of(viewport);
-				if (data != null && data.Window.Exists && (viewport->Flags & ImGuiViewportFlags.NoInputs) == 0 && data.Window.Handle.GetAttribute(GlfwWindowAttribute.Hovered) != 0)
+				if (data != null && data.Window.Exists && (viewport->Flags & ImGuiViewportFlags.NoInputs) == 0 && Glfw.GetWindowAttrib(data.Window.Handle, GlfwWindowAttrib.Hovered) != 0)
 				{
 					hovered = viewport->ID;
 					break;
@@ -405,13 +405,13 @@ namespace LELEngine.Editor
 			for (int i = 0; i < monitors.Length; i++)
 			{
 				GlfwMonitor monitor = monitors[i];
-				Brutal.Numerics.int2 position = monitor.Position;
-				GlfwVidMode mode = monitor.VideoMode;
-				monitor.GetMonitorWorkArea(out Brutal.Numerics.int2 workPosition, out Brutal.Numerics.int2 workSize);
-				var main = new NVector2(position.X, position.Y);
+				Glfw.GetMonitorPos(monitor, out int x, out int y);
+				GlfwVidMode mode = Glfw.GetVideoMode(monitor);
+				Glfw.GetMonitorWorkarea(monitor, out int workX, out int workY, out int workWidth, out int workHeight);
+				var main = new NVector2(x, y);
 				var mainSize = new NVector2(Math.Max(1, mode.Width), Math.Max(1, mode.Height));
-				var work = new NVector2(workPosition.X, workPosition.Y);
-				var workArea = new NVector2(workSize.X, workSize.Y);
+				var work = new NVector2(workX, workY);
+				var workArea = new NVector2(workWidth, workHeight);
 				if (workArea.X <= 0 || workArea.Y <= 0)
 				{
 					// Dear ImGui wants the work area inside the monitor: without one, the monitor itself.
@@ -419,7 +419,7 @@ namespace LELEngine.Editor
 					workArea = mainSize;
 				}
 
-				float scale = monitor.ContentScale.X;
+				Glfw.GetMonitorContentScale(monitor, out float scale, out _);
 				entries[i] = new ImGuiPlatformMonitor
 				{
 					MainPos = main,
@@ -472,7 +472,7 @@ namespace LELEngine.Editor
 				data.TopMost = (viewport->Flags & ImGuiViewportFlags.TopMost) != 0;
 				if (data.TopMost)
 				{
-					window.Handle.SetAttribute(GlfwWindowAttribute.Floating, 1);
+					Glfw.SetWindowAttrib(window.Handle, GlfwWindowAttrib.Floating, 1);
 				}
 			}
 			finally
@@ -604,7 +604,7 @@ namespace LELEngine.Editor
 		private static void RememberNormal(ViewportWindow data)
 		{
 			NativeWindow window = data.Window;
-			if (!window.Exists || window.Handle.GetAttribute(GlfwWindowAttribute.Maximized) != 0 || window.Handle.GetAttribute(GlfwWindowAttribute.Iconified) != 0)
+			if (!window.Exists || Glfw.GetWindowAttrib(window.Handle, GlfwWindowAttrib.Maximized) != 0 || Glfw.GetWindowAttrib(window.Handle, GlfwWindowAttrib.Iconified) != 0)
 			{
 				return;
 			}
@@ -800,14 +800,14 @@ namespace LELEngine.Editor
 		private static byte GetWindowFocus(ImGuiViewport* viewport)
 		{
 			ViewportWindow data = Of(viewport);
-			return data != null && data.Window.Exists && data.Window.Handle.GetAttribute(GlfwWindowAttribute.Focused) != 0 ? (byte)1 : (byte)0;
+			return data != null && data.Window.Exists && Glfw.GetWindowAttrib(data.Window.Handle, GlfwWindowAttrib.Focused) != 0 ? (byte)1 : (byte)0;
 		}
 
 		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
 		private static byte GetWindowMinimized(ImGuiViewport* viewport)
 		{
 			ViewportWindow data = Of(viewport);
-			return data != null && data.Window.Exists && data.Window.Handle.GetAttribute(GlfwWindowAttribute.Iconified) != 0 ? (byte)1 : (byte)0;
+			return data != null && data.Window.Exists && Glfw.GetWindowAttrib(data.Window.Handle, GlfwWindowAttrib.Iconified) != 0 ? (byte)1 : (byte)0;
 		}
 
 		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -834,7 +834,7 @@ namespace LELEngine.Editor
 				ViewportWindow data = Of(viewport);
 				if (data != null && data.Owned && data.Window.Exists)
 				{
-					Glfw.PInvoke.SetWindowOpacity(data.Window.Handle, Math.Clamp(alpha, 0f, 1f));
+					Glfw.SetWindowOpacity(data.Window.Handle, Math.Clamp(alpha, 0f, 1f));
 				}
 			});
 		}
@@ -855,14 +855,14 @@ namespace LELEngine.Editor
 				if (passthrough != data.Passthrough)
 				{
 					data.Passthrough = passthrough;
-					data.Window.Handle.SetAttribute(GlfwWindowAttribute.MousePassthrough, passthrough ? 1 : 0);
+					Glfw.SetWindowAttrib(data.Window.Handle, GlfwWindowAttrib.MousePassthrough, passthrough ? 1 : 0);
 				}
 
 				bool topMost = (viewport->Flags & ImGuiViewportFlags.TopMost) != 0;
 				if (topMost != data.TopMost)
 				{
 					data.TopMost = topMost;
-					data.Window.Handle.SetAttribute(GlfwWindowAttribute.Floating, topMost ? 1 : 0);
+					Glfw.SetWindowAttrib(data.Window.Handle, GlfwWindowAttrib.Floating, topMost ? 1 : 0);
 				}
 			});
 		}

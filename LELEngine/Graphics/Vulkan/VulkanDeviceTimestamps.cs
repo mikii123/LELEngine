@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Brutal.VulkanApi;
-using Brutal.VulkanApi.Vma;
+using LELEngine.Interop.Vma;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -62,8 +62,8 @@ namespace LELEngine.Graphics.Vulkan
 
 				int first = writtenQueries[start];
 				int index = first % QueriesPerPool;
-				Vk->vkCmdCopyQueryPoolResults.Invoke(commands, queryPools[first / QueriesPerPool], index, i - start, queryValues[first / QueriesPerPool].Buffer,
-					(Brutal.ByteSize64)(ulong)(index * sizeof(ulong)), (Brutal.ByteSize64)(ulong)sizeof(ulong), VkQueryResultFlags._64Bit | VkQueryResultFlags.WaitBit);
+				Vk->vkCmdCopyQueryPoolResults(commands, queryPools[first / QueriesPerPool], index, i - start, queryValues[first / QueriesPerPool].Buffer,
+					(ulong)(index * sizeof(ulong)), (ulong)sizeof(ulong), VkQueryResultFlags._64Bit | VkQueryResultFlags.WaitBit);
 				start = i;
 			}
 
@@ -73,7 +73,7 @@ namespace LELEngine.Graphics.Vulkan
 		/// <summary>A new pool's memory for its values, and room in the per-query table.</summary>
 		private void AddQueryValues()
 		{
-			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)(ulong)(QueriesPerPool * sizeof(ulong)), Usage = VkBufferUsageFlags.TransferDstBit };
+			VkBufferCreateInfo info = new VkBufferCreateInfo { Size = (ulong)(QueriesPerPool * sizeof(ulong)), Usage = VkBufferUsageFlags.TransferDstBit };
 			int* families = stackalloc int[2];
 			ShareBuffer(ref info, families);
 			VmaAllocationCreateInfo allocationInfo = new VmaAllocationCreateInfo
@@ -85,8 +85,8 @@ namespace LELEngine.Graphics.Vulkan
 			VkBuffer buffer;
 			VmaAllocation allocation;
 			VmaAllocationInfo made;
-			Check(Vma.PInvoke.vmaCreateBuffer(Allocator, &info, &allocationInfo, &buffer, &allocation, &made), "vmaCreateBuffer (timestamps)");
-			queryValues.Add(new QueryValues { Buffer = buffer, Allocation = allocation, Values = (ulong*)(void*)made.PMappedData });
+			Check(Vma.vmaCreateBuffer(Allocator, &info, &allocationInfo, &buffer, &allocation, &made), "vmaCreateBuffer (timestamps)");
+			queryValues.Add(new QueryValues { Buffer = buffer, Allocation = allocation, Values = (ulong*)made.MappedData });
 			Array.Resize(ref queryWrites, queryPools.Count * QueriesPerPool);
 		}
 
@@ -103,7 +103,7 @@ namespace LELEngine.Graphics.Vulkan
 				}
 
 				int first = releasedQueries[start];
-				Vk->vkResetQueryPool.Invoke(Handle, queryPools[first / QueriesPerPool], first % QueriesPerPool, i - start);
+				Vk->vkResetQueryPool(Handle, queryPools[first / QueriesPerPool], first % QueriesPerPool, i - start);
 				start = i;
 			}
 
@@ -121,7 +121,7 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			foreach (QueryValues values in queryValues)
 			{
-				Vma.PInvoke.vmaDestroyBuffer(Allocator, values.Buffer, values.Allocation);
+				Vma.vmaDestroyBuffer(Allocator, values.Buffer, values.Allocation);
 			}
 
 			queryValues.Clear();

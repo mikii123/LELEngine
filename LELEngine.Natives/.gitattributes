@@ -1,0 +1,5 @@
+# Read inside Linux containers, whatever line endings the checkout has.
+*.sh text eol=lf
+*.env text eol=lf
+*.map text eol=lf
+Dockerfile text eol=lf

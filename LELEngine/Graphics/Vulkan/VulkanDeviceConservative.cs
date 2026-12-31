@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -19,7 +19,7 @@ namespace LELEngine.Graphics.Vulkan
 		///     pixel (the extension allows a GPU any overestimation). LEL_VULKAN_DISABLE naming "conservative" makes a device
 		///     without it on any GPU (the fallbacks' test).
 		/// </summary>
-		private void AskForConservativeRasterization(PhysicalDevice candidate, HashSet<string> extensions)
+		private void AskForConservativeRasterization(VkPhysicalDevice candidate, HashSet<string> extensions)
 		{
 			string disabled = Environment.GetEnvironmentVariable("LEL_VULKAN_DISABLE") ?? "";
 			if (disabled.IndexOf("conservative", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -28,14 +28,14 @@ namespace LELEngine.Graphics.Vulkan
 				return;
 			}
 
-			if (!candidate.SupportsExtension("VK_EXT_conservative_rasterization"))
+			if (!SupportsExtension(candidate, "VK_EXT_conservative_rasterization"))
 			{
 				return;
 			}
 
 			VkPhysicalDeviceConservativeRasterizationPropertiesEXT conservative = new VkPhysicalDeviceConservativeRasterizationPropertiesEXT();
 			VkPhysicalDeviceProperties2 properties = new VkPhysicalDeviceProperties2 { Next = &conservative };
-			InstanceVk->vkGetPhysicalDeviceProperties2.Invoke(candidate.Handle, &properties);
+			InstanceVk->vkGetPhysicalDeviceProperties2(candidate, &properties);
 			if (conservative.PrimitiveOverestimationSize > 0.5f)
 			{
 				return;

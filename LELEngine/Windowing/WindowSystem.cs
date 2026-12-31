@@ -1,14 +1,16 @@
 using System;
 using System.Collections.Generic;
-using Brutal.GlfwApi;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using LELEngine.Graphics;
+using LELEngine.Interop.Glfw;
 using LELEngine.Mathematics;
 
 namespace LELEngine.Windowing
 {
 	/// <summary>
-	///     The windowing library (GLFW, through the BRUTAL framework's bindings): started once, on the thread that will
-	///     own the windows.
+	///     The windowing library (GLFW, through the engine's own bindings): started once, on the thread that will own the
+	///     windows.
 	/// </summary>
 	public static class WindowSystem
 	{
@@ -25,7 +27,7 @@ namespace LELEngine.Windowing
 		///     Starts GLFW and installs an error callback that logs: a refused context version is a managed exception
 		///     from the window's constructor, which callers catch to fall back to an older one.
 		/// </summary>
-		public static void EnsureInitialized()
+		public static unsafe void EnsureInitialized()
 		{
 			if (initialized)
 			{
@@ -39,7 +41,7 @@ namespace LELEngine.Windowing
 					return;
 				}
 
-				Glfw.ErrorCallback += OnError;
+				Glfw.SetErrorCallback(&OnError);
 				if (!Glfw.Init())
 				{
 					GlfwErrorCode code = Glfw.GetError(out string description);
@@ -51,7 +53,7 @@ namespace LELEngine.Windowing
 		}
 
 		/// <summary>Seconds since GLFW started.</summary>
-		public static double Time => Glfw.Time;
+		public static double Time => Glfw.GetTime();
 
 		/// <summary>A graphics context is current on the calling thread (any thread may ask).</summary>
 		public static bool HasCurrentContext => GraphicsContext.HasCurrent;
@@ -62,10 +64,20 @@ namespace LELEngine.Windowing
 			Glfw.PostEmptyEvent();
 		}
 
-		private static void OnError(GlfwErrorCode error, string description)
+		/// <summary>GLFW's error callback, on the thread the error happened on.</summary>
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static unsafe void OnError(GlfwErrorCode error, byte* description)
 		{
-			LastError = $"{error}: {description}";
-			Console.WriteLine($"[GLFW] {error}: {description}");
+			try
+			{
+				string text = $"{error}: {Marshal.PtrToStringUTF8((IntPtr)description)}";
+				LastError = text;
+				Console.WriteLine("[GLFW] " + text);
+			}
+			catch (Exception)
+			{
+				// The log could not be written: no exception may cross GLFW's frames, and LastError has the error.
+			}
 		}
 	}
 
@@ -102,15 +114,15 @@ namespace LELEngine.Windowing
 	/// </summary>
 	public abstract class GraphicsContext
 	{
-		protected GraphicsContext(GlfwWindow window)
+		private protected GraphicsContext(GlfwWindow window)
 		{
 			Window = window;
 		}
 
-		/// <summary>The BRUTAL framework's window the context belongs to (null for a context without a window).</summary>
-		public GlfwWindow Window { get; }
+		/// <summary>The GLFW window the context belongs to (null for a context without a window, and once the window is destroyed).</summary>
+		internal GlfwWindow Window { get; private set; }
 
-		public IntPtr WindowPtr => Window != null ? Window.NativeHandle : IntPtr.Zero;
+		public IntPtr WindowPtr => Window.Handle;
 
 		/// <summary>The context is current on the calling thread.</summary>
 		public abstract bool IsCurrent { get; }
@@ -146,6 +158,12 @@ namespace LELEngine.Windowing
 		/// <summary>Frees what the context holds of the graphics API (the window itself is the caller's).</summary>
 		public virtual void Dispose()
 		{ }
+
+		/// <summary>The window is destroyed: its pointer is nobody's now, or another window's soon.</summary>
+		internal void ForgetWindow()
+		{
+			Window = default;
+		}
 
 		[ThreadStatic]
 		private static GraphicsContext current;
@@ -194,17 +212,17 @@ namespace LELEngine.Windowing
 		internal MonitorInfo(GlfwMonitor monitor)
 		{
 			Handle = monitor;
-			Name = monitor.Name;
-			Brutal.Numerics.int2 position = monitor.Position;
-			GlfwVidMode mode = monitor.VideoMode;
-			ClientArea = new Box2i(position.X, position.Y, position.X + mode.Width, position.Y + mode.Height);
-			monitor.GetMonitorWorkArea(out Brutal.Numerics.int2 workPosition, out Brutal.Numerics.int2 workSize);
-			WorkArea = new Box2i(workPosition.X, workPosition.Y, workPosition.X + workSize.X, workPosition.Y + workSize.Y);
-			Brutal.Numerics.float2 scale = monitor.ContentScale;
-			HorizontalScale = scale.X;
-			VerticalScale = scale.Y;
+			Name = Glfw.GetMonitorName(monitor);
+			Glfw.GetMonitorPos(monitor, out int x, out int y);
+			GlfwVidMode mode = Glfw.GetVideoMode(monitor);
+			ClientArea = new Box2i(x, y, x + mode.Width, y + mode.Height);
+			Glfw.GetMonitorWorkarea(monitor, out int workX, out int workY, out int workWidth, out int workHeight);
+			WorkArea = new Box2i(workX, workY, workX + workWidth, workY + workHeight);
+			Glfw.GetMonitorContentScale(monitor, out float horizontalScale, out float verticalScale);
+			HorizontalScale = horizontalScale;
+			VerticalScale = verticalScale;
 			CurrentVideoMode = new VideoMode(mode);
-			ReadOnlySpan<GlfwVidMode> modes = monitor.VideoModes;
+			ReadOnlySpan<GlfwVidMode> modes = Glfw.GetVideoModes(monitor);
 			supportedVideoModes = new VideoMode[modes.Length];
 			for (int i = 0; i < modes.Length; i++)
 			{
@@ -212,8 +230,8 @@ namespace LELEngine.Windowing
 			}
 		}
 
-		/// <summary>The BRUTAL framework's monitor handle.</summary>
-		public GlfwMonitor Handle { get; }
+		/// <summary>GLFW's monitor.</summary>
+		internal GlfwMonitor Handle { get; }
 
 		public string Name { get; }
 
@@ -236,8 +254,8 @@ namespace LELEngine.Windowing
 		public static MonitorInfo GetPrimaryMonitor()
 		{
 			WindowSystem.EnsureInitialized();
-			GlfwMonitor primary = Glfw.PrimaryMonitor;
-			if (primary.IsNull())
+			GlfwMonitor primary = Glfw.GetPrimaryMonitor();
+			if (primary.IsNull)
 			{
 				throw new InvalidOperationException("No monitor is connected");
 			}
@@ -263,14 +281,14 @@ namespace LELEngine.Windowing
 		/// </summary>
 		public static MonitorInfo GetMonitorFromWindow(NativeWindow window)
 		{
-			GlfwMonitor fullscreen = Glfw.PInvoke.GetWindowMonitor(window.Handle);
-			if (!fullscreen.IsNull())
+			GlfwMonitor fullscreen = Glfw.GetWindowMonitor(window.Handle);
+			if (!fullscreen.IsNull)
 			{
 				return new MonitorInfo(fullscreen);
 			}
 
-			Glfw.PInvoke.GetWindowPos(window.Handle, out int x, out int y);
-			Glfw.PInvoke.GetWindowSize(window.Handle, out int width, out int height);
+			Glfw.GetWindowPos(window.Handle, out int x, out int y);
+			Glfw.GetWindowSize(window.Handle, out int width, out int height);
 			Box2i area = new Box2i(x, y, x + width, y + height);
 			List<MonitorInfo> monitors = GetMonitors();
 			int selected = 0;

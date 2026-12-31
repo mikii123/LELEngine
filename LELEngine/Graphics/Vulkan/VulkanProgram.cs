@@ -5,8 +5,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using Brutal.ShaderCApi;
-using Brutal.VulkanApi;
+using LELEngine.Interop.Shaderc;
+using LELEngine.Interop.Vulkan;
 
 namespace LELEngine.Graphics.Vulkan
 {
@@ -34,7 +34,7 @@ namespace LELEngine.Graphics.Vulkan
 		private static readonly string shaderNote = Environment.GetEnvironmentVariable("LEL_VULKAN_SHADER_NOTE");
 
 		[ThreadStatic]
-		private static Compiler compiler;
+		private static ShadercCompiler compiler;
 
 		[ThreadStatic]
 		private static bool compilerMade;
@@ -176,22 +176,22 @@ namespace LELEngine.Graphics.Vulkan
 		{
 			if (!compilerMade)
 			{
-				compiler = ShaderC.CreateCompiler();
+				compiler = Shaderc.CreateCompiler();
 				compilerMade = true;
 			}
 
-			CompileOptions options = ShaderC.CreateCompilerOptions();
+			ShadercCompileOptions options = Shaderc.CreateCompileOptions();
 			try
 			{
-				options.SetTargetEnv(TargetEnv.Vulkan, (uint)EnvVersion.Vulkan_1_3);
+				options.SetTargetEnv(ShadercTargetEnv.Vulkan, ShadercEnvVersion.Vulkan_1_3);
 				// OpenGL's GLSL: loose uniforms, samplers without bindings, varyings without locations.
 				options.SetVulkanRulesRelaxed(true);
 				options.SetAutoBindUniforms(true);
 				options.SetAutoMapLocations(true);
 				// Names are what the stages are linked by: nothing may strip them.
-				options.SetOptimizationLevel(OptimizationLevel.Zero);
+				options.SetOptimizationLevel(ShadercOptimizationLevel.Zero);
 				// gl_BaseInstance and gl_DrawID are of GLSL 4.60 whatever version a shader names.
-				options.SetForcedVersionProfile(460, Profile.Core);
+				options.SetForcedVersionProfile(460, ShadercProfile.Core);
 				options.AddMacroDefinition("LEL_VULKAN"u8, "1"u8);
 				options.AddMacroDefinition("gl_VertexID"u8, "gl_VertexIndex"u8);
 				// Vulkan's instance index counts from the draw's first instance.
@@ -202,25 +202,25 @@ namespace LELEngine.Graphics.Vulkan
 					options.AddMacroDefinition("gl_PointCoord"u8, "vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y)"u8);
 				}
 
-				ShaderKind kind;
+				ShadercShaderKind kind;
 				switch (stage)
 				{
-					case ShaderStage.Vertex: kind = ShaderKind.VertexShader; break;
-					case ShaderStage.Fragment: kind = ShaderKind.FragmentShader; break;
-					case ShaderStage.Geometry: kind = ShaderKind.GeometryShader; break;
-					case ShaderStage.Compute: kind = ShaderKind.ComputeShader; break;
-					case ShaderStage.TessControl: kind = ShaderKind.TessControlShader; break;
-					default: kind = ShaderKind.TessEvaluationShader; break;
+					case ShaderStage.Vertex: kind = ShadercShaderKind.VertexShader; break;
+					case ShaderStage.Fragment: kind = ShadercShaderKind.FragmentShader; break;
+					case ShaderStage.Geometry: kind = ShadercShaderKind.GeometryShader; break;
+					case ShaderStage.Compute: kind = ShadercShaderKind.ComputeShader; break;
+					case ShaderStage.TessControl: kind = ShadercShaderKind.TessControlShader; break;
+					default: kind = ShadercShaderKind.TessEvaluationShader; break;
 				}
 
 				byte[] text = Encoding.UTF8.GetBytes(source ?? "");
 				byte[] file = Encoding.UTF8.GetBytes(string.IsNullOrEmpty(name) ? "shader" : name);
 				try
 				{
-					CompilationResult result = compiler.Compile(text, kind, file, "main"u8, options);
+					ShadercCompilationResult result = compiler.Compile(text, kind, file, "main"u8, options);
 					try
 					{
-						int length = (int)result.GetLength().Value;
+						int length = (int)result.GetLength();
 						byte[] spirv = new byte[length];
 						Marshal.Copy((IntPtr)result.GetBytes(), spirv, 0, length);
 						error = null;
@@ -231,7 +231,7 @@ namespace LELEngine.Graphics.Vulkan
 						result.Dispose();
 					}
 				}
-				catch (ShaderException e)
+				catch (ShadercException e)
 				{
 					error = e.Message;
 					return null;
@@ -477,9 +477,9 @@ namespace LELEngine.Graphics.Vulkan
 				byte[] linked = modules[i].ToBytes();
 				fixed (byte* code = linked)
 				{
-					VkShaderModuleCreateInfo info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)(ulong)linked.Length, Code = (int*)code };
+					VkShaderModuleCreateInfo info = new VkShaderModuleCreateInfo { CodeSize = (nuint)linked.Length, Code = (int*)code };
 					VkShaderModule module;
-					VulkanDevice.Check(device.Vk->vkCreateShaderModule.Invoke(device.Handle, &info, null, &module), "vkCreateShaderModule (" + Name + ", " + made[i].Kind + ")");
+					VulkanDevice.Check(device.Vk->vkCreateShaderModule(device.Handle, &info, null, &module), "vkCreateShaderModule (" + Name + ", " + made[i].Kind + ")");
 					made[i].Module = module;
 				}
 			}
@@ -492,8 +492,8 @@ namespace LELEngine.Graphics.Vulkan
 
 			VkDescriptorSetLayoutCreateInfo layoutInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = layout.Count, Bindings = layoutBindings };
 			VkDescriptorSetLayout descriptorLayout;
-			VulkanDevice.Check(device.Vk->vkCreateDescriptorSetLayout.Invoke(device.Handle, &layoutInfo, null, &descriptorLayout), "vkCreateDescriptorSetLayout (" + Name + ")");
-			VkPushConstantRange pushRange = new VkPushConstantRange { StageFlags = PushStages, Offset = (Brutal.ByteSize32)0u, Size = (Brutal.ByteSize32)(uint)PushSize };
+			VulkanDevice.Check(device.Vk->vkCreateDescriptorSetLayout(device.Handle, &layoutInfo, null, &descriptorLayout), "vkCreateDescriptorSetLayout (" + Name + ")");
+			VkPushConstantRange pushRange = new VkPushConstantRange { StageFlags = PushStages, Offset = 0, Size = PushSize };
 			VkPipelineLayoutCreateInfo pipelineLayoutInfo = new VkPipelineLayoutCreateInfo
 			{
 				SetLayoutCount = 1,
@@ -502,7 +502,7 @@ namespace LELEngine.Graphics.Vulkan
 				PushConstantRanges = &pushRange
 			};
 			VkPipelineLayout madeLayout;
-			VulkanDevice.Check(device.Vk->vkCreatePipelineLayout.Invoke(device.Handle, &pipelineLayoutInfo, null, &madeLayout), "vkCreatePipelineLayout (" + Name + ")");
+			VulkanDevice.Check(device.Vk->vkCreatePipelineLayout(device.Handle, &pipelineLayoutInfo, null, &madeLayout), "vkCreatePipelineLayout (" + Name + ")");
 
 			stages = made;
 			bindings = layout.ToArray();
@@ -530,7 +530,7 @@ namespace LELEngine.Graphics.Vulkan
 						Layout = pipelineLayout
 					};
 					VkPipeline pipeline;
-					VulkanDevice.Check(device.Vk->vkCreateComputePipelines.Invoke(device.Handle, device.PipelineCache, 1, &info, null, &pipeline), "vkCreateComputePipelines (" + Name + ")");
+					VulkanDevice.Check(device.Vk->vkCreateComputePipelines(device.Handle, device.PipelineCache, 1, &info, null, &pipeline), "vkCreateComputePipelines (" + Name + ")");
 					device.PipelineMade();
 					device.ReportShaderInfo(pipeline, VkShaderStageFlags.ComputeBit, Name, "");
 					computePipeline = pipeline;
@@ -1053,7 +1053,7 @@ namespace LELEngine.Graphics.Vulkan
 			long serial = device.RecordingSerial;
 			LastUse = serial;
 			bool moved = false;
-			long alignment = Math.Max(16, (long)device.Limits.MinUniformBufferOffsetAlignment.Value);
+			long alignment = Math.Max(16, (long)device.Limits.MinUniformBufferOffsetAlignment);
 			for (int i = 0; i < stages.Length; i++)
 			{
 				Stage stage = stages[i];
@@ -1066,7 +1066,7 @@ namespace LELEngine.Graphics.Vulkan
 				{
 					byte* memory = device.AllocateTransient(stage.BlockSize, alignment, out VkBuffer buffer, out long offset);
 					Buffer.MemoryCopy(stage.Block, memory, stage.BlockSize, stage.BlockSize);
-					moved |= buffer.VkHandle != stage.ArenaBuffer.VkHandle || stage.ArenaSerial != serial;
+					moved |= buffer.Handle != stage.ArenaBuffer.Handle || stage.ArenaSerial != serial;
 					stage.ArenaBuffer = buffer;
 					stage.ArenaOffset = offset;
 					stage.ArenaSerial = serial;
@@ -1084,19 +1084,19 @@ namespace LELEngine.Graphics.Vulkan
 			// Everything the set binds, as numbers; what is bound is noted for the barriers of the program's commands.
 			BeginTracking(list);
 			int length = 0;
-			key[length++] = (ulong)setLayout.VkHandle;
+			key[length++] = (ulong)setLayout.Handle;
 			for (int b = 0; b < bindings.Length; b++)
 			{
 				ref Binding binding = ref bindings[b];
 				switch (binding.Kind)
 				{
 					case BindingKind.Block:
-						key[length++] = (ulong)stages[binding.StageIndex].ArenaBuffer.VkHandle;
+						key[length++] = (ulong)stages[binding.StageIndex].ArenaBuffer.Handle;
 						break;
 					case BindingKind.UniformBuffer:
 					case BindingKind.StorageBuffer:
 						list.ResolveBuffer(binding.Kind == BindingKind.StorageBuffer, binding.Number, binding.BlockSize, Name, binding.Name, out VkBuffer buffer, out long offset, out long range);
-						key[length++] = (ulong)buffer.VkHandle;
+						key[length++] = (ulong)buffer.Handle;
 						key[length++] = (ulong)offset;
 						key[length++] = (ulong)range;
 						break;
@@ -1104,22 +1104,22 @@ namespace LELEngine.Graphics.Vulkan
 						for (int i = 0; i < binding.Count; i++)
 						{
 							ResolveTexture(binding, binding.Unit + i, out VkImageView view, out VkSampler sampler);
-							key[length++] = (ulong)view.VkHandle;
-							key[length++] = (ulong)sampler.VkHandle;
+							key[length++] = (ulong)view.Handle;
+							key[length++] = (ulong)sampler.Handle;
 						}
 
 						break;
 					case BindingKind.AccelerationStructure:
 						for (int i = 0; i < binding.Count; i++)
 						{
-							key[length++] = (ulong)list.ResolveAccelerationStructure(binding.Number + i).VkHandle;
+							key[length++] = (ulong)list.ResolveAccelerationStructure(binding.Number + i).Handle;
 						}
 
 						break;
 					default:
 						for (int i = 0; i < binding.Count; i++)
 						{
-							key[length++] = (ulong)list.ResolveImage(binding.Number + i, binding.Expected, binding.SampledType, binding.ImageFormat, Name, binding.Name).VkHandle;
+							key[length++] = (ulong)list.ResolveImage(binding.Number + i, binding.Expected, binding.SampledType, binding.ImageFormat, Name, binding.Name).Handle;
 						}
 
 						break;
@@ -1175,7 +1175,7 @@ namespace LELEngine.Graphics.Vulkan
 		private void NameHandles(List<nint> named)
 		{
 			named.Clear();
-			named.Add(setLayout.VkHandle);
+			named.Add(setLayout.Handle);
 			int position = 1;
 			foreach (Binding binding in bindings)
 			{
@@ -1239,7 +1239,7 @@ namespace LELEngine.Graphics.Vulkan
 				switch (binding.Kind)
 				{
 					case BindingKind.Block:
-						buffers[buffer] = new VkDescriptorBufferInfo { Buffer = new VkBuffer((nint)key[position++]), Range = (Brutal.ByteSize64)(ulong)binding.BlockSize };
+						buffers[buffer] = new VkDescriptorBufferInfo { Buffer = new VkBuffer((nint)key[position++]), Range = (ulong)binding.BlockSize };
 						write.BufferInfo = &buffers[buffer++];
 						break;
 					case BindingKind.UniformBuffer:
@@ -1247,8 +1247,8 @@ namespace LELEngine.Graphics.Vulkan
 						buffers[buffer] = new VkDescriptorBufferInfo
 						{
 							Buffer = new VkBuffer((nint)key[position]),
-							Offset = (Brutal.ByteSize64)key[position + 1],
-							Range = (Brutal.ByteSize64)key[position + 2]
+							Offset = key[position + 1],
+							Range = key[position + 2]
 						};
 						position += 3;
 						write.BufferInfo = &buffers[buffer++];
@@ -1289,7 +1289,7 @@ namespace LELEngine.Graphics.Vulkan
 				writes[b] = write;
 			}
 
-			device.Vk->vkUpdateDescriptorSets.Invoke(device.Handle, bindings.Length, writes, 0, null);
+			device.Vk->vkUpdateDescriptorSets(device.Handle, bindings.Length, writes, 0, null);
 			return set;
 		}
 
@@ -1359,7 +1359,7 @@ namespace LELEngine.Graphics.Vulkan
 				}
 
 				entry.Preparation = null;
-				if (!entry.Pipeline.IsNull())
+				if (!entry.Pipeline.IsNull)
 				{
 					return entry;
 				}
@@ -1475,7 +1475,7 @@ namespace LELEngine.Graphics.Vulkan
 					Layout = pipelineLayout
 				};
 				VkPipeline pipeline;
-				VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines.Invoke(device.Handle, device.PipelineCache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines (" + Name + ")");
+				VulkanDevice.Check(device.Vk->vkCreateGraphicsPipelines(device.Handle, device.PipelineCache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines (" + Name + ")");
 				device.PipelineMade();
 				if (device.HasShaderInfo)
 				{
@@ -1507,7 +1507,7 @@ namespace LELEngine.Graphics.Vulkan
 				inputBindings[i] = new VkVertexInputBindingDescription
 				{
 					Binding = i,
-					Stride = (Brutal.ByteSize32)(uint)layout.Buffers[i].Stride,
+					Stride = layout.Buffers[i].Stride,
 					InputRate = layout.Buffers[i].PerInstance ? VkVertexInputRate.Instance : VkVertexInputRate.Vertex
 				};
 			}
@@ -1528,7 +1528,7 @@ namespace LELEngine.Graphics.Vulkan
 						Location = attribute.Location,
 						Binding = attribute.Buffer,
 						Format = AttributeFormat(attribute.Format),
-						Offset = (Brutal.ByteSize32)(uint)attribute.Offset
+						Offset = attribute.Offset
 					};
 				}
 			}
@@ -1549,7 +1549,7 @@ namespace LELEngine.Graphics.Vulkan
 				if (defaultsBinding < 0)
 				{
 					defaultsBinding = bufferCount;
-					inputBindings[bufferCount] = new VkVertexInputBindingDescription { Binding = bufferCount, Stride = (Brutal.ByteSize32)0u, InputRate = VkVertexInputRate.Instance };
+					inputBindings[bufferCount] = new VkVertexInputBindingDescription { Binding = bufferCount, Stride = 0, InputRate = VkVertexInputRate.Instance };
 					bufferCount++;
 				}
 
@@ -1560,7 +1560,7 @@ namespace LELEngine.Graphics.Vulkan
 					Location = input.Location,
 					Binding = defaultsBinding,
 					Format = (VkFormat)format,
-					Offset = (Brutal.ByteSize32)(format == 109 ? 0u : 16u)
+					Offset = format == 109 ? 0 : 16
 				};
 			}
 
@@ -1650,10 +1650,10 @@ namespace LELEngine.Graphics.Vulkan
 			{
 				long serial = Math.Max(LastUse, device.RecordingSerial);
 				ReleaseLibraries(serial);
-				device.Retire(RetiredKind.Pipeline, computePipeline.VkHandle, 0, serial);
+				device.Retire(RetiredKind.Pipeline, computePipeline.Handle, 0, serial);
 				foreach (Stage stage in stages)
 				{
-					device.Retire(RetiredKind.ShaderModule, stage.Module.VkHandle, 0, serial);
+					device.Retire(RetiredKind.ShaderModule, stage.Module.Handle, 0, serial);
 					if (stage.Block != null)
 					{
 						NativeMemory.Free(stage.Block);
@@ -1663,8 +1663,8 @@ namespace LELEngine.Graphics.Vulkan
 
 				ReleasePushBlock();
 
-				device.Retire(RetiredKind.PipelineLayout, pipelineLayout.VkHandle, 0, serial);
-				device.Retire(RetiredKind.SetLayout, setLayout.VkHandle, 0, serial);
+				device.Retire(RetiredKind.PipelineLayout, pipelineLayout.Handle, 0, serial);
+				device.Retire(RetiredKind.SetLayout, setLayout.Handle, 0, serial);
 			});
 		}
 
@@ -1777,7 +1777,7 @@ namespace LELEngine.Graphics.Vulkan
 			public VkPipeline Pipeline
 			{
 				get => new VkPipeline(System.Threading.Volatile.Read(ref pipeline));
-				set => System.Threading.Volatile.Write(ref pipeline, value.VkHandle);
+				set => System.Threading.Volatile.Write(ref pipeline, value.Handle);
 			}
 		}
 	}

@@ -18,9 +18,6 @@
     <PackageReference Include="Hexa.NET.ImGuizmo" Version="2.2.9" />
     <!-- Model import (FBX, glTF, Collada, ...): the editor only; builds ship the imported data. -->
     <PackageReference Include="Silk.NET.Assimp" Version="2.22.0" />
-    <!-- glslang (through shaderc): game builds validate the shader variants their materials use with the reference
-         compiler, independent of the build machine's GPU (ShaderValidator). The editor only. -->
-    <PackageReference Include="Silk.NET.Shaderc" Version="2.22.0" />
     <!-- BC7 texture compression for builds (KTX files the player uploads as they are): the editor only. -->
     <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
     <!-- IL rewriting of the compiled game scripts (NullCheckWeaver: destroyed objects are null for ?. ?? == null). -->
