@@ -384,9 +384,9 @@ namespace LELEngine.Audio
 				if (current == null || current.Instrument.Track < 0 || current.Instrument.Track >= tracks.Length)
 				{
 					// The instrument is gone: its voices fade out in the first instrument's fading list (or are dropped).
-					MoveOrDrop(mixer, previous.Voices, 0.05f);
-					MoveOrDrop(mixer, previous.Fading, -1f);
-					MoveOrDrop(mixer, previous.SourceVoices, 0.05f);
+					MoveOrDrop(mixer, previous, previous.Voices, 0.05f);
+					MoveOrDrop(mixer, previous, previous.Fading, -1f);
+					MoveOrDrop(mixer, previous, previous.SourceVoices, 0.05f);
 					previous.Voices.Clear();
 					previous.Fading.Clear();
 					previous.SourceVoices.Clear();
@@ -2498,7 +2498,7 @@ namespace LELEngine.Audio
 			}
 		}
 
-		private void MoveOrDrop(Mixer mixer, List<Voice> voices, float fade)
+		private void MoveOrDrop(Mixer mixer, InstrumentRuntime owner, List<Voice> voices, float fade)
 		{
 			foreach (Voice voice in voices)
 			{
@@ -2516,6 +2516,8 @@ namespace LELEngine.Audio
 				}
 				else
 				{
+					// A streaming voice's reader leaves the streaming thread and is disposed with the owner's readers.
+					owner.ReturnReader(voice);
 					mixer.ReturnVoice(voice);
 				}
 			}

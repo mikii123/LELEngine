@@ -285,3 +285,6 @@
   other one, or the nested one's end removed the game instance from the mixer's table so it could not be stopped), and
   a parent's 65th nested start took the next parent's first id. The mixer now hands them out from its own counter below
   zero (`Mixer.NextNestedId`), skipping ids still in use if it wraps. Verified by the build only.
+- A live update that leaves an event with no instrument or no track dropped its streaming voices without their readers
+  (2026-12-31): the reader stayed with the streaming thread and its file stayed open for the session. `MoveOrDrop`
+  gives the reader back to the old instrument, whose readers are disposed right after. Verified by the build only.
