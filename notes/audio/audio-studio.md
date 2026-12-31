@@ -280,3 +280,8 @@
   left 125 Hz unchanged relative to the bus, cut 2.4 kHz by 4.5 dB and 10 kHz
   by 8.98 dB, then returned to dry. Moving the orientation source alone did not
   cause listener velocity or distance changes.
+- Nested instances' ids (2026-12-31): they were the parent's id times 64 plus a counter, negated. Two levels deep they
+  came back positive and could equal a game instance's id (its commands, `Stopped` and `Released` then went to the
+  other one, or the nested one's end removed the game instance from the mixer's table so it could not be stopped), and
+  a parent's 65th nested start took the next parent's first id. The mixer now hands them out from its own counter below
+  zero (`Mixer.NextNestedId`), skipping ids still in use if it wraps. Verified by the build only.

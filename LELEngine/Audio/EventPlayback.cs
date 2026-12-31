@@ -102,7 +102,6 @@ namespace LELEngine.Audio
 		private int[] loopCounts = Array.Empty<int>();
 		private long nextBeat = NoSample;
 		private long sustainedAt = NoSample;
-		private int nestedCounter;
 		private int jumpDepth;
 		private bool failed;
 		private bool warnedNested;
@@ -155,12 +154,6 @@ namespace LELEngine.Audio
 				foreach (Voice voice in runtime.Voices) voice.Priority = Priority;
 				foreach (Voice voice in runtime.SourceVoices) voice.Priority = Priority;
 			}
-		}
-
-		public int AllocateNestedId()
-		{
-			nestedCounter++;
-			return -(Id * 64 + nestedCounter);
 		}
 
 		/// <summary>The mixer took the playback (audio thread).</summary>

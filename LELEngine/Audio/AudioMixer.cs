@@ -554,6 +554,7 @@ namespace LELEngine.Audio
 
 		// Mixer thread. Commands can start many instances at the same sample, in any creation order.
 		internal long StartSequence;
+		private int nestedIds;
 		internal readonly List<EventPlayback> PolyphonyScratch = new();
 
 		/// <summary>Audio thread only. No-repeat history survives a live update and belongs to this mixer.</summary>
@@ -807,10 +808,24 @@ namespace LELEngine.Audio
 			}
 		}
 
+		// The ids of nested instances, below zero: the game's instances count up from 1. Derived from the parent's id they
+		// came back positive two levels deep (and clashed with the game's instances), and a parent's 65th clashed with
+		// the next parent's first. Skips the ids still in use when it wraps.
+		private int NextNestedId()
+		{
+			do
+			{
+				nestedIds = nestedIds <= int.MinValue + 1 ? -1 : nestedIds - 1;
+			}
+			while (instancesById.ContainsKey(nestedIds));
+
+			return nestedIds;
+		}
+
 		/// <summary>Starts a nested event's instance for an event instrument (audio thread).</summary>
 		public EventPlayback CreateNested(CompiledEvent compiled, EventPlayback parent)
 		{
-			var nested = new EventPlayback(parent.AllocateNestedId(), compiled, parent.Depth + 1, NewRandom(), this) { Parent = parent, ReleaseWhenStopped = true };
+			var nested = new EventPlayback(NextNestedId(), compiled, parent.Depth + 1, NewRandom(), this) { Parent = parent, ReleaseWhenStopped = true };
 			instances.Add(nested);
 			instancesById[nested.Id] = nested;
 			return nested;
