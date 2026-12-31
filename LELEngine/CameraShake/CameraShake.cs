@@ -468,7 +468,8 @@ public sealed class CameraShake : Behaviour
 		return instance;
 	}
 
-	// A full list lets go of its oldest impact (else its oldest shake): something runs away with starting them.
+	// A full list lets go of its oldest impact (else its oldest shake a script started, else its oldest one): something
+	// runs away with starting them. The Profiles entries' shakes come first in the list and would be ended for good.
 	private static void MakeRoom(List<CameraShakeInstance> list, int most)
 	{
 		if (list.Count < most)
@@ -477,6 +478,11 @@ public sealed class CameraShake : Behaviour
 		}
 
 		int index = list.FindIndex(i => i.IsOneShot);
+		if (index < 0)
+		{
+			index = list.FindIndex(i => !i.Listed);
+		}
+
 		index = index < 0 ? 0 : index;
 		list[index].End();
 		list.RemoveAt(index);

@@ -78,3 +78,7 @@
   listens (`PlayAt` / `PlayEverywhere` never stopped) stayed in the static list past play mode: the next play session
   started with them playing (a hum started again on top of the old one) and they held their profiles past a script
   reload. A scene change inside a game (`LoadScene`) keeps them as before.
+- A full list (48 shakes on a camera) let go of its oldest constant shake when it held no impact, which was normally
+  a `Profiles` entry's (they start first): the always-on profile went silent for good, as the entry only restarts on a
+  new profile (2026-12-31). `MakeRoom` now ends the oldest impact, else the oldest shake that is not a `Profiles`
+  entry's, else the oldest one. Verified by the build only.
