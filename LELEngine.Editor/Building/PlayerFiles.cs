@@ -60,16 +60,18 @@ namespace LELEngine.Editor
 			"hostfxr.dll", "hostpolicy.dll", "libhostfxr.so", "libhostpolicy.so", "libhostfxr.dylib", "libhostpolicy.dylib"
 		};
 
+		private const string NoticesFolder = "Licenses";
+
 		/// <summary>The license of a library the engine no longer carries: a build that has it is an earlier engine's.</summary>
-		private const string FormerLicense = "Licenses/BRUTAL-LICENSE.txt";
+		private const string FormerLicense = "BRUTAL-LICENSE.txt";
 
 		/// <summary>
-		///     Every notice earlier engines shipped for that library, and the math library's license under the name it had
-		///     (OpenTK-LICENSE.txt now); the one that tells such a build last.
+		///     Every file earlier engines shipped in Licenses/ for that library, and the math library's license under the name
+		///     it had (OpenTK-LICENSE.txt now).
 		/// </summary>
 		private static readonly string[] FormerNotices =
 		{
-			"NOTICE.txt", "Licenses/OpenTK-LICENSE.md", "Licenses/BRUTAL-GLFW-THIRD-PARTY-NOTICES.txt", "Licenses/BRUTAL-OPENGL-THIRD-PARTY-NOTICES.txt", FormerLicense
+			"OpenTK-LICENSE.md", "BRUTAL-GLFW-THIRD-PARTY-NOTICES.txt", "BRUTAL-OPENGL-THIRD-PARTY-NOTICES.txt", FormerLicense
 		};
 
 		private static readonly object Sync = new object();
@@ -246,18 +248,44 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>
-		///     Deletes from <paramref name="output" /> the notices of a library the engine no longer carries, when an earlier
-		///     engine built the game there. A NOTICE.txt without that library's license next to it is the game's own.
+		///     The files of the engine's Licenses/ a game built from <paramref name="player" /> does not ship, relative to the
+		///     player: those no license asks for in a game.
 		/// </summary>
-		public static void RemoveFormerNotices(string output, Action<string> log)
+		public static IReadOnlySet<string> UnneededNotices(string player)
 		{
-			if (!File.Exists(Path.Combine(output, FormerLicense)))
+			// The folder's table of contents, for who works with the engine.
+			var notices = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.Combine(NoticesFolder, "THIRD-PARTY-NOTICES.txt") };
+			// GLFW's license (zlib) has to go with its sources only. Its Linux library holds code under the MIT license too (the
+			// Wayland protocols), whose notice goes with every copy. A portable player runs on this machine's platform.
+			string platform = RuntimeIdentifierOf(player) ?? RuntimeInformation.RuntimeIdentifier;
+			if (platform.StartsWith("win", StringComparison.OrdinalIgnoreCase) || platform.StartsWith("osx", StringComparison.OrdinalIgnoreCase))
 			{
-				return;
+				notices.Add(Path.Combine(NoticesFolder, "GLFW.txt"));
+			}
+
+			return notices;
+		}
+
+		/// <summary>
+		///     Deletes from <paramref name="output" /> the notices an earlier build left there and this one does not ship:
+		///     <paramref name="unneeded" /> (<see cref="UnneededNotices" />) and those of a library the engine no longer
+		///     carries. A NOTICE.txt without that library's license is the game's own.
+		/// </summary>
+		public static void RemoveStaleNotices(string output, IEnumerable<string> unneeded, Action<string> log)
+		{
+			var stale = new List<string>(unneeded);
+			if (File.Exists(Path.Combine(output, NoticesFolder, FormerLicense)))
+			{
+				stale.Add("NOTICE.txt");
+			}
+
+			foreach (string name in FormerNotices)
+			{
+				stale.Add(Path.Combine(NoticesFolder, name));
 			}
 
 			int removed = 0;
-			foreach (string relative in FormerNotices)
+			foreach (string relative in stale)
 			{
 				string file = Path.Combine(output, relative);
 				if (File.Exists(file))
@@ -267,13 +295,16 @@ namespace LELEngine.Editor
 				}
 			}
 
-			log($"Removed {removed} notices of an earlier engine.");
+			if (removed > 0)
+			{
+				log($"Removed {removed} notices of an earlier build.");
+			}
 		}
 
 		/// <summary>The notices a game ships in sight, next to its executable: the engine's Licenses/.</summary>
 		public static bool IsNotice(string relative)
 		{
-			return IsUnder(relative, "Licenses");
+			return IsUnder(relative, NoticesFolder);
 		}
 
 		/// <summary>

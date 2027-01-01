@@ -2,7 +2,8 @@ THIRD-PARTY NOTICES
 LELEngine
 
 The engine and every game built with it carry the components named below. The files of this folder are copied into the
-editor's output, into the players and into every game build.
+editor's output and into the players. A game build gets those its licenses ask for: all but this list, and GLFW.txt only
+in a game for Linux.
 
 ==============================================================================
 GLFW

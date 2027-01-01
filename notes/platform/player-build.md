@@ -26,6 +26,25 @@ to the executable.
   layout with a file of the user's in it (kept). An editor published for linux-x64 with win-x64 players has clean
   players. Not run: a build made by the Linux editor, a Linux player.
 
+## Notices in a build (2027-01-01)
+
+The user's ask: builds must not add licenses and notices nobody needs.
+
+- A build ships from the engine's `Licenses/` only what a license asks for in a distributed program
+  (`PlayerFiles.UnneededNotices` names the rest, by the player's platform):
+  - shipped: `Apache-2.0.txt` (shaderc, SPIRV-Tools, the Khronos registries), `glslang.txt`, `SPIRV-Headers.txt`,
+    `VulkanMemoryAllocator.txt`, `OpenTK-LICENSE.txt` (the math types);
+  - left out: `THIRD-PARTY-NOTICES.txt` (the folder's table of contents), and `GLFW.txt` on Windows and macOS (zlib: it has to
+    go with the sources only). A Linux game ships `GLFW.txt`: that library holds code made from the Wayland protocols (MIT).
+- The editor and the players next to it keep the whole folder. A new file in `Licenses/` ships in builds unless it is named
+  there.
+- A build into an existing folder deletes those an earlier build left (`RemoveStaleNotices`), by name: a game's own files in
+  `Licenses/` stay, and its own `NOTICE.txt`.
+- Checked on a scratch project: framework-dependent over a folder with an older engine's notices and a file of the game's in
+  it, self-contained into a new folder, and a player whose deps file was changed to say linux-x64 (no real Linux build).
+- Missing, found on the way and not added: the MIT notices of NVorbis and NLayer, of Box2D.NET (its package names no license)
+  and, in a self-contained build, of the .NET runtime (`LICENSE.TXT`, `THIRD-PARTY-NOTICES.TXT` of its runtime pack).
+
 ## Player build output
 
 - The build's scenes (`ProjectInfo.BuildScenes`, Project Settings > Build "Scenes in the build") change only by that

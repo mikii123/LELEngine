@@ -53,10 +53,11 @@
   a scaled Wayland or macOS display showed the picture in a part of the window (weston at scale 2: a 640x360 window had a
   1280x720 framebuffer). Drawing at the display's own pixels there would be a feature of its own.
 - Licenses: `LELEngine/Licenses/` (the libraries', the registries' Apache-2.0, OpenTK's MIT for the math) reaches the
-  editor, the players and every game build. They are all `.txt`: a build whose context leaves out `*.md` (a project's
+  editor and the players; a game build takes only what has to go with a game ("Notices in a build" in
+  `notes/platform/player-build.md`). They are all `.txt`: a build whose context leaves out `*.md` (a project's
   `.dockerignore`) lost OpenTK's while it was one. No `NOTICE.txt`, no logo and no credits line is asked for. A game built
-  over a folder of an older engine loses the old notices (`PlayerFiles.RemoveFormerNotices`: the only place that still
-  names them).
+  over a folder of an older engine loses the old notices (`PlayerFiles.RemoveStaleNotices`: `PlayerFiles` is the only
+  place that still names them).
 
 ### Windowing, input and math (from the port off OpenTK, 2026-11-22, and still so)
 

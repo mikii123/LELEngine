@@ -45,7 +45,8 @@ namespace LELEngine.Editor
 	///     <code>
 	///     Output/
 	///       &lt;Name&gt;.exe        starts Bin/LELEngine.Player.dll (<see cref="AppHost" />)
-	///       Licenses/         the licenses of the third-party code in it
+	///       Licenses/         the licenses of the third-party code in it that have to go with a game
+	///                         (<see cref="PlayerFiles.UnneededNotices" />: the engine's others)
 	///       Data/             the assets the build uses, with their .meta files: the scenes, everything in Resources
 	///                         folders and what those use (<see cref="BuildDependencies" />; Library/BuildReport.txt
 	///                         lists what went in and what was left out). Documents binary, models imported, images
@@ -167,11 +168,12 @@ namespace LELEngine.Editor
 				PlayerFiles.RemoveOtherPlayer(output, playerSource, log);
 			}
 
-			PlayerFiles.RemoveFormerNotices(output, log);
+			IReadOnlySet<string> unneededNotices = PlayerFiles.UnneededNotices(playerSource);
+			PlayerFiles.RemoveStaleNotices(output, unneededNotices, log);
 			foreach (string file in Directory.GetFiles(playerSource, "*", SearchOption.AllDirectories))
 			{
 				string relative = Path.GetRelativePath(playerSource, file);
-				if (relative.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) && settings.Release || PlayerFiles.IsForOtherPlatform(relative))
+				if (relative.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) && settings.Release || PlayerFiles.IsForOtherPlatform(relative) || unneededNotices.Contains(relative))
 				{
 					continue;
 				}

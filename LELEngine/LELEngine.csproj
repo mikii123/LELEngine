@@ -43,8 +43,8 @@
     </Content>
   </ItemGroup>
 
-  <!-- Notices that travel with the binaries, into the editor, the players and every game build: the licenses of the
-       third-party code the engine carries. -->
+  <!-- Notices that travel with the binaries, into the editor and the players: the licenses of the third-party code the
+       engine carries. A game build ships those its licenses ask for (the editor's PlayerFiles.UnneededNotices). -->
   <ItemGroup>
     <Content Include="Licenses\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

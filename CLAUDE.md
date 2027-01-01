@@ -109,7 +109,7 @@
   it, 2026-12-21); what `GameBuilder` ships (`BuildDependencies`), always included shaders, batch builds;
   a build's memory (images' headers only in a run that draws nothing), JSON without types converted by the classes
   (2026-12-19); the build's folder (2026-12-27): the executable, `Data/`, `Licenses/` and everything that runs in
-  `Bin/` (`AppHost`), no stale or debugger files in the players.
+  `Bin/` (`AppHost`), no stale or debugger files in the players; only the licenses that have to go with a game (2027-01-01).
 - `notes/platform/build-preprocess.md`: the editor scripts' build steps (`IPreprocessBuild`): run before a build, they
   ship changed copies of assets (`BuildPreprocess.Edit`) while the project's own stay as they are.
 - `notes/platform/frame-pacing-vsync.md`: frame pacing and vsync (a game's "stuttering", 2026-11-12); since 2026-12-14
