@@ -64,3 +64,14 @@
 - Verified: a batch run with `-scene` naming a game scene with baked navmeshes passes the test that failed with it
   open (all of the project's tests); without the change the same run fails it. Not checked: the GUI editor by hand (the scene shown
   empty during a run and back after it, its unsaved changes and undo).
+
+## Test runs are silent (2027-01-01)
+
+- The ask: tests of sounds play them for real, and nobody wants to hear them. Every run (the Test Runner and `-runTests`)
+  sends silence to the device; no project setting is needed for it or touched by it.
+- `EditorTests.Start` sets `AudioSystem.OutputMuted` (internal), `AudioOutput` clears each block after the mixer rendered it.
+  The mixer knows nothing of it: voices, buses, peaks, ducking, callbacks and the audio clock are what they are with sound,
+  so tests can go on asserting them. The flag outlives `Shutdown` / `Initialize` within a run.
+- `Finish` (also a stopped or aborted run) stops every instance and snapshot left playing. The device plays again once
+  the mixer is quiet (a bus reverb rings on after its voices), after 2 s at the latest, at once when play mode starts.
+- Only test runs: a batch editor in play mode or in `-executeMethod` is heard as before.

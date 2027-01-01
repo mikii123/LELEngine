@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
+using LELEngine.Audio;
 using LELEngine.Testing;
 
 namespace LELEngine.Editor
@@ -55,6 +57,11 @@ namespace LELEngine.Editor
 
 		// The current run's tests (queued ones show as such).
 		private readonly HashSet<TestNode> runTests = new HashSet<TestNode>();
+
+		// The device stays silent for a run and until what it played has died away (reverbs), this long at most.
+		private const double SoundTailSeconds = 2.0;
+		private const float SilentPeak = 0.0001f;
+		private long soundTailStart;
 
 		#endregion
 
@@ -186,6 +193,8 @@ namespace LELEngine.Editor
 			// As Unity's Test Runner: the tests run without the open scenes (their navmeshes, colliders and cameras would
 			// answer the tests' queries); the edit scene comes back when the run ends.
 			editor.LeaveSceneForTests();
+			// Tests of sounds play them for real; nobody has to hear them.
+			AudioSystem.OutputMuted = true;
 			runTests.Clear();
 			runTests.UnionWith(tests);
 			LastSummary = null;
@@ -199,6 +208,7 @@ namespace LELEngine.Editor
 		{
 			if (!IsRunning)
 			{
+				GiveSoundBack();
 				return;
 			}
 
@@ -369,7 +379,26 @@ namespace LELEngine.Editor
 			}
 
 			editor.GiveSceneBackAfterTests();
+			AudioSystem.StopAll();
+			AudioSystem.StopAllSnapshots(true);
+			soundTailStart = Stopwatch.GetTimestamp();
 			RunFinished?.Invoke(run);
+		}
+
+		/// <summary>After a run: the device plays again once the run's sounds are gone, at once when the game starts.</summary>
+		private void GiveSoundBack()
+		{
+			if (!AudioSystem.OutputMuted)
+			{
+				return;
+			}
+
+			Mixer mixer = AudioSystem.Mixer;
+			bool quiet = mixer == null || mixer.ActiveInstances == 0 && mixer.MasterPeakLeft < SilentPeak && mixer.MasterPeakRight < SilentPeak;
+			if (quiet || editor.PlayState != PlayState.Edit || Stopwatch.GetElapsedTime(soundTailStart).TotalSeconds > SoundTailSeconds)
+			{
+				AudioSystem.OutputMuted = false;
+			}
 		}
 
 		#endregion

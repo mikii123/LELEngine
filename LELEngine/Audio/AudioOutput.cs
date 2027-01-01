@@ -47,6 +47,13 @@ namespace LELEngine.Audio
 		/// <summary>Frames rendered since start (the audio clock).</summary>
 		public long RenderedFrames => Interlocked.Read(ref renderedFrames);
 
+		/// <summary>The device gets silence. Rendering goes on as before: events, levels and the clock do not change.</summary>
+		public bool Muted
+		{
+			get => muted;
+			set => muted = value;
+		}
+
 		#endregion
 
 		#region PrivateFields
@@ -60,6 +67,7 @@ namespace LELEngine.Audio
 		private volatile string status = "not started";
 		private volatile float cpuLoad;
 		private volatile int underruns;
+		private volatile bool muted;
 		private long renderedFrames;
 		private string lastError;
 		private int errorCount;
@@ -213,6 +221,8 @@ namespace LELEngine.Audio
 		{
 			frames = Math.Clamp(frames, 0, MaxBlockFrames);
 			long start = Stopwatch.GetTimestamp();
+			// Read before the block takes its commands: a stop posted before the sound comes back is then in it.
+			bool silent = muted;
 			try
 			{
 				renderer.Render(block, frames);
@@ -226,6 +236,11 @@ namespace LELEngine.Audio
 					errorCount++;
 					Debug.LogException(e);
 				}
+			}
+
+			if (silent)
+			{
+				Array.Clear(block, 0, frames * Channels);
 			}
 
 			Interlocked.Add(ref renderedFrames, frames);

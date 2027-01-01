@@ -109,12 +109,30 @@ namespace LELEngine.Audio
 
 		public static Vector3 ListenerPosition { get; private set; }
 
+		/// <summary>
+		///     The device gets silence while everything plays as before (voices, buses, levels, callbacks): the editor's test
+		///     runs. Not a setting: nothing saves it, and a system started again keeps it.
+		/// </summary>
+		internal static bool OutputMuted
+		{
+			get => outputMuted;
+			set
+			{
+				outputMuted = value;
+				if (output != null)
+				{
+					output.Muted = value;
+				}
+			}
+		}
+
 		#endregion
 
 		#region PrivateFields
 
 		private static Mixer mixer;
 		private static AudioOutput output;
+		private static bool outputMuted;
 		private static AudioSettings settings = new AudioSettings();
 		private static readonly List<LoadedBank> banks = new List<LoadedBank>();
 		private static readonly Dictionary<string, CompiledEvent> eventsByGuid = new Dictionary<string, CompiledEvent>(StringComparer.Ordinal);
@@ -164,7 +182,7 @@ namespace LELEngine.Audio
 			mixer.Post(new MixerCommand { Kind = MixerCommandKind.SetDoppler, V0 = new Vector3(settings.SpeedOfSound, settings.DopplerScale, 0f) });
 			if (!offline)
 			{
-				output = new AudioOutput(mixer, new AudioOutputOptions { BufferMilliseconds = Math.Clamp(settings.OutputBufferMs, 10, 500), Disabled = settings.Disabled });
+				output = new AudioOutput(mixer, new AudioOutputOptions { BufferMilliseconds = Math.Clamp(settings.OutputBufferMs, 10, 500), Disabled = settings.Disabled }) { Muted = outputMuted };
 				output.Start();
 			}
 
