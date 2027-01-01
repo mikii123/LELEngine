@@ -538,13 +538,17 @@ namespace LELEngine.UIElements
 			// A notch during a glide adds to where it goes.
 			Vector2 before = m_SmoothScrolling ? targetScrollOffset : scrollOffset;
 			Vector2 after = before;
-			if (vertical && (!horizontal || !evt.shiftKey))
+			// Shift turns the wheel's vertical amount sideways where the view scrolls that way; the horizontal amount (a tilted
+			// wheel, two fingers on a touchpad) is always the horizontal offset's.
+			bool sideways = horizontal && evt.shiftKey;
+			if (vertical && !sideways)
 			{
 				after.Y += evt.delta.Y * mouseWheelScrollSize;
 			}
-			else
+
+			if (horizontal)
 			{
-				after.X += (evt.shiftKey ? evt.delta.Y : evt.delta.X) * mouseWheelScrollSize;
+				after.X += (sideways ? evt.delta.X + evt.delta.Y : evt.delta.X) * mouseWheelScrollSize;
 			}
 
 			after = ClampOffset(after);

@@ -8,7 +8,7 @@ of GLFW's own release) and packed as NuGet packages that hold nothing but
 | --- | --- | --- |
 | `LELEngine.Native.Glfw` 3.5.1 | GLFW 3.5.1 | `glfw3.dll`, `libglfw3.so`, `libglfw3.dylib` |
 | `LELEngine.Native.Vma` 3.5.0 | Vulkan Memory Allocator v3.5.0 | `vma.dll`, `libvma.so`, `libvma.dylib` |
-| `LELEngine.Native.Shaderc` 2026.5.0 | shaderc v2026.5 | `shaderc_shared.dll`, `libshaderc_shared.so`, `libshaderc_shared.dylib` |
+| `LELEngine.Native.Shaderc` 2026.5.0.1 | shaderc v2026.5 | `shaderc_shared.dll`, `libshaderc_shared.so`, `libshaderc_shared.dylib` |
 
 The packages are committed in `packages/`; `nuget.config` in the repository's root adds that folder as a feed next to the
 machine's own. .NET finds the files by the names `glfw3`, `vma` and `shaderc_shared` in `DllImport` on every system,
@@ -37,8 +37,12 @@ $work = "$env:TEMP/lelengine-natives"
 docker build --platform linux/amd64 --target linux --output "type=local,dest=$work/out/linux-x64" .
 docker build --platform linux/amd64 --target macos --output "type=local,dest=$work/out/osx-arm64" .
 python scripts/licenses.py $work   # when an upstream version changed: licenses/*.txt
-./pack.ps1 -WorkDir $work
+./pack.ps1 -WorkDir $work          # only one of them: -Library Shaderc
 ```
+
+The compilers take every processor. `$env:CMAKE_BUILD_PARALLEL_LEVEL = 8` limits them on Windows,
+`--build-arg CMAKE_BUILD_PARALLEL_LEVEL=8` in the Linux image. On 8 of 16 threads of a busy machine the Windows build took 3
+minutes and the Linux one 6; the last step of the Linux one, shaderc's link, runs on one thread.
 
 The engine ships the licenses from its own folder: a changed one goes to `LELEngine/Licenses` too (shaderc's and
 SPIRV-Tools' are the one `Apache-2.0.txt` there), the versions to its `THIRD-PARTY-NOTICES.txt`.
@@ -68,7 +72,9 @@ functions and leaves Vulkan's to the caller (`VmaVulkanFunctions::vkGetInstanceP
 | Platform | Compiler | Options |
 | --- | --- | --- |
 | win-x64 | MSVC 19.29.30159 (toolset 14.29.30133), Windows SDK 10.0.19041.0 | `/O2 /Ob2 /DNDEBUG /MT /Brepro`: the C runtime is inside, no Visual C++ redistributable |
+| win-x64: shaderc | the same | `/O2 /Ob3 /GL /Gw /Gy /DNDEBUG /MT /Brepro`, linked with `/LTCG` |
 | linux-x64 | GCC 10.2.1, glibc 2.31 (Debian 11, image and packages pinned) | `-O3 -DNDEBUG`, libstdc++ and libgcc inside, stripped; GLFW with X11 and Wayland |
+| linux-x64: shaderc | the same | also `-flto -fno-fat-lto-objects`, its static libraries through `gcc-ar` and `gcc-ranlib` |
 | osx-arm64: VMA, shaderc | Zig 0.14.1 (clang 19), target `aarch64-macos.11.0` | `-O3 -DNDEBUG`, libc++ inside, stripped |
 | osx-arm64: GLFW | GLFW's own release archive, `lib-arm64/libglfw.3.dylib` | renamed to `libglfw3.dylib`, contents untouched |
 
@@ -78,18 +84,18 @@ links, GLFW's file keeps the signature it came with (a signature covers the cont
 has no way to hide the weak `operator new` and `delete` of the C++ runtime it links in, so those two files export them.
 
 Building again gives the same files, bit by bit: the Linux and macOS ones always, the Windows ones in the same folder. In
-another folder `shaderc_shared.dll` has some functions in another order (MSVC names what is in an anonymous namespace
-after the source's path). The `.nupkg` files hold the files' dates, so they differ.
+another folder `shaderc_shared.dll` has the same functions in the same order and some of its data in another one (MSVC names
+what is in an anonymous namespace after the source's path). The `.nupkg` files hold the files' dates, so they differ.
 
 ## SHA-256
 
 | File | SHA-256 |
 | --- | --- |
 | `win-x64/glfw3.dll` | `9782a804c80a853063556480b6573254aceeec6ec100aa60cf3a35ab965b3c9b` |
-| `win-x64/shaderc_shared.dll` | `6f5a259270206636bdd214f2c453b1cd85a729e16c38b95516023ad363e3b745` |
+| `win-x64/shaderc_shared.dll` | `7d5a2fd792c4012e27e5fcd9dd4efa2ebb9e3a674167d4eaad36d45997754777` |
 | `win-x64/vma.dll` | `2955f4f1213831f8387e220cd9c4d1e9e2dd89abafa85262a3fe577e8713813c` |
 | `linux-x64/libglfw3.so` | `045258e0f6530accc088d82244e479b0b209e81ac86429470187331b8373bc65` |
-| `linux-x64/libshaderc_shared.so` | `cedb4960e0f228fe6ebf882cc9cb8476660e04f612058a497a5014a924e7c35f` |
+| `linux-x64/libshaderc_shared.so` | `e67728b0836e22542aa3029dccc05a2d509f102fae006fedb468b86a81f7674f` |
 | `linux-x64/libvma.so` | `791e56b56085f798c4d04cd5e315a4b6b7bf5b23df41ed264b04e3d7603efbca` |
 | `osx-arm64/libglfw3.dylib` | `6e976c136ba7e40d4ffb39e8749b5cfbf754836a56e3d323b813af9ddd30f419` |
 | `osx-arm64/libshaderc_shared.dylib` | `5607799b0c99515653c1e44823b410f4c9eda3c21c113ea8259845170ed251e0` |
@@ -102,7 +108,14 @@ chosen because it makes the same SPIR-V, word for word, as the version the engin
 engine's and a project's shaders with the options of `VulkanProgram.Compile`, on Windows and on Linux. Compare a new version the
 same way before taking it. The library registers exit handlers in the process: it is loaded once and never unloaded.
 
-It takes about 2 % more processor time a stage than the file it replaced (2026-12-31, Windows, the same stages in one
-process, 1.9 to 2.7 % in six runs), paid only where a program is compiled, not where the shader cache has it. Another
-compiler does not win it back: Visual Studio 2022's, `/MD`, `/Ob3` and link time code generation came out between 2.2 and
-3.9 %.
+Its speed is the options' (2027-01-01, processor time a stage against the file the engine had before 2026.5.0, the same
+stages in turns in one process):
+
+| | Windows | Linux |
+| --- | --- | --- |
+| 2026.5.0: `/O2 /Ob2`; `-O3` | 1.8 % more (1.9 to 2.7 % in six runs the day before) | 3.9 % less |
+| 2026.5.0.1: `/O2 /Ob3 /GL /Gw /Gy`, `/LTCG`; `-O3 -flto` | 1.7 % less | 7.3 % less |
+
+It is paid only where a program is compiled, not where the shader cache has it. Both make the same SPIR-V word for word and
+the same error texts (384 refused of 436 broken stages). macOS has no such build and was not measured. A profile guided build is not used: it
+would need a profile made again with every version.

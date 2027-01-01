@@ -1069,7 +1069,8 @@ namespace LELEngine.Interop.Vulkan
 	[Flags]
 	internal enum VkInstanceCreateFlags
 	{
-		None = 0
+		None = 0,
+		EnumeratePortabilityBitKHR = 0x00000001
 	}
 
 	internal enum VkInternalAllocationType
@@ -1970,7 +1971,8 @@ namespace LELEngine.Interop.Vulkan
 		ImportSemaphoreWin32HandleInfoKHR = 1000078000,
 		ExportSemaphoreWin32HandleInfoKHR = 1000078001,
 		D3D12FenceSubmitInfoKHR = 1000078002,
-		SemaphoreGetWin32HandleInfoKHR = 1000078003
+		SemaphoreGetWin32HandleInfoKHR = 1000078003,
+		PhysicalDeviceMemoryBudgetPropertiesEXT = 1000237000
 	}
 
 	[Flags]

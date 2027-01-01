@@ -191,6 +191,10 @@ namespace LELEngine.Windowing
 			Glfw.WindowHint(GlfwWindowHint.DepthBits, 0);
 			Glfw.WindowHint(GlfwWindowHint.StencilBits, 0);
 
+			// A framebuffer of the window's size, which is the size the engine draws at, on a scaled display too: macOS and
+			// Wayland give a larger one by default, and the picture would fill a part of the window. No effect elsewhere.
+			Glfw.WindowHint(GlfwWindowHint.ScaleFramebuffer, 0);
+
 			cachedLocation = settings.Location ?? new Vector2i(32, 32);
 			cachedClientSize = settings.ClientSize;
 

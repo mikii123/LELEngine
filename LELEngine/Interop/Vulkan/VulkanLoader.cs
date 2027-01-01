@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace LELEngine.Interop.Vulkan
@@ -30,11 +32,10 @@ namespace LELEngine.Interop.Vulkan
 					return true;
 				}
 
-				string[] names = LibraryNames();
-				foreach (string name in names)
+				List<string> files = LibraryFiles();
+				foreach (string file in files)
 				{
-					// Only where the system keeps it: a file of that name next to the program is not this machine's loader.
-					if (!NativeLibrary.TryLoad(OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, name) : name, out IntPtr library))
+					if (!NativeLibrary.TryLoad(file, out IntPtr library))
 					{
 						continue;
 					}
@@ -53,9 +54,19 @@ namespace LELEngine.Interop.Vulkan
 					return true;
 				}
 
-				error ??= "This machine has no Vulkan loader (" + string.Join(", ", names) + ").";
+				error ??= "This machine has no Vulkan loader (" + string.Join(", ", files.Select(Path.GetFileName).Distinct()) + ").";
 				return false;
 			}
+		}
+
+		/// <summary>
+		///     vkGetInstanceProcAddr for a library that makes its own calls (GLFW's window surfaces): the same loader as the
+		///     engine's, loaded when a function is first asked for. Finds nothing on a machine without one.
+		/// </summary>
+		[UnmanagedCallersOnly]
+		public static nint GetInstanceProcAddr(nint instance, byte* name)
+		{
+			return TryLoad(out _) ? global->vkGetInstanceProcAddr(new VkInstance(instance), name) : 0;
 		}
 
 		/// <summary>The functions of an instance and its physical devices. <see cref="TryLoad" /> has succeeded before.</summary>
@@ -86,20 +97,31 @@ namespace LELEngine.Interop.Vulkan
 			NativeMemory.Free(table);
 		}
 
-		private static string[] LibraryNames()
+		/// <summary>The files the loader may be, in the order they are tried; one without a folder is where the system looks for libraries.</summary>
+		private static List<string> LibraryFiles()
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				return new[] { "vulkan-1.dll" };
+				// Only where the system keeps it: a file of that name next to the program is not this machine's loader.
+				return new List<string> { Path.Combine(Environment.SystemDirectory, "vulkan-1.dll") };
 			}
 
-			if (OperatingSystem.IsMacOS())
+			if (!OperatingSystem.IsMacOS())
 			{
-				// Without the Vulkan SDK's loader MoltenVK stands in for it.
-				return new[] { "libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib" };
+				return new List<string> { "libvulkan.so.1", "libvulkan.so" };
 			}
 
-			return new[] { "libvulkan.so.1", "libvulkan.so" };
+			// Without the Vulkan SDK's loader MoltenVK stands in for it. macOS brings neither: after the machine's own, those
+			// that come with the program.
+			List<string> files = new List<string> { "libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib" };
+			string natives = Path.Combine("runtimes", "osx-" + RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), "native");
+			foreach (string folder in new[] { AppContext.BaseDirectory, Path.Combine(AppContext.BaseDirectory, natives) })
+			{
+				files.Add(Path.Combine(folder, "libvulkan.1.dylib"));
+				files.Add(Path.Combine(folder, "libMoltenVK.dylib"));
+			}
+
+			return files;
 		}
 	}
 }

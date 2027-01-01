@@ -5,8 +5,10 @@
 	Reads <WorkDir>/out/{win-x64,linux-x64,osx-arm64} (build-windows.ps1 and the Dockerfile write them), checks the files
 	(scripts/check.py) and packs them with the versions of versions.env. Prints the SHA-256 of every library for README.md.
 	A version that is in packages/ already is an error: give a rebuild a new number in versions.env and delete the old file.
+	-Library packs only the ones it names: ./pack.ps1 -WorkDir <folder> -Library Shaderc
 #>
-param([string]$WorkDir = (Join-Path ([IO.Path]::GetTempPath()) 'lelengine-natives'))
+param([string]$WorkDir = (Join-Path ([IO.Path]::GetTempPath()) 'lelengine-natives'),
+	[ValidateSet('Glfw', 'Vma', 'Shaderc')][string[]]$Library = @('Glfw', 'Vma', 'Shaderc'))
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
@@ -32,9 +34,9 @@ function Pack-Library([string]$library, [string]$version, [string]$name, [string
 }
 
 New-Item -ItemType Directory -Force $packages | Out-Null
-Pack-Library Glfw $v.GLFW_PACKAGE "GLFW $($v.GLFW_TAG)" $v.GLFW_URL glfw3 @('GLFW.txt')
-Pack-Library Vma $v.VMA_PACKAGE "Vulkan Memory Allocator $($v.VMA_TAG)" $v.VMA_URL vma @('VulkanMemoryAllocator.txt')
-Pack-Library Shaderc $v.SHADERC_PACKAGE "shaderc $($v.SHADERC_TAG)" $v.SHADERC_URL shaderc_shared @('shaderc.txt', 'glslang.txt', 'SPIRV-Tools.txt', 'SPIRV-Headers.txt')
+if ($Library -contains 'Glfw') { Pack-Library Glfw $v.GLFW_PACKAGE "GLFW $($v.GLFW_TAG)" $v.GLFW_URL glfw3 @('GLFW.txt') }
+if ($Library -contains 'Vma') { Pack-Library Vma $v.VMA_PACKAGE "Vulkan Memory Allocator $($v.VMA_TAG)" $v.VMA_URL vma @('VulkanMemoryAllocator.txt') }
+if ($Library -contains 'Shaderc') { Pack-Library Shaderc $v.SHADERC_PACKAGE "shaderc $($v.SHADERC_TAG)" $v.SHADERC_URL shaderc_shared @('shaderc.txt', 'glslang.txt', 'SPIRV-Tools.txt', 'SPIRV-Headers.txt') }
 
 foreach ($rid in 'win-x64', 'linux-x64', 'osx-arm64') {
 	Get-ChildItem (Join-Path $binaries $rid) -File | Sort-Object Name | ForEach-Object {

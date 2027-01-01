@@ -500,27 +500,27 @@ namespace LELEngine.Serialization
 			FieldAccessor accessor = field.Accessor;
 			switch (field.Tag)
 			{
-				case ValueTag.Bool: Body.WriteBool(((FieldAccessor<bool>)accessor).Get(target)); return;
-				case ValueTag.SByte: Body.WriteSByte(((FieldAccessor<sbyte>)accessor).Get(target)); return;
-				case ValueTag.Byte: Body.WriteByte(((FieldAccessor<byte>)accessor).Get(target)); return;
-				case ValueTag.Int16: Body.WriteInt16(((FieldAccessor<short>)accessor).Get(target)); return;
-				case ValueTag.UInt16: Body.WriteUInt16(((FieldAccessor<ushort>)accessor).Get(target)); return;
-				case ValueTag.Int32: Body.WriteInt32(((FieldAccessor<int>)accessor).Get(target)); return;
-				case ValueTag.UInt32: Body.WriteUInt32(((FieldAccessor<uint>)accessor).Get(target)); return;
-				case ValueTag.Int64: Body.WriteInt64(((FieldAccessor<long>)accessor).Get(target)); return;
-				case ValueTag.UInt64: Body.WriteUInt64(((FieldAccessor<ulong>)accessor).Get(target)); return;
-				case ValueTag.Single: Body.WriteSingle(((FieldAccessor<float>)accessor).Get(target)); return;
-				case ValueTag.Double: Body.WriteDouble(((FieldAccessor<double>)accessor).Get(target)); return;
-				case ValueTag.Char: Body.WriteChar(((FieldAccessor<char>)accessor).Get(target)); return;
-				case ValueTag.String: Body.WriteString(((FieldAccessor<string>)accessor).Get(target)); return;
-				case ValueTag.Vector2: Body.WriteVector2(((FieldAccessor<Vector2>)accessor).Get(target)); return;
-				case ValueTag.Vector3: Body.WriteVector3(((FieldAccessor<Vector3>)accessor).Get(target)); return;
-				case ValueTag.Vector4: Body.WriteVector4(((FieldAccessor<Vector4>)accessor).Get(target)); return;
-				case ValueTag.Quaternion: Body.WriteQuaternion(((FieldAccessor<Quaternion>)accessor).Get(target)); return;
-				case ValueTag.Color4: Body.WriteColor4(((FieldAccessor<Color4>)accessor).Get(target)); return;
-				case ValueTag.Vector2i: Body.WriteVector2i(((FieldAccessor<Vector2i>)accessor).Get(target)); return;
-				case ValueTag.Vector3i: Body.WriteVector3i(((FieldAccessor<Vector3i>)accessor).Get(target)); return;
-				case ValueTag.Vector4i: Body.WriteVector4i(((FieldAccessor<Vector4i>)accessor).Get(target)); return;
+				case ValueTag.Bool: Body.WriteBool(((FieldAccessor<bool>)accessor).Read(target)); return;
+				case ValueTag.SByte: Body.WriteSByte(((FieldAccessor<sbyte>)accessor).Read(target)); return;
+				case ValueTag.Byte: Body.WriteByte(((FieldAccessor<byte>)accessor).Read(target)); return;
+				case ValueTag.Int16: Body.WriteInt16(((FieldAccessor<short>)accessor).Read(target)); return;
+				case ValueTag.UInt16: Body.WriteUInt16(((FieldAccessor<ushort>)accessor).Read(target)); return;
+				case ValueTag.Int32: Body.WriteInt32(((FieldAccessor<int>)accessor).Read(target)); return;
+				case ValueTag.UInt32: Body.WriteUInt32(((FieldAccessor<uint>)accessor).Read(target)); return;
+				case ValueTag.Int64: Body.WriteInt64(((FieldAccessor<long>)accessor).Read(target)); return;
+				case ValueTag.UInt64: Body.WriteUInt64(((FieldAccessor<ulong>)accessor).Read(target)); return;
+				case ValueTag.Single: Body.WriteSingle(((FieldAccessor<float>)accessor).Read(target)); return;
+				case ValueTag.Double: Body.WriteDouble(((FieldAccessor<double>)accessor).Read(target)); return;
+				case ValueTag.Char: Body.WriteChar(((FieldAccessor<char>)accessor).Read(target)); return;
+				case ValueTag.String: Body.WriteString(((FieldAccessor<string>)accessor).Read(target)); return;
+				case ValueTag.Vector2: Body.WriteVector2(((FieldAccessor<Vector2>)accessor).Read(target)); return;
+				case ValueTag.Vector3: Body.WriteVector3(((FieldAccessor<Vector3>)accessor).Read(target)); return;
+				case ValueTag.Vector4: Body.WriteVector4(((FieldAccessor<Vector4>)accessor).Read(target)); return;
+				case ValueTag.Quaternion: Body.WriteQuaternion(((FieldAccessor<Quaternion>)accessor).Read(target)); return;
+				case ValueTag.Color4: Body.WriteColor4(((FieldAccessor<Color4>)accessor).Read(target)); return;
+				case ValueTag.Vector2i: Body.WriteVector2i(((FieldAccessor<Vector2i>)accessor).Read(target)); return;
+				case ValueTag.Vector3i: Body.WriteVector3i(((FieldAccessor<Vector3i>)accessor).Read(target)); return;
+				case ValueTag.Vector4i: Body.WriteVector4i(((FieldAccessor<Vector4i>)accessor).Read(target)); return;
 				default:
 					WriteValue(accessor.GetBoxed(target), field.Tag, field.ElementTag, depth);
 					return;
@@ -1133,27 +1133,27 @@ namespace LELEngine.Serialization
 			FieldAccessor accessor = field.Accessor;
 			switch (field.Tag)
 			{
-				case ValueTag.Bool: ((FieldAccessor<bool>)accessor).Set(target, Body.ReadBool()); return;
-				case ValueTag.SByte: ((FieldAccessor<sbyte>)accessor).Set(target, Body.ReadSByte()); return;
-				case ValueTag.Byte: ((FieldAccessor<byte>)accessor).Set(target, Body.ReadByte()); return;
-				case ValueTag.Int16: ((FieldAccessor<short>)accessor).Set(target, Body.ReadInt16()); return;
-				case ValueTag.UInt16: ((FieldAccessor<ushort>)accessor).Set(target, Body.ReadUInt16()); return;
-				case ValueTag.Int32: ((FieldAccessor<int>)accessor).Set(target, Body.ReadInt32()); return;
-				case ValueTag.UInt32: ((FieldAccessor<uint>)accessor).Set(target, Body.ReadUInt32()); return;
-				case ValueTag.Int64: ((FieldAccessor<long>)accessor).Set(target, Body.ReadInt64()); return;
-				case ValueTag.UInt64: ((FieldAccessor<ulong>)accessor).Set(target, Body.ReadUInt64()); return;
-				case ValueTag.Single: ((FieldAccessor<float>)accessor).Set(target, Body.ReadSingle()); return;
-				case ValueTag.Double: ((FieldAccessor<double>)accessor).Set(target, Body.ReadDouble()); return;
-				case ValueTag.Char: ((FieldAccessor<char>)accessor).Set(target, Body.ReadChar()); return;
-				case ValueTag.String: ((FieldAccessor<string>)accessor).Set(target, Body.ReadString()); return;
-				case ValueTag.Vector2: ((FieldAccessor<Vector2>)accessor).Set(target, Body.ReadVector2()); return;
-				case ValueTag.Vector3: ((FieldAccessor<Vector3>)accessor).Set(target, Body.ReadVector3()); return;
-				case ValueTag.Vector4: ((FieldAccessor<Vector4>)accessor).Set(target, Body.ReadVector4()); return;
-				case ValueTag.Quaternion: ((FieldAccessor<Quaternion>)accessor).Set(target, Body.ReadQuaternion()); return;
-				case ValueTag.Color4: ((FieldAccessor<Color4>)accessor).Set(target, Body.ReadColor4()); return;
-				case ValueTag.Vector2i: ((FieldAccessor<Vector2i>)accessor).Set(target, Body.ReadVector2i()); return;
-				case ValueTag.Vector3i: ((FieldAccessor<Vector3i>)accessor).Set(target, Body.ReadVector3i()); return;
-				case ValueTag.Vector4i: ((FieldAccessor<Vector4i>)accessor).Set(target, Body.ReadVector4i()); return;
+				case ValueTag.Bool: ((FieldAccessor<bool>)accessor).Write(target, Body.ReadBool()); return;
+				case ValueTag.SByte: ((FieldAccessor<sbyte>)accessor).Write(target, Body.ReadSByte()); return;
+				case ValueTag.Byte: ((FieldAccessor<byte>)accessor).Write(target, Body.ReadByte()); return;
+				case ValueTag.Int16: ((FieldAccessor<short>)accessor).Write(target, Body.ReadInt16()); return;
+				case ValueTag.UInt16: ((FieldAccessor<ushort>)accessor).Write(target, Body.ReadUInt16()); return;
+				case ValueTag.Int32: ((FieldAccessor<int>)accessor).Write(target, Body.ReadInt32()); return;
+				case ValueTag.UInt32: ((FieldAccessor<uint>)accessor).Write(target, Body.ReadUInt32()); return;
+				case ValueTag.Int64: ((FieldAccessor<long>)accessor).Write(target, Body.ReadInt64()); return;
+				case ValueTag.UInt64: ((FieldAccessor<ulong>)accessor).Write(target, Body.ReadUInt64()); return;
+				case ValueTag.Single: ((FieldAccessor<float>)accessor).Write(target, Body.ReadSingle()); return;
+				case ValueTag.Double: ((FieldAccessor<double>)accessor).Write(target, Body.ReadDouble()); return;
+				case ValueTag.Char: ((FieldAccessor<char>)accessor).Write(target, Body.ReadChar()); return;
+				case ValueTag.String: ((FieldAccessor<string>)accessor).Write(target, Body.ReadString()); return;
+				case ValueTag.Vector2: ((FieldAccessor<Vector2>)accessor).Write(target, Body.ReadVector2()); return;
+				case ValueTag.Vector3: ((FieldAccessor<Vector3>)accessor).Write(target, Body.ReadVector3()); return;
+				case ValueTag.Vector4: ((FieldAccessor<Vector4>)accessor).Write(target, Body.ReadVector4()); return;
+				case ValueTag.Quaternion: ((FieldAccessor<Quaternion>)accessor).Write(target, Body.ReadQuaternion()); return;
+				case ValueTag.Color4: ((FieldAccessor<Color4>)accessor).Write(target, Body.ReadColor4()); return;
+				case ValueTag.Vector2i: ((FieldAccessor<Vector2i>)accessor).Write(target, Body.ReadVector2i()); return;
+				case ValueTag.Vector3i: ((FieldAccessor<Vector3i>)accessor).Write(target, Body.ReadVector3i()); return;
+				case ValueTag.Vector4i: ((FieldAccessor<Vector4i>)accessor).Write(target, Body.ReadVector4i()); return;
 				case ValueTag.Enum: accessor.SetBoxed(target, Enum.ToObject(field.FieldType, Body.ReadInt64())); return;
 				case ValueTag.Object:
 				case ValueTag.Array:

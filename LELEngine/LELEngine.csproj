@@ -17,7 +17,7 @@
          feed in the repository (LELEngine.Natives/README.md). -->
     <PackageReference Include="LELEngine.Native.Glfw" Version="3.5.1" />
     <PackageReference Include="LELEngine.Native.Vma" Version="3.5.0" />
-    <PackageReference Include="LELEngine.Native.Shaderc" Version="2026.5.0" />
+    <PackageReference Include="LELEngine.Native.Shaderc" Version="2026.5.0.1" />
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
     <!-- 2D physics: Box2D v3 ported to pure C# (ikpil's Box2D.NET; LELEngine.Physics2D wraps it with a Unity-style API). -->
     <PackageReference Include="Box2D.NET" Version="3.1.654" />

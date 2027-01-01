@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Threading;
 using LELEngine.Mathematics;
 
 namespace LELEngine.Serialization
@@ -812,7 +813,7 @@ namespace LELEngine.Serialization
 		#endregion
 	}
 
-	/// <summary>A serialized field: its reflection info, the name it is stored under and a compiled accessor.</summary>
+	/// <summary>A serialized field: its reflection info, the name it is stored under and an accessor of its value.</summary>
 	public sealed class SerializedField
 	{
 		#region PublicFields
@@ -831,7 +832,7 @@ namespace LELEngine.Serialization
 		public Type FieldType => Field.FieldType;
 		public bool HideInInspector => Field.IsDefined(typeof(LELEngine.HideInInspector), false);
 
-		/// <summary>Typed getter / setter (compiled once per field).</summary>
+		/// <summary>Typed getter / setter (compiled once the field is used often).</summary>
 		public FieldAccessor Accessor
 		{
 			get
@@ -882,11 +883,29 @@ namespace LELEngine.Serialization
 	}
 
 	/// <summary>
-	///     Reads and writes one field without reflection per access: a delegate pair compiled from an expression
-	///     tree (fields of classes) or the reflection fallback (fields of structs, which must mutate the boxed copy).
+	///     Reads and writes one field: by reflection while it is used a few times (most fields are, when a scene loads:
+	///     compiling a delegate takes longer than thousands of such uses), then by a delegate compiled from an expression
+	///     tree, without reflection or allocation per access. The getter and the setter count and compile apart. Fields of
+	///     structs, which must mutate the boxed copy, stay with reflection.
 	/// </summary>
 	public abstract class FieldAccessor
 	{
+		#region PublicFields
+
+		/// <summary>Reads (or writes) of a field by reflection before its getter (or setter) is compiled.</summary>
+		public const int CompileAfter = 32;
+
+		#endregion
+
+		#region PrivateFields
+
+		// The accessors whose getter or setter is due, compiled one after another on a pool thread: the objects of a kind
+		// reach the count together, all their fields in one frame, which must not wait for it.
+		private static readonly Queue<FieldAccessor> due = new Queue<FieldAccessor>();
+		private static bool compiling;
+
+		#endregion
+
 		#region PublicMethods
 
 		public abstract object GetBoxed(object target);
@@ -894,34 +913,49 @@ namespace LELEngine.Serialization
 
 		public static FieldAccessor Create(FieldInfo field)
 		{
-			MethodInfo method = typeof(FieldAccessor).GetMethod(nameof(CreateTyped), BindingFlags.Static | BindingFlags.NonPublic).MakeGenericMethod(field.FieldType);
-			return (FieldAccessor)method.Invoke(null, new object[] { field });
+			return (FieldAccessor)Activator.CreateInstance(typeof(FieldAccessor<>).MakeGenericType(field.FieldType), field);
 		}
 
 		#endregion
 
 		#region PrivateMethods
 
-		private static FieldAccessor CreateTyped<T>(FieldInfo field)
+		/// <summary>Compiles the getter and the setter that were used often enough (any thread; never throws).</summary>
+		protected abstract void CompileDue();
+
+		/// <summary>Has a pool thread call <see cref="CompileDue" />; the field's users go on by reflection until then.</summary>
+		protected void CompileSoon()
 		{
-			if (!field.DeclaringType.IsValueType)
+			lock (due)
 			{
-				try
+				due.Enqueue(this);
+				if (compiling)
 				{
-					ParameterExpression target = Expression.Parameter(typeof(object), "target");
-					ParameterExpression value = Expression.Parameter(typeof(T), "value");
-					MemberExpression member = Expression.Field(Expression.Convert(target, field.DeclaringType), field);
-					Func<object, T> getter = Expression.Lambda<Func<object, T>>(member, target).Compile();
-					Action<object, T> setter = Expression.Lambda<Action<object, T>>(Expression.Assign(member, value), target, value).Compile();
-					return new FieldAccessor<T>(getter, setter);
+					return;
 				}
-				catch (Exception)
-				{
-					// Falls through to reflection.
-				}
+
+				compiling = true;
 			}
 
-			return new FieldAccessor<T>(target => (T)field.GetValue(target), (target, value) => field.SetValue(target, value));
+			ThreadPool.UnsafeQueueUserWorkItem(_ => CompileAllDue(), null);
+		}
+
+		private static void CompileAllDue()
+		{
+			while (true)
+			{
+				FieldAccessor next;
+				lock (due)
+				{
+					if (!due.TryDequeue(out next))
+					{
+						compiling = false;
+						return;
+					}
+				}
+
+				next.CompileDue();
+			}
 		}
 
 		#endregion
@@ -931,31 +965,156 @@ namespace LELEngine.Serialization
 	{
 		#region PublicFields
 
-		public readonly Func<object, T> Get;
-		public readonly Action<object, T> Set;
+		/// <summary>The compiled getter, made now when it is not there yet: for a caller that keeps using it.</summary>
+		public Func<object, T> Get => getter ?? MakeGetter();
+
+		/// <summary>The compiled setter, made now when it is not there yet: for a caller that keeps using it.</summary>
+		public Action<object, T> Set => setter ?? MakeSetter();
+
+		#endregion
+
+		#region PrivateFields
+
+		private readonly FieldInfo field;
+		private readonly Type owner;
+
+		// Whether an expression tree can do it: not a struct's field (a write must mutate the boxed copy), and none that
+		// expressions refuse to write or to reach through an instance.
+		private readonly bool compiles;
+
+		private Func<object, T> getter;
+		private Action<object, T> setter;
+		private int reads;
+		private int writes;
 
 		#endregion
 
 		#region Constructors
 
-		public FieldAccessor(Func<object, T> get, Action<object, T> set)
+		public FieldAccessor(FieldInfo field)
 		{
-			Get = get;
-			Set = set;
+			this.field = field;
+			owner = field.DeclaringType;
+			compiles = !owner.IsValueType && !field.IsInitOnly && !field.IsStatic;
 		}
 
 		#endregion
 
 		#region PublicMethods
 
+		/// <summary>The field's value: by reflection the first <see cref="FieldAccessor.CompileAfter" /> times.</summary>
+		public T Read(object target)
+		{
+			Func<object, T> ready = getter;
+			if (ready != null)
+			{
+				return ready(target);
+			}
+
+			return ByReflection(target, ref reads) ? (T)field.GetValue(target) : Get(target);
+		}
+
+		/// <summary>Sets the field: by reflection the first <see cref="FieldAccessor.CompileAfter" /> times.</summary>
+		public void Write(object target, T value)
+		{
+			Action<object, T> ready = setter;
+			if (ready != null)
+			{
+				ready(target, value);
+			}
+			else if (ByReflection(target, ref writes))
+			{
+				field.SetValue(target, value);
+			}
+			else
+			{
+				Set(target, value);
+			}
+		}
+
 		public override object GetBoxed(object target)
 		{
-			return Get(target);
+			return Read(target);
 		}
 
 		public override void SetBoxed(object target, object value)
 		{
-			Set(target, value == null ? default : (T)value);
+			Write(target, value == null ? default : (T)value);
+		}
+
+		#endregion
+
+		#region PrivateMethods
+
+		// Counts a use that reflection does. Not for a target without the field: reflection throws other exceptions than the
+		// delegates, whose callers expect theirs.
+		private bool ByReflection(object target, ref int uses)
+		{
+			if (!compiles || !owner.IsInstanceOfType(target))
+			{
+				return false;
+			}
+
+			if (Interlocked.Increment(ref uses) == CompileAfter)
+			{
+				CompileSoon();
+			}
+
+			return true;
+		}
+
+		protected override void CompileDue()
+		{
+			if (getter == null && Volatile.Read(ref reads) >= CompileAfter)
+			{
+				MakeGetter();
+			}
+
+			if (setter == null && Volatile.Read(ref writes) >= CompileAfter)
+			{
+				MakeSetter();
+			}
+		}
+
+		// Two threads may make the same one: either does.
+		private Func<object, T> MakeGetter()
+		{
+			Func<object, T> made = null;
+			if (compiles)
+			{
+				try
+				{
+					ParameterExpression target = Expression.Parameter(typeof(object), "target");
+					made = Expression.Lambda<Func<object, T>>(Expression.Field(Expression.Convert(target, owner), field), target).Compile();
+				}
+				catch (Exception)
+				{
+					// Falls through to reflection.
+				}
+			}
+
+			return getter = made ?? (target => (T)field.GetValue(target));
+		}
+
+		private Action<object, T> MakeSetter()
+		{
+			Action<object, T> made = null;
+			if (compiles)
+			{
+				try
+				{
+					ParameterExpression target = Expression.Parameter(typeof(object), "target");
+					ParameterExpression value = Expression.Parameter(typeof(T), "value");
+					MemberExpression member = Expression.Field(Expression.Convert(target, owner), field);
+					made = Expression.Lambda<Action<object, T>>(Expression.Assign(member, value), target, value).Compile();
+				}
+				catch (Exception)
+				{
+					// Falls through to reflection.
+				}
+			}
+
+			return setter = made ?? ((target, value) => field.SetValue(target, value));
 		}
 
 		#endregion

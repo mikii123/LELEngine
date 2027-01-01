@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using LELEngine.Interop.Vulkan;
 using LELEngine.Windowing;
@@ -438,7 +439,7 @@ namespace LELEngine.Graphics.Vulkan
 				VkResult result = device.Vk->vkImportSemaphoreWin32HandleKHR(device.Handle, &import);
 				if (result != VkResult.Success)
 				{
-					device.Vk->vkDestroySemaphore(device.Handle, semaphore, null);
+					DestroySemaphore(semaphore);
 					throw new DxgiPresentException("vkImportSemaphoreWin32HandleKHR failed: " + result);
 				}
 
@@ -449,6 +450,14 @@ namespace LELEngine.Graphics.Vulkan
 				// Importing an NT handle does not take it: Vulkan holds the fence by its own reference.
 				CloseHandle(handle);
 			}
+		}
+
+		// Apart: a call through a function pointer on a path that only throws keeps the whole method from being compiled
+		// ahead of time.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private void DestroySemaphore(VkSemaphore semaphore)
+		{
+			device.Vk->vkDestroySemaphore(device.Handle, semaphore, null);
 		}
 
 		private void* CreateSharedFence(void* device5, out VkSemaphore semaphore)

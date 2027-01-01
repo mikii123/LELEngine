@@ -129,9 +129,17 @@ namespace LELEngine.Shaders
 
 		#region InternalMethods
 
-		/// <summary>A frame of work (main thread, <see cref="SceneManager.Update" />): every running operation, in request order, until the deadline.</summary>
+		/// <summary>
+		///     A frame of work (main thread, <see cref="SceneManager.Update" />): every running operation, in request order, until
+		///     the deadline; and a program built ahead that nothing uses yet (<see cref="ShaderProgram.FinishUnusedBuild" />).
+		/// </summary>
 		internal static void Update(long deadline)
 		{
+			if (GraphicsThread.HasContext)
+			{
+				ShaderProgram.FinishUnusedBuild();
+			}
+
 			if (running.Count == 0 || !GraphicsThread.HasContext)
 			{
 				return;

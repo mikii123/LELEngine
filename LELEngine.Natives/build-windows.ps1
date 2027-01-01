@@ -3,7 +3,8 @@
 	Builds glfw3.dll, vma.dll and shaderc_shared.dll for win-x64 from the sources versions.env pins.
 .DESCRIPTION
 	Needs a Visual Studio (or its Build Tools) with the C++ toolset versions.env names, git and Python 3. CMake and Ninja are downloaded
-	(pinned by hash). Everything is written under -WorkDir; the libraries end up in <WorkDir>/out/win-x64.
+	(pinned by hash). Everything is written under -WorkDir; the libraries end up in <WorkDir>/out/win-x64. The environment
+	variable CMAKE_BUILD_PARALLEL_LEVEL limits how many compilers run at once (Ninja's default: two more than the processors).
 #>
 param([string]$WorkDir = (Join-Path ([IO.Path]::GetTempPath()) 'lelengine-natives'))
 
@@ -68,7 +69,12 @@ Build-Library glfw $glfw glfw 'src/glfw3.dll' 'glfw3.dll' @(
 
 Build-Library vma (Join-Path $here 'vma') vma 'vma.dll' 'vma.dll' @("-DVMA_DIR=$vma", "-DVULKAN_HEADERS_DIR=$headers")
 
+# shaderc is the one library whose own speed is waited for (every program that is not in the shader cache), so it is inlined
+# further (/Ob3) and generated as a whole at link time (/GL, /LTCG). An option given twice: the later one counts.
 Build-Library shaderc $shaderc shaderc_shared 'libshaderc/shaderc_shared.dll' 'shaderc_shared.dll' @(
+	'-DCMAKE_C_FLAGS_RELEASE=/O2 /Ob3 /GL /Gw /Gy /DNDEBUG /Brepro', '-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob3 /GL /Gw /Gy /DNDEBUG /Brepro',
+	'-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/INCREMENTAL:NO /OPT:REF /OPT:ICF /LTCG /Brepro',
+	'-DCMAKE_STATIC_LINKER_FLAGS_RELEASE=/LTCG /Brepro',
 	"-DSHADERC_GLSLANG_DIR=$glslang", "-DSHADERC_SPIRV_TOOLS_DIR=$spirvTools", "-DSHADERC_SPIRV_HEADERS_DIR=$spirvHeaders",
 	'-DSHADERC_ENABLE_SHARED_CRT=OFF', '-DSHADERC_SKIP_TESTS=ON', '-DSHADERC_SKIP_EXAMPLES=ON', '-DSHADERC_SKIP_EXECUTABLES=ON',
 	'-DSHADERC_SKIP_COPYRIGHT_CHECK=ON', '-DSPIRV_SKIP_EXECUTABLES=ON', '-DENABLE_GLSLANG_BINARIES=OFF')

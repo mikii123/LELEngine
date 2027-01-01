@@ -16,7 +16,7 @@ namespace LELEngine.Shaders
 	///     refuses (an update the name does not show) is compiled again and replaced. Files unused for
 	///     <see cref="UnusedDays" /> days and the folders of all but the last few drivers are deleted when the cache starts.
 	///     Off until <see cref="Folder" /> is set (the player sets it, the editor to the open project's Library;
-	///     <see cref="ShaderProgram" /> uses it for programs loaded from files and built from sources).
+	///     <see cref="ShaderProgram" /> uses it for every program: loaded from files, generated, built in).
 	/// </summary>
 	public static class ProgramBinaryCache
 	{
@@ -219,8 +219,11 @@ namespace LELEngine.Shaders
 			return file != null && File.Exists(file);
 		}
 
-		/// <summary>Saves a linked program's binary under <paramref name="key" />.</summary>
-		public static void Save(GpuProgram program, string key)
+		/// <summary>
+		///     Saves a linked program's binary under <paramref name="key" />. <paramref name="later" />: it is read back now and
+		///     its file written by a pool thread (a frame does not wait for the disk).
+		/// </summary>
+		public static void Save(GpuProgram program, string key, bool later = false)
 		{
 			string file = FileOf(key);
 			if (file == null || program == null)
@@ -228,15 +231,31 @@ namespace LELEngine.Shaders
 				return;
 			}
 
+			// The device's binary: the four bytes of its format, then the bytes.
+			byte[] binary = program.GetBinary();
+			if (binary == null || binary.Length <= 4)
+			{
+				return;
+			}
+
+			if (later)
+			{
+				System.Threading.Tasks.Task.Run(() => Write(file, binary));
+			}
+			else
+			{
+				Write(file, binary);
+			}
+		}
+
+		#endregion
+
+		#region PrivateMethods
+
+		private static void Write(string file, byte[] binary)
+		{
 			try
 			{
-				// The device's binary: the four bytes of its format, then the bytes.
-				byte[] binary = program.GetBinary();
-				if (binary == null || binary.Length <= 4)
-				{
-					return;
-				}
-
 				int written = binary.Length - 4;
 				using (var stream = new MemoryStream(Magic.Length + 8 + written))
 				{
@@ -258,10 +277,6 @@ namespace LELEngine.Shaders
 				Warn("cannot write " + file + ": " + e.Message);
 			}
 		}
-
-		#endregion
-
-		#region PrivateMethods
 
 		private static string FileOf(string key)
 		{

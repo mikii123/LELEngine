@@ -222,6 +222,9 @@ namespace LELEngine.Shaders
 		// Programs whose build was started and not finished (context thread only).
 		private static readonly List<ShaderProgram> started = new List<ShaderProgram>();
 
+		// The one of them the last frame looked at (FinishUnusedBuild).
+		private static int nextUnused;
+
 		// Builds this thread started (compiled, or loaded from the binary cache): what a step of ShaderCompilation built.
 		[ThreadStatic]
 		private static int startedOnThisThread;
@@ -329,19 +332,9 @@ namespace LELEngine.Shaders
 				stages.Add(new KeyValuePair<ShaderStage, string>(shader.Type, shader.Source));
 			}
 
-			gpu = GraphicsDevice.Current.CreateProgram(Describe(name, stages, false));
-			buildStarted = true;
+			pendingStages = stages;
+			Start(false);
 			FinishBuild();
-			built = true;
-		}
-
-		// A program the binary cache gave (FromSources).
-		private ShaderProgram(string name, GpuProgram linkedProgram)
-		{
-			Name = name;
-			gpu = linkedProgram;
-			linked = true;
-			CollectUniforms();
 			built = true;
 		}
 
@@ -490,6 +483,41 @@ namespace LELEngine.Shaders
 			}
 		}
 
+		/// <summary>
+		///     A frame (context thread): one of the programs whose build was started and that nothing has used since is looked
+		///     at, and finished when the driver is done with it: the binary cache gets those a load built ahead too, which
+		///     would compile again at every start. It waits for nothing, and the binary's file is written on a pool thread. A
+		///     driver that does not tell when a program is done leaves them for their first use.
+		/// </summary>
+		internal static void FinishUnusedBuild()
+		{
+			ShaderProgram program;
+			lock (started)
+			{
+				if (started.Count == 0 || !GraphicsCapabilities.ParallelShaderCompile)
+				{
+					return;
+				}
+
+				nextUnused = (nextUnused + 1) % started.Count;
+				program = started[nextUnused];
+			}
+
+			if (!program.IsBuildReady)
+			{
+				return;
+			}
+
+			lock (program.buildLock)
+			{
+				if (!program.built && program.buildStarted)
+				{
+					program.FinishBuild(true);
+					program.MarkBuilt();
+				}
+			}
+		}
+
 		/// <summary>Makes this the program of the next draws or dispatches.</summary>
 		public void Use()
 		{
@@ -505,34 +533,13 @@ namespace LELEngine.Shaders
 		public static ShaderProgram FromSources(string name, IEnumerable<KeyValuePair<ShaderStage, string>> stages, params string[] defines)
 		{
 			List<KeyValuePair<ShaderStage, string>> sources = GeneratedSources(name, stages, defines);
-
-			// The driver's binary of the same sources, when an earlier start saved one (ProgramBinaryCache).
-			long startedAt = FrameProfiler.Timestamp;
-			string cacheKey = ProgramBinaryCache.Enabled ? ProgramBinaryCache.Key(sources) : null;
-			if (cacheKey != null)
-			{
-				GpuProgram cached = ProgramBinaryCache.TryLoad(Describe(name, sources, false), cacheKey);
-				if (cached != null)
-				{
-					FrameProfiler.EventSince(startedAt, "shader", name, "generated program loaded from the binary cache");
-					return new ShaderProgram(name, cached) { generatedDefines = defines };
-				}
-			}
-
 			var shaders = new Shader[sources.Count];
 			for (int i = 0; i < sources.Count; i++)
 			{
 				shaders[i] = new Shader(sources[i].Value, sources[i].Key, name);
 			}
 
-			var program = new ShaderProgram(name, shaders) { generatedDefines = defines };
-			if (cacheKey != null && program.linked)
-			{
-				ProgramBinaryCache.Save(program.gpu, cacheKey);
-			}
-
-			FrameProfiler.EventSince(startedAt, "shader", name, "generated program compiled and linked (not in the binary cache)");
-			return program;
+			return new ShaderProgram(name, shaders) { generatedDefines = defines };
 		}
 
 		/// <summary>
@@ -1272,15 +1279,16 @@ namespace LELEngine.Shaders
 
 		/// <summary>
 		///     Starts compiling and linking the stages read by the constructor (on the thread holding the GL context) without
-		///     waiting; a binary the cache has of them loads (and links) here instead.
+		///     waiting; a binary the cache has of them loads (and links) here instead. Not
+		///     <paramref name="asynchronous" />: the device may build on this thread, which waits for it anyway.
 		/// </summary>
-		private void Start()
+		private void Start(bool asynchronous = true)
 		{
 			List<KeyValuePair<ShaderStage, string>> stages = pendingStages;
 			pendingStages = null;
 			startedOnThisThread++;
 			long startedAt = FrameProfiler.Timestamp;
-			ProgramDescriptor descriptor = Describe(Name, stages, true);
+			ProgramDescriptor descriptor = Describe(Name, stages, asynchronous);
 
 			// The device's binary of the same sources, when an earlier start saved one (ProgramBinaryCache).
 			string cacheKey = ProgramBinaryCache.Enabled ? ProgramBinaryCache.Key(stages) : null;
@@ -1323,9 +1331,9 @@ namespace LELEngine.Shaders
 
 		/// <summary>
 		///     Waits for a started build: the compile and link results (printed, and in <see cref="BuildLog" />), the
-		///     uniforms, the binary saved to the cache.
+		///     uniforms, the binary saved to the cache (<paramref name="saveLater" />: its file by a pool thread).
 		/// </summary>
-		private void FinishBuild()
+		private void FinishBuild(bool saveLater = false)
 		{
 			if (!buildStarted)
 			{
@@ -1382,7 +1390,7 @@ namespace LELEngine.Shaders
 			if (startedCacheKey != null && linked)
 			{
 				long savedFrom = FrameProfiler.Timestamp;
-				ProgramBinaryCache.Save(gpu, startedCacheKey);
+				ProgramBinaryCache.Save(gpu, startedCacheKey, saveLater);
 				FrameProfiler.EventSince(savedFrom, "shader", Name, "binary read back and saved to the cache");
 			}
 

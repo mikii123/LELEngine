@@ -2448,6 +2448,16 @@ namespace LELEngine.Interop.Vulkan
 		public VkPhysicalDeviceMaintenance4Properties() => SType = VkStructureType.PhysicalDeviceMaintenance4Properties;
 	}
 
+	internal unsafe struct VkPhysicalDeviceMemoryBudgetPropertiesEXT
+	{
+		public VkStructureType SType;
+		public void* Next;
+		public fixed ulong HeapBudget[16];
+		public fixed ulong HeapUsage[16];
+
+		public VkPhysicalDeviceMemoryBudgetPropertiesEXT() => SType = VkStructureType.PhysicalDeviceMemoryBudgetPropertiesEXT;
+	}
+
 	internal struct VkPhysicalDeviceMemoryProperties
 	{
 		public int MemoryTypeCount;

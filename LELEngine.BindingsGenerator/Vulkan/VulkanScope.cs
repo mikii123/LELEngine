@@ -6,7 +6,8 @@ namespace LELEngine.BindingsGenerator.Vulkan
 {
 	/// <summary>
 	///     What of the registry is generated: Vulkan's core up to a version and the extensions the engine asks for or reads.
-	///     A new extension in the engine starts with a line here.
+	///     A new extension in the engine starts with a line here. VK_KHR_portability_subset has none: the registry keeps only
+	///     its name (it lists the extension as disabled), which is all the engine enables it by.
 	/// </summary>
 	internal static class VulkanScope
 	{
@@ -32,7 +33,9 @@ namespace LELEngine.BindingsGenerator.Vulkan
 			"VK_EXT_global_priority_query",
 			"VK_AMD_shader_info",
 			"VK_KHR_external_memory_win32",
-			"VK_KHR_external_semaphore_win32"
+			"VK_KHR_external_semaphore_win32",
+			"VK_EXT_memory_budget",
+			"VK_KHR_portability_enumeration"
 		};
 
 		/// <summary>An element of the registry stands for Vulkan itself: some are Vulkan SC's or another variant's alone.</summary>

@@ -23,6 +23,8 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gc
 COPY vma /natives/vma
 COPY shaderc /natives/shaderc
 COPY scripts/build-linux.sh /natives/
+# --build-arg CMAKE_BUILD_PARALLEL_LEVEL=8 limits how many compilers run at once.
+ARG CMAKE_BUILD_PARALLEL_LEVEL
 RUN bash /natives/build-linux.sh
 
 FROM sources AS macos-build

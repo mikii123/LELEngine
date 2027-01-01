@@ -1302,14 +1302,14 @@ namespace LELEngine.Editor.Animation
 			}
 
 			ImGuiIOPtr io = ImGui.GetIO();
-			if (Math.Abs(io.MouseWheel) < 0.01f)
+			if (io.MouseWheel == 0f)
 			{
 				return;
 			}
 
 			if (io.KeyCtrl)
 			{
-				ZoomAround(ImGui.GetMousePos().X, io.MouseWheel > 0f ? 1.2f : 1f / 1.2f);
+				ZoomAround(ImGui.GetMousePos().X, MathF.Pow(1.2f, io.MouseWheel));
 			}
 			else if (io.KeyShift)
 			{

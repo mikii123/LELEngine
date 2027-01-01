@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using LELEngine.Interop.Glfw;
@@ -196,16 +197,9 @@ namespace LELEngine.Graphics.Vulkan
 				validationLayerOn = validation;
 				if (validation && InstanceVk->vkCreateDebugUtilsMessengerEXT != null)
 				{
-					VkDebugUtilsMessengerCreateInfoEXT messengerInfo = new VkDebugUtilsMessengerCreateInfoEXT
+					messenger = CreateMessenger();
+					if (!messenger.IsNull)
 					{
-						MessageSeverity = VkDebugUtilsMessageSeverityFlagsEXT.WarningBitEXT | VkDebugUtilsMessageSeverityFlagsEXT.ErrorBitEXT,
-						MessageType = VkDebugUtilsMessageTypeFlagsEXT.GeneralBitEXT | VkDebugUtilsMessageTypeFlagsEXT.ValidationBitEXT,
-						UserCallback = &OnDebugMessage
-					};
-					VkDebugUtilsMessengerEXT made;
-					if (InstanceVk->vkCreateDebugUtilsMessengerEXT(InstanceHandle, &messengerInfo, null, &made) == VkResult.Success)
-					{
-						messenger = made;
 						Console.WriteLine("[Vulkan] The Khronos validation layer is on.");
 					}
 				}
@@ -243,7 +237,7 @@ namespace LELEngine.Graphics.Vulkan
 				VkPhysicalDeviceVulkan12Features have12 = new VkPhysicalDeviceVulkan12Features { Next = &have13 };
 				VkPhysicalDeviceVulkan11Features have11 = new VkPhysicalDeviceVulkan11Features { Next = &have12 };
 				VkPhysicalDeviceFeatures2 have = new VkPhysicalDeviceFeatures2 { Next = &have11 };
-				InstanceVk->vkGetPhysicalDeviceFeatures2(PhysicalHandle, &have);
+				GetFeatures(&have);
 				Has2DViewsOf3D = Has2DViewsOf3D && viewsHave.Image2DViewOf3D;
 				HasProvokingVertexLast = HasProvokingVertexLast && provokingHave.ProvokingVertexLast;
 
@@ -334,6 +328,8 @@ namespace LELEngine.Graphics.Vulkan
 				AskForShaderInfo(PhysicalHandle, deviceExtensions);
 				VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT libraryFeature = new VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT();
 				AskForPipelineLibraries(PhysicalHandle, deviceExtensions, &libraryFeature, &want);
+				AskForMemoryBudget(PhysicalHandle, deviceExtensions);
+				AskForPortabilitySubset(PhysicalHandle, deviceExtensions);
 				// Windows present through DXGI swapchains where the GPU can share with Direct3D (VulkanDeviceWin32Interop.cs).
 				AskForWin32Interop(PhysicalHandle, deviceExtensions, have12.TimelineSemaphore);
 
@@ -371,9 +367,7 @@ namespace LELEngine.Graphics.Vulkan
 				}
 
 				Vk = VulkanLoader.LoadDevice(InstanceVk, Handle);
-				VkQueue queue;
-				Vk->vkGetDeviceQueue(Handle, QueueFamily, 0, &queue);
-				Queue = queue;
+				Queue = GetQueue();
 
 				Check(Vma.CreateAllocator(new VmaAllocatorCreateInfo
 				{
@@ -389,12 +383,12 @@ namespace LELEngine.Graphics.Vulkan
 
 				VkPhysicalDeviceVulkan11Properties properties11 = new VkPhysicalDeviceVulkan11Properties();
 				VkPhysicalDeviceProperties2 properties = new VkPhysicalDeviceProperties2 { Next = &properties11 };
-				InstanceVk->vkGetPhysicalDeviceProperties2(PhysicalHandle, &properties);
+				GetProperties(&properties);
 				TakeDeviceLuid(&properties11);
 				Limits = properties.Properties.Limits;
 				TimestampPeriod = Limits.TimestampPeriod;
 				VkPhysicalDeviceMemoryProperties memoryProperties;
-				InstanceVk->vkGetPhysicalDeviceMemoryProperties(PhysicalHandle, &memoryProperties);
+				GetMemoryProperties(&memoryProperties);
 				memoryHeapCount = (int)memoryProperties.MemoryHeapCount;
 				for (int heap = 0; heap < Math.Min(memoryHeapCount, 16); heap++)
 				{
@@ -1687,7 +1681,65 @@ namespace LELEngine.Graphics.Vulkan
 			return false;
 		}
 
+		// The constructor's calls into the driver, apart from it: a call through a function pointer inside a try block with a
+		// catch keeps the whole method from being compiled ahead of time.
+
+		/// <summary>The messenger that logs what the validation layer says; null when it cannot be made.</summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private VkDebugUtilsMessengerEXT CreateMessenger()
+		{
+			VkDebugUtilsMessengerCreateInfoEXT info = new VkDebugUtilsMessengerCreateInfoEXT
+			{
+				MessageSeverity = VkDebugUtilsMessageSeverityFlagsEXT.WarningBitEXT | VkDebugUtilsMessageSeverityFlagsEXT.ErrorBitEXT,
+				MessageType = VkDebugUtilsMessageTypeFlagsEXT.GeneralBitEXT | VkDebugUtilsMessageTypeFlagsEXT.ValidationBitEXT,
+				UserCallback = &OnDebugMessage
+			};
+			VkDebugUtilsMessengerEXT made;
+			return InstanceVk->vkCreateDebugUtilsMessengerEXT(InstanceHandle, &info, null, &made) == VkResult.Success ? made : default;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private void GetFeatures(VkPhysicalDeviceFeatures2* features)
+		{
+			InstanceVk->vkGetPhysicalDeviceFeatures2(PhysicalHandle, features);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private void GetProperties(VkPhysicalDeviceProperties2* properties)
+		{
+			InstanceVk->vkGetPhysicalDeviceProperties2(PhysicalHandle, properties);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private void GetMemoryProperties(VkPhysicalDeviceMemoryProperties* properties)
+		{
+			InstanceVk->vkGetPhysicalDeviceMemoryProperties(PhysicalHandle, properties);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private VkQueue GetQueue()
+		{
+			VkQueue queue;
+			Vk->vkGetDeviceQueue(Handle, QueueFamily, 0, &queue);
+			return queue;
+		}
+
 		private static VkInstance CreateInstance(HashSet<string> extensions, HashSet<string> layers)
+		{
+			VkResult result = TryCreateInstance(extensions, layers, VkInstanceCreateFlags.None, out VkInstance made);
+			if (result == VkResult.ErrorIncompatibleDriver && HasInstanceExtension(PortabilityEnumeration))
+			{
+				// The loader has no driver of whole Vulkan; it keeps drivers of the portability subset to those that ask for
+				// them (VulkanDevicePortability.cs).
+				extensions.Add(PortabilityEnumeration);
+				result = TryCreateInstance(extensions, layers, VkInstanceCreateFlags.EnumeratePortabilityBitKHR, out made);
+			}
+
+			CheckCall(result, "vkCreateInstance");
+			return made;
+		}
+
+		private static VkResult TryCreateInstance(HashSet<string> extensions, HashSet<string> layers, VkInstanceCreateFlags flags, out VkInstance instance)
 		{
 			byte[] engineName = Encoding.UTF8.GetBytes("LELEngine\0");
 			byte** extensionNames = AllocateNames(extensions);
@@ -1699,7 +1751,7 @@ namespace LELEngine.Graphics.Vulkan
 					VkApplicationInfo application = new VkApplicationInfo { ApiVersion = 1 << 22 | 3 << 12, EngineName = name, ApplicationName = name };
 					VkInstanceCreateInfo info = new VkInstanceCreateInfo
 					{
-						Flags = VkInstanceCreateFlags.None,
+						Flags = flags,
 						ApplicationInfo = &application,
 						EnabledLayerCount = layers.Count,
 						EnabledLayerNames = layerNames,
@@ -1707,8 +1759,9 @@ namespace LELEngine.Graphics.Vulkan
 						EnabledExtensionNames = extensionNames
 					};
 					VkInstance made;
-					CheckCall(VulkanLoader.Global->vkCreateInstance(&info, null, &made), "vkCreateInstance");
-					return made;
+					VkResult result = VulkanLoader.Global->vkCreateInstance(&info, null, &made);
+					instance = result == VkResult.Success ? made : default;
+					return result;
 				}
 			}
 			finally

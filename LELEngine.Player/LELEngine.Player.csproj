@@ -16,9 +16,16 @@
        with a runtime identifier) carries its code compiled ahead of time (ReadyToRun): the engine's and the libraries'
        methods no longer compile the first time each runs, which in a game is the frame something first happens in (a
        scene's first frame, a first shot). Publishing needs the SDK's crossgen package for it (restored from NuGet once).
-       The player `dotnet build` copies next to a development editor is not published: its code compiles as it runs. -->
+       The player `dotnet build` copies next to a development editor is not published: its code compiles as it runs.
+       The two options of the compiler (its defaults keep an assembly's code to what that assembly alone defines): small
+       methods of other assemblies are compiled into their callers (the opt-cross-module option), and generic methods and
+       types of the runtime's over the engine's types (a List of a struct of ours) have their code in the assembly that
+       uses them (non-local-generics-module); without them those compile as the game runs. The runtime checks the other
+       assembly's method when such code is first used and compiles it anew when it is not the one compiled against. Never
+       inputbubble: that one checks nothing. ReadyToRunCompiler gives a game's scripts the same. -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
     <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRunCrossgen2ExtraArgs>--opt-cross-module:*;--non-local-generics-module:*</PublishReadyToRunCrossgen2ExtraArgs>
   </PropertyGroup>
 
   <ItemGroup>

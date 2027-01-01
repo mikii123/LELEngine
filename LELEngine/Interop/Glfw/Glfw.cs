@@ -33,6 +33,13 @@ namespace LELEngine.Interop.Glfw
 
 		#region Starting, errors, time
 
+		/// <summary>
+		///     The vkGetInstanceProcAddr GLFW takes Vulkan's functions from, instead of looking for a loader of its own. Read
+		///     by <see cref="Init" />, called at the first use of Vulkan.
+		/// </summary>
+		[DllImport(Library, EntryPoint = "glfwInitVulkanLoader", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+		public static extern void InitVulkanLoader(delegate* unmanaged<nint, byte*, nint> getInstanceProcAddr);
+
 		/// <summary>Starts the library; false with the reason in <see cref="GetError" />.</summary>
 		public static bool Init()
 		{

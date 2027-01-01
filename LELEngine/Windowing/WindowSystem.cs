@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using LELEngine.Graphics;
 using LELEngine.Interop.Glfw;
+using LELEngine.Interop.Vulkan;
 using LELEngine.Mathematics;
 
 namespace LELEngine.Windowing
@@ -42,6 +43,9 @@ namespace LELEngine.Windowing
 				}
 
 				Glfw.SetErrorCallback(&OnError);
+				// The windows' Vulkan surfaces come from the loader the device is made with. It is loaded when GLFW first asks
+				// it for a function: never with OpenGL.
+				Glfw.InitVulkanLoader(&VulkanLoader.GetInstanceProcAddr);
 				if (!Glfw.Init())
 				{
 					GlfwErrorCode code = Glfw.GetError(out string description);

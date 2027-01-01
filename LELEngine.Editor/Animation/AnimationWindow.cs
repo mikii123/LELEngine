@@ -1426,14 +1426,14 @@ namespace LELEngine.Editor.Animation
 				if (mode == ViewMode.Curves && io.KeyCtrl)
 				{
 					float center = YToValue(mouse.Y, top, bottom);
-					float factor = io.MouseWheel > 0f ? 1f / 1.15f : 1.15f;
+					float factor = MathF.Pow(1.15f, -io.MouseWheel);
 					valueMin = center + (valueMin - center) * factor;
 					valueMax = center + (valueMax - center) * factor;
 				}
 				else
 				{
 					float before = XToTime(mouse.X);
-					pixelsPerSecond = Math.Clamp(pixelsPerSecond * (io.MouseWheel > 0f ? 1.15f : 1f / 1.15f), 20f, 4000f);
+					pixelsPerSecond = Math.Clamp(pixelsPerSecond * MathF.Pow(1.15f, io.MouseWheel), 20f, 4000f);
 					float after = XToTime(mouse.X);
 					scrollTime += before - after;
 				}

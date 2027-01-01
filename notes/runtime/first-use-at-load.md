@@ -77,7 +77,8 @@ first `Instantiate`, on the main thread, one file after another, and its program
   OpenTK.Graphics 5.1 -> 9.6 MB. The game's scripts: `Building/ReadyToRunCompiler.cs` runs that package's
   `crossgen2` on the woven Game.dll after it is copied into the build (`GameBuilder` step 3b:
   input from `Library/PlayerScripts`, references = the build folder's managed assemblies, a response file; 1.1 s, 401
-  KB -> 1,136 KB; `[Build] Game.dll compiled ahead of time (ReadyToRun, win-x64)...`). Not compiled
+  KB -> 1,136 KB; `[Build] Game.dll compiled ahead of time (ReadyToRun, win-x64)...`). Since 2027-01-01 both also compile
+  .NET's generics over our own types (two more options of crossgen: `notes/platform/native-bindings.md`). Not compiled
   ahead: the packages a game's scripts use, and the editor itself (its play mode compiles as it runs).
   A build setting that is an error when it cannot be kept (the user, the same day: "I want this r2r to be a setting in
   the build settings, and if it fails it is to be an error"): `ProjectInfo.BuildReadyToRun` (Project.json, default

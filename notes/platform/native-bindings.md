@@ -33,16 +33,25 @@
 ### The native libraries
 
 - GLFW 3.5.1, VMA 3.5.0 and shaderc v2026.5, unpatched, built from pinned sources (GLFW for macOS is the library of GLFW's
-  own release) and committed as three NuGet packages in `LELEngine.Natives/packages` (8.9 MB); `nuget.config` in the root
+  own release) and committed as three NuGet packages in `LELEngine.Natives/packages` (about 8 MB); `nuget.config` in the root
   adds that folder as a feed (a machine with package source mapping has to map them to it). Building them again, where
   they come from, their SHA-256: `LELEngine.Natives/README.md`. **A rebuild needs a new package version** (NuGet caches by
   version). The Windows files carry the C runtime inside: no Visual C++ redistributable is needed for them.
 - shaderc decides the SPIR-V the driver gets. This version makes the same modules, word for word, as the one before it;
   compare a newer one the same way before taking it. It is loaded once and never unloaded (it registers exit handlers).
+  Built as a whole at link time since package 2026.5.0.1 (2027-01-01): Windows `/O2 /Ob3 /GL /Gw /Gy` with `/LTCG`, Linux
+  `-O3 -flto`. Processor time a stage against the file the engine had before its own builds: 1.7 % less on Windows (2026.5.0:
+  1.8 % more), 7.3 % less on Linux (one short race each). A profile guided build would win about 5 % more, but it needs its
+  profile committed and made again with every version.
 - `ShaderValidator` uses the same library (it had Silk.NET.Shaderc, whose file was overwritten in the output anyway).
 - Platforms: win-x64, linux-x64, osx-arm64, as before.
 - GLFW is upstream's now, not RocketWerkz's fork, which had changes of its own in scrolling (trackpads) and macOS
-  fullscreen. The mouse wheel on Windows and X11 gives the same events; a trackpad and macOS were not tried.
+  fullscreen (it kept the desktop's video mode; upstream may switch a Retina display to another one). Wheel messages of
+  any size give the same events on Windows in both; a trackpad and macOS were not tried.
+- GLFW takes Vulkan's functions from the loader `VulkanLoader` loaded (`glfwInitVulkanLoader`), at its first use of Vulkan, so
+  an OpenGL run loads none. Windows get `ScaleFramebuffer` 0: the engine draws at the window's size, and with GLFW's default
+  a scaled Wayland or macOS display showed the picture in a part of the window (weston at scale 2: a 640x360 window had a
+  1280x720 framebuffer). Drawing at the display's own pixels there would be a feature of its own.
 - Licenses: `LELEngine/Licenses/` (the libraries', the registries' Apache-2.0, OpenTK's MIT for the math) reaches the
   editor, the players and every game build. They are all `.txt`: a build whose context leaves out `*.md` (a project's
   `.dockerignore`) lost OpenTK's while it was one. No `NOTICE.txt`, no logo and no credits line is asked for. A game built
@@ -83,6 +92,35 @@
   `MonitorInfo.Handle`, `NativeWindow.Handle`. `WindowPtr` and `Win32Window` are.
 - Stack traces leave out `LELEngine.Interop.*` frames where they left out the framework's.
 
+### After the change: what was made better (2027-01-01)
+
+The user's ask: look at what the old framework did better and improve. It had two things: the macOS video mode above and a
+Windows shaderc about 2 % faster than our first one. The rest was found in the engine itself on the way:
+
+- A game starts sooner: an exported game's first frame came 15 to 17 % earlier in two heavy scenes (5.3 -> 4.5 s, 6.5 -> 5.4 s;
+  three rounds in turn; 9 % in six noisier rounds).
+  - Serialized fields (`FieldAccessor`): `Read` / `Write` go by reflection for the first 32 uses, then by a delegate compiled
+    on a pool thread. Compiling two expression trees a field took longer than all the uses most fields ever get. `Get` / `Set`
+    compile at once: only for a caller that keeps the delegate. Fields of structs stay with reflection.
+  - Every program goes through the program binary cache, the built-in ones and those nothing used yet too
+    (`ShaderProgram.FinishUnusedBuild`, one a frame, when the driver is done with it): a second start compiles no GLSL.
+  - The published player and a game's scripts are compiled ahead of time with `--opt-cross-module:*` and
+    `--non-local-generics-module:*` (.NET's generics over our own structs). Never `--inputbubble`, which checks nothing.
+  - A call through a function pointer inside a `try` with a `catch`, or on a path that only throws, keeps the whole method from
+    being compiled ahead of time (`GetCookieForPInvokeCalliSig` in `crossgen2 --verbose`): such calls are methods of their own.
+- Portability drivers (MoltenVK's kind, `VulkanDevicePortability.cs`): when the loader answers ERROR_INCOMPATIBLE_DRIVER and
+  offers VK_KHR_portability_enumeration, the instance is made again with it; VK_KHR_portability_subset is enabled when the GPU
+  lists it (by name: the registry marks it disabled). To try it anywhere: copy the driver's manifest, add
+  `"is_portability_driver": true`, point `VK_DRIVER_FILES` at it. Never run on a Mac.
+- Memory numbers (`LEL_VULKAN_STATS`, the play sessions' VRAM column) come from the driver (VK_EXT_memory_budget). VMA's own
+  estimate knew only its blocks and took 80 % of a heap as the budget. VMA is not told of the extension: its flag changes
+  how it allocates. Do not compare sessions recorded before with new ones.
+- Zooms and scrolling follow the wheel's amount (factor ^ amount), not its sign: a touchpad sends a notch in many parts, and
+  each was a full step. `ScrollView` takes the horizontal amount too.
+- Left as ideas: a fullscreen resolution chosen with `Screen.SetResolution` does nothing (the window always takes the desktop's
+  mode), newer gamepad mappings (SDL_GameControllerDB), the editor at a display scale over 100 %, VK_EXT_device_fault in the
+  message of a lost device, names on Vulkan objects.
+
 ### Verified
 
 Against the commit before (16317b2), RTX 3080 Ti, Windows 10, both APIs, all by programs in hidden windows:
@@ -94,11 +132,15 @@ Against the commit before (16317b2), RTX 3080 Ti, Windows 10, both APIs, all by 
 - Pictures: 34 scenes on each API within the old build's own noise (OpenGL's gpudriven0 has a block that deviates in about
   one run of ten, in both builds).
 - Speed, five rounds in turn: frame intervals -2.1 to +0.8 %, GPU times -1.1 to +0.4 %, all inside the rounds' spread. The
-  first frame on Vulkan came 12 % sooner (about 1,850 fewer methods compiled at the start). shaderc itself takes 2 to
-  2.7 % more time than the binary before it. The recording thread's time was read in one run a scene only.
-- A game project: 1,368 unit tests with the same results on both engines and APIs (three fail on both), an exported player
-  with byte-identical data, its menu and scenes on Vulkan equal to the old engine's but for what hangs on .NET identity
-  hashes (the order of independent effect dispatches, `VfxInstance`; a script's own use of `GetHashCode`). The Docker build
-  (Linux editor, software OpenGL) passes as before.
-- Not checked: macOS, trackpads, real gamepads, several monitors, a DPI other than 100 %, Wayland, visible windows used by
-  hand, AMD and Intel GPUs, that project's scenes on OpenGL and its memory.
+  first frame on Vulkan came 12 % sooner (about 1,850 fewer methods compiled at the start). The
+  recording thread's time was read in one run a scene only.
+- A game project on the new bindings alone: an exported player with byte-identical data, its menu and nine scenes on Vulkan
+  and OpenGL equal to the old engine's pictures, nearly all bit for bit, the rest as two runs of the old engine differ (.NET
+  identity hashes: the order of independent effect dispatches, scripts that use `GetHashCode`). The Docker build (Linux editor,
+  software OpenGL) passed; it was not run again with the improvements.
+- With the improvements: 1,372 unit tests on both APIs (three audio tests fail on the old engine too), three scenes on Vulkan
+  and one on OpenGL (equal but for lines whose phase a script takes from a hash code), every check of the engine named above
+  again, the device test on Linux (Mesa, Vulkan and OpenGL) equal to the old engine's. Frame times and memory the same: a
+  heavy scene's frames in six rounds within 2 %, where single runs of one build differ by 15 %.
+- Not checked: macOS, trackpads, real gamepads, several monitors, a DPI other than 100 %, a real Wayland desktop, visible
+  windows used by hand, AMD and Intel GPUs.

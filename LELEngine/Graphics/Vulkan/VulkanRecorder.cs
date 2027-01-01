@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using LELEngine.Interop.Vulkan;
@@ -383,14 +384,13 @@ namespace LELEngine.Graphics.Vulkan
 					if ((batch.Flags & BatchFlags.StartSegment) != 0)
 					{
 						commands = batch.Pool.Take(device);
-						VkCommandBufferBeginInfo begin = new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit };
-						VulkanDevice.Check(vk->vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
+						BeginBuffer(commands);
 					}
 
 					Replay(batch.Start, batch.End, commands);
 					if ((batch.Flags & BatchFlags.EndSegment) != 0)
 					{
-						VulkanDevice.Check(vk->vkEndCommandBuffer(commands), "vkEndCommandBuffer");
+						EndBuffer(commands);
 						batch.Segment.Buffer = commands;
 						commands = default;
 					}
@@ -409,6 +409,21 @@ namespace LELEngine.Graphics.Vulkan
 				Interlocked.Add(ref recordingTicks, Stopwatch.GetTimestamp() - started);
 				Volatile.Write(ref done, index + 1);
 			}
+		}
+
+		// Apart from Run: a call through a function pointer inside a try block with a catch keeps the whole method from being
+		// compiled ahead of time.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private void BeginBuffer(VkCommandBuffer commands)
+		{
+			VkCommandBufferBeginInfo begin = new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit };
+			VulkanDevice.Check(vk->vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private void EndBuffer(VkCommandBuffer commands)
+		{
+			VulkanDevice.Check(vk->vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 		}
 
 		/// <summary>

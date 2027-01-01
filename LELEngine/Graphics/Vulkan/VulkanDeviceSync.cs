@@ -167,7 +167,8 @@ namespace LELEngine.Graphics.Vulkan
 
 		/// <summary>
 		///     The GPU's own memory (its device local heaps together): bytes in use by this process and what the system gives it
-		///     (the budget: past it the system starts moving memory out). False when the device has no such heap.
+		///     (the budget: past it the system starts moving memory out), as the driver tells them (<see cref="ReadHeaps" />).
+		///     False when the device has no such heap.
 		/// </summary>
 		internal bool DeviceMemory(out ulong usage, out ulong budget)
 		{
@@ -179,7 +180,7 @@ namespace LELEngine.Graphics.Vulkan
 			}
 
 			VmaBudget* budgets = stackalloc VmaBudget[16];
-			Vma.vmaGetHeapBudgets(Allocator, budgets);
+			ReadHeaps(budgets);
 			int heaps = (int)Math.Min(16u, (uint)memoryHeapCount);
 			for (int i = 0; i < heaps; i++)
 			{
@@ -193,26 +194,31 @@ namespace LELEngine.Graphics.Vulkan
 			return true;
 		}
 
-		/// <summary>"memory 812 MB in 14 blocks (790 MB allocated) of 8270 MB the system gives, uploads in flight 3 MB" (VMA's heaps together).</summary>
+		/// <summary>
+		///     "memory 812 MB in 14 blocks (790 MB allocated), 901 MB in use of 8270 MB the system gives, uploads in flight 3 MB"
+		///     (every heap together; the blocks are VMA's, what is in use holds the driver's own memory and the swapchains too).
+		/// </summary>
 		internal string MemoryStatistics()
 		{
 			VmaBudget* budgets = stackalloc VmaBudget[16];
-			Vma.vmaGetHeapBudgets(Allocator, budgets);
+			ReadHeaps(budgets);
 			int heaps = (int)Math.Min(16u, (uint)memoryHeapCount);
 			ulong blocks = 0;
 			ulong blockBytes = 0;
 			ulong allocationBytes = 0;
+			ulong usage = 0;
 			ulong budget = 0;
 			for (int i = 0; i < heaps; i++)
 			{
 				blocks += budgets[i].Statistics.BlockCount;
 				blockBytes += budgets[i].Statistics.BlockBytes;
 				allocationBytes += budgets[i].Statistics.AllocationBytes;
+				usage += budgets[i].Usage;
 				budget += budgets[i].Budget;
 			}
 
 			const double MB = 1 << 20;
-			return $"memory {blockBytes / MB:0} MB in {blocks} blocks ({allocationBytes / MB:0} MB allocated) of {budget / MB:0} MB the system gives, uploads in flight {(recordingMemory + pendingMemory) / MB:0} MB";
+			return $"memory {blockBytes / MB:0} MB in {blocks} blocks ({allocationBytes / MB:0} MB allocated), {usage / MB:0} MB in use of {budget / MB:0} MB the system gives, uploads in flight {(recordingMemory + pendingMemory) / MB:0} MB";
 		}
 	}
 }

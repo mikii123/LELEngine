@@ -1537,7 +1537,7 @@ namespace LELEngine.Editor.Graphs
 			if (hovered && Math.Abs(io.MouseWheel) > 0f && !popupOpen)
 			{
 				NVector2 before = ToGraph(mouse);
-				Zoom = Math.Clamp(Zoom * (io.MouseWheel > 0f ? 1.1f : 1f / 1.1f), MinZoom, MaxZoom);
+				Zoom = Math.Clamp(Zoom * MathF.Pow(1.1f, io.MouseWheel), MinZoom, MaxZoom);
 				NVector2 after = ToGraph(mouse);
 				Offset += after - before;
 			}

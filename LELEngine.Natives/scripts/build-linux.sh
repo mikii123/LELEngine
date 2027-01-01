@@ -18,8 +18,12 @@ cmake -S /natives/vma -B /build/vma "${common[@]}" -DCMAKE_SHARED_LINKER_FLAGS="
 	-DVMA_DIR=/src/vma -DVULKAN_HEADERS_DIR=/src/vulkan-headers
 cmake --build /build/vma --target vma
 
+# shaderc is the one library whose own speed is waited for (every program that is not in the shader cache), so it is
+# optimized as a whole at link time. Its static libraries hold GCC's intermediate code, which only gcc-ar and gcc-ranlib index.
 cmake -S /src/shaderc -B /build/shaderc "${common[@]}" \
-	-DCMAKE_SHARED_LINKER_FLAGS="$map $runtime -Wl,--version-script=/natives/shaderc/shaderc.map" \
+	-DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -flto -fno-fat-lto-objects" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -flto -fno-fat-lto-objects" \
+	-DCMAKE_AR=/usr/bin/gcc-ar -DCMAKE_RANLIB=/usr/bin/gcc-ranlib \
+	-DCMAKE_SHARED_LINKER_FLAGS="$map $runtime -flto -O3 -Wl,--version-script=/natives/shaderc/shaderc.map" \
 	-DSHADERC_GLSLANG_DIR=/src/glslang -DSHADERC_SPIRV_TOOLS_DIR=/src/spirv-tools -DSHADERC_SPIRV_HEADERS_DIR=/src/spirv-headers \
 	-DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_EXECUTABLES=ON \
 	-DSHADERC_SKIP_COPYRIGHT_CHECK=ON -DSPIRV_SKIP_EXECUTABLES=ON -DENABLE_GLSLANG_BINARIES=OFF

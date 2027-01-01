@@ -95,6 +95,12 @@ namespace LELEngine.Editor
 				arguments.Append("--targetos:").Append(targetOS).Append('\n');
 				arguments.Append("--targetarch:").Append(targetArchitecture).Append('\n');
 				arguments.Append("-O\n");
+				// As the player's own assemblies (LELEngine.Player.csproj says what they do): small methods of the engine and
+				// of .NET inlined into the scripts' code, and .NET's generics over the scripts' types compiled with them. The
+				// runtime checks what was inlined when it is used; --inputbubble, which checks nothing, is not for a game
+				// whose files may be replaced one by one.
+				arguments.Append("--opt-cross-module:*\n");
+				arguments.Append("--non-local-generics-module:*\n");
 				foreach (string file in Directory.GetFiles(buildFolder, "*.dll"))
 				{
 					// Not itself, and only managed assemblies (the folder also holds the runtime's native libraries).

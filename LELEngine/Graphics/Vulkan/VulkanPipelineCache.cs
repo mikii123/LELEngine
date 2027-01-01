@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using LELEngine.Interop.Vulkan;
@@ -107,17 +108,10 @@ namespace LELEngine.Graphics.Vulkan
 
 				try
 				{
-					nuint size = 0;
-					Check(Vk->vkGetPipelineCacheData(Handle, pipelineCache, &size, null), "vkGetPipelineCacheData");
-					byte[] data = new byte[(int)size];
-					fixed (byte* pointer = data)
-					{
-						Check(Vk->vkGetPipelineCacheData(Handle, pipelineCache, &size, pointer), "vkGetPipelineCacheData");
-					}
-
+					byte[] data = ReadPipelineCache();
 					// Written aside and moved in: another instance never reads half a file.
 					string temporary = pipelineCacheFile + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
-					File.WriteAllBytes(temporary, data.AsSpan(0, (int)size).ToArray());
+					File.WriteAllBytes(temporary, data);
 					File.Move(temporary, pipelineCacheFile, true);
 				}
 				catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -125,6 +119,24 @@ namespace LELEngine.Graphics.Vulkan
 					Console.WriteLine("[Vulkan] The pipeline cache could not be written: " + e.Message);
 				}
 			}
+		}
+
+		/// <summary>
+		///     The cache's data as the driver gives it. Apart from <see cref="SavePipelineCache" />: a call through a function
+		///     pointer inside a try block with a catch keeps the whole method from being compiled ahead of time.
+		/// </summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private byte[] ReadPipelineCache()
+		{
+			nuint size = 0;
+			Check(Vk->vkGetPipelineCacheData(Handle, pipelineCache, &size, null), "vkGetPipelineCacheData");
+			byte[] data = new byte[(int)size];
+			fixed (byte* pointer = data)
+			{
+				Check(Vk->vkGetPipelineCacheData(Handle, pipelineCache, &size, pointer), "vkGetPipelineCacheData");
+			}
+
+			return data.AsSpan(0, (int)size).ToArray();
 		}
 
 		private VkPipelineCache CreatePipelineCache()

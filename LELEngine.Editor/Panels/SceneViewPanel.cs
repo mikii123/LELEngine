@@ -844,7 +844,7 @@ namespace LELEngine.Editor
 				if (ImGui.IsKeyDown(ImGuiKey.Q)) move -= Vector3.UnitY;
 				if (io.MouseWheel != 0f)
 				{
-					flySpeed = Math.Clamp(flySpeed * (io.MouseWheel > 0 ? 1.25f : 0.8f), 0.25f, 200f);
+					flySpeed = Math.Clamp(flySpeed * MathF.Pow(1.25f, io.MouseWheel), 0.25f, 200f);
 				}
 
 				if (move.LengthSquared > 1e-6f)

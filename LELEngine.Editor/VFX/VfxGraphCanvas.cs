@@ -1127,7 +1127,7 @@ namespace LELEngine.Editor.VFX
 			if (hovered && Math.Abs(io.MouseWheel) > 0f)
 			{
 				Vector2 before = ToGraph(mouse);
-				Zoom = Math.Clamp(Zoom * (io.MouseWheel > 0f ? 1.1f : 1f / 1.1f), 0.2f, 2.5f);
+				Zoom = Math.Clamp(Zoom * MathF.Pow(1.1f, io.MouseWheel), 0.2f, 2.5f);
 				Vector2 after = ToGraph(mouse);
 				Offset += new NVector2(after.X - before.X, after.Y - before.Y);
 			}
