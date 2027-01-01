@@ -93,3 +93,15 @@
   back at its place. Not checked: a second monitor (none here), OpenGL, DPI scales other than 100 %, Linux / macOS
   (owner and taskbar are Windows only), modal popups and tooltips sticking out (each makes a window: its context, swap
   chain and renderer; a hitch on Vulkan not measured).
+
+## Editor icon (2027-01-01)
+
+- `LELEngine.Editor/LELEngine.png` is the 512 px artwork. Keep the Lelware symbol centred on both axes.
+  `LELEngine.ico` contains 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px versions with alpha.
+  The editor project's `ApplicationIcon` embeds them in the assembly and both Windows executables.
+- GLFW looks for a named `GLFW_ICON` resource. `EditorIcon` loads the large and small icons from the editor
+  assembly once. `ImGuiController.AttachWindow` sets both on framed windows. The standalone import
+  panel uses them on its Win32 window class. The player has its own build.
+- Checked all ten resources against the ICO in both Release executables and the DLL. Two hidden GLFW
+  windows (fixed and resizable, no graphics context) returned the 16 and 32 px handles via `WM_GETICON`.
+  Both hidden progress windows returned the same pair from their Win32 class.

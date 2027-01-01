@@ -270,6 +270,11 @@ namespace LELEngine.Editor
 				return;
 			}
 
+			if (source.WindowBorder != WindowBorder.Hidden)
+			{
+				EditorIcon.Apply(source.Win32Window);
+			}
+
 			var input = new InputSource(this, source);
 			sources.Add(input);
 			if (!ReferenceEquals(shownCursor, MouseCursor.Default))

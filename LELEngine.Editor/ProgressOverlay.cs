@@ -177,6 +177,8 @@ namespace LELEngine.Editor
 				cbSize = (uint)Marshal.SizeOf<WNDCLASSEXW>(),
 				lpfnWndProc = Marshal.GetFunctionPointerForDelegate(procedure),
 				hInstance = instance,
+				hIcon = EditorIcon.Large,
+				hIconSm = EditorIcon.Small,
 				hCursor = busyCursor,
 				lpszClassName = "LELEngineProgressBar"
 			};

@@ -6,6 +6,7 @@
          LELEngine.Editor.Console.exe (written next to it) is the console twin for terminals and CI: the shell
          waits for it and gets its exit code. -->
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>LELEngine.ico</ApplicationIcon>
     <RootNamespace>LELEngine.Editor</RootNamespace>
     <AssemblyName>LELEngine.Editor</AssemblyName>
     <Nullable>disable</Nullable>
