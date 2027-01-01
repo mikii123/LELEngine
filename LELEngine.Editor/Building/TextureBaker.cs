@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Security.Cryptography;
 using System.Text;
@@ -50,10 +51,13 @@ namespace LELEngine.Editor
 		private static readonly float[] SrgbToLinear = BuildSrgbTable();
 
 		// One lock per cache file: an asset is baked once however many threads ask (the editor's loads, a build).
+		/// <summary>The files (their sizes and times) a bake's stamp names as holding its contents: a few checkouts with one Library.</summary>
+		private const int MaxKnownFiles = 8;
+
 		private static readonly ConcurrentDictionary<string, object> Locks = new ConcurrentDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
 		// The last stamp and server key per image, with the files' sizes and times they were hashed at (QuickKey).
-		private static readonly ConcurrentDictionary<string, (string Quick, string Stamp, string Key)> Stamps = new ConcurrentDictionary<string, (string, string, string)>(StringComparer.OrdinalIgnoreCase);
+		private static readonly ConcurrentDictionary<string, (string Quick, string[] Forms, string Key)> Stamps = new ConcurrentDictionary<string, (string, string[], string)>(StringComparer.OrdinalIgnoreCase);
 
 		#endregion
 
@@ -204,9 +208,10 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>
-		///     The bake in the cache file is current. Its stamp file holds the stamp of the contents it was baked from and,
-		///     on a second line, the sizes and times of those files then: while they are the same the contents are not
-		///     read again; when only the times changed (a checkout) the contents decide, and the times are noted anew.
+		///     The bake in the cache file is current. Its stamp file holds the stamp of the contents it was baked from and, a
+		///     line each, the sizes and times of files known to hold them: while they are one of these the contents are not
+		///     read again; else (a checkout, another worktree with this Library) the contents decide, and the files' sizes and
+		///     times join the list. So checkouts that share a Library leave each other's alone.
 		/// </summary>
 		private static bool IsCurrent(string assetPath, string cacheFile)
 		{
@@ -218,76 +223,76 @@ namespace LELEngine.Editor
 
 			string[] lines = File.ReadAllText(stampFile).Split('\n');
 			string quick = QuickKey(assetPath);
-			if (lines.Length > 1 && lines[1] == quick)
+			if (Array.IndexOf(lines, quick, 1) > 0)
 			{
 				return true;
 			}
 
-			if (lines[0] != Stamp(assetPath))
+			Stamp(assetPath, out _, out string[] forms);
+			if (Array.IndexOf(forms, lines[0]) < 0)
 			{
 				return false;
 			}
 
-			WriteReplacing(stampFile, Encoding.UTF8.GetBytes(lines[0] + "\n" + quick));
+			// The first line stays as it was written, and the oldest of a full list goes.
+			IEnumerable<string> known = lines.Skip(Math.Max(1, lines.Length - MaxKnownFiles + 1)).Append(quick);
+			WriteReplacing(stampFile, Encoding.UTF8.GetBytes(lines[0] + "\n" + string.Join("\n", known)));
 			return true;
 		}
 
 		/// <summary>
 		///     What the bake depends on: the image's content, its meta file (import settings) and this baker, and the other
 		///     images of a six-file cubemap or a numbered volume. Contents, not file times: a fresh checkout (CI) gives every
-		///     file a new time, which made every cached bake stale.
+		///     file a new time, which made every cached bake stale. The meta file counts with its line ends as LF
+		///     (<see cref="FileContents" />): a worktree's had CRLF where the clone it shares a Library with has LF, and every
+		///     texture was baked again.
 		/// </summary>
-		private static string Stamp(string assetPath)
+		/// <param name="resultKey">The bake's key on the library cache server, from the same contents: every machine finds the same entry.</param>
+		private static string Stamp(string assetPath, out string resultKey)
 		{
-			return Stamp(assetPath, out _);
+			return Stamp(assetPath, out resultKey, out _);
 		}
 
-		/// <param name="resultKey">
-		///     The bake's key on the library cache server, from the same contents: the meta file's hash with its line ends as
-		///     LF (a checkout may give it CRLF on one machine and LF on another), so every machine finds the same entry.
-		/// </param>
-		private static string Stamp(string assetPath, out string resultKey)
+		/// <param name="forms">The stamp and those the same contents got while the meta file counted with the line ends it has.</param>
+		private static string Stamp(string assetPath, out string resultKey, out string[] forms)
 		{
 			// Hashed once per contents: the prefetch takes the key, the bake after it (a miss) the stamp.
 			string quick = QuickKey(assetPath);
-			if (Stamps.TryGetValue(assetPath, out (string Quick, string Stamp, string Key) known) && known.Quick == quick)
+			if (Stamps.TryGetValue(assetPath, out (string Quick, string[] Forms, string Key) known) && known.Quick == quick)
 			{
 				resultKey = known.Key;
-				return known.Stamp;
+				forms = known.Forms;
+				return forms[0];
 			}
 
-			string stamp = HashStamp(assetPath, out resultKey);
-			Stamps[assetPath] = (quick, stamp, resultKey);
-			return stamp;
+			forms = HashStamp(assetPath, out resultKey);
+			Stamps[assetPath] = (quick, forms, resultKey);
+			return forms[0];
 		}
 
-		private static string HashStamp(string assetPath, out string resultKey)
+		private static string[] HashStamp(string assetPath, out string resultKey)
 		{
 			string absolute = AssetDatabase.ToAbsolute(assetPath);
 			string meta = absolute + AssetDatabase.MetaExtension;
-			byte[] metaBytes = File.Exists(meta) ? File.ReadAllBytes(meta) : null;
-			string metaHash = metaBytes != null ? Convert.ToHexString(SHA256.HashData(metaBytes)) : "";
-			string metaTextHash = metaBytes != null ? LibraryCacheServer.TextHash(metaBytes) : "";
-			var stamp = new StringBuilder();
-			var identity = new StringBuilder("texture");
+			string[] metaHashes = File.Exists(meta) ? FileContents.Forms(File.ReadAllBytes(meta)).Select(form => form.Hash).ToArray() : new[] { "" };
+			string imagePart;
 			using (FileStream image = File.OpenRead(absolute))
 			{
-				string imageHash = Convert.ToHexString(SHA256.HashData(image));
-				stamp.Append($"{Version}|{image.Length}|{imageHash}|{metaHash}");
-				identity.Append($"|{Version}|{image.Length}|{imageHash}|{metaTextHash}");
+				imagePart = $"{Version}|{image.Length}|{Convert.ToHexString(SHA256.HashData(image))}|";
 			}
+
+			var others = new StringBuilder();
 
 			List<string> sources = TextureAssets.GetSourceFiles(assetPath);
 			for (int i = 1; i < sources.Count; i++)
 			{
 				using FileStream other = File.OpenRead(AssetDatabase.ToAbsolute(sources[i]));
-				string part = $"|{other.Length}|{Convert.ToHexString(SHA256.HashData(other))}";
-				stamp.Append(part);
-				identity.Append(part);
+				others.Append($"|{other.Length}|{Convert.ToHexString(SHA256.HashData(other))}");
 			}
 
-			resultKey = LibraryCacheServer.Key(identity.ToString());
-			return stamp.ToString();
+			string[] forms = metaHashes.Select(hash => imagePart + hash + others).ToArray();
+			resultKey = LibraryCacheServer.Key("texture|" + forms[0]);
+			return forms;
 		}
 
 		/// <summary>The sizes and last write times of the files <see cref="Stamp" /> reads.</summary>
@@ -314,7 +319,7 @@ namespace LELEngine.Editor
 		/// <summary>Writes a file whole or not at all: a reader on another thread never sees a part of it.</summary>
 		private static void WriteReplacing(string file, byte[] bytes)
 		{
-			string temporary = file + "." + Environment.CurrentManagedThreadId + ".tmp";
+			string temporary = file + "." + Environment.ProcessId + "-" + Environment.CurrentManagedThreadId + ".tmp";
 			File.WriteAllBytes(temporary, bytes);
 			File.Move(temporary, file, true);
 		}

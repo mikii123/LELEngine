@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using LELEngine.Rendering;
@@ -51,6 +52,9 @@ namespace LELEngine.Editor
 		#region PrivateFields
 
 		private const int Version = 1;
+
+		// Per stamp taken or read in this run: it and the stamps the same contents got with other line ends (Matches).
+		private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string[]> Forms = new System.Collections.Concurrent.ConcurrentDictionary<string, string[]>();
 
 		private struct Request
 		{
@@ -534,15 +538,16 @@ namespace LELEngine.Editor
 			private readonly ProjectInfo project;
 			private readonly object sync = new object();
 
-			// Per model path: the files' sizes and times the content stamp was taken at (so it is not hashed again).
-			private readonly Dictionary<string, (long Length, long Ticks, long MetaLength, long MetaTicks, string Stamp)> stamps
-				= new Dictionary<string, (long, long, long, long, string)>(StringComparer.OrdinalIgnoreCase);
+			// Per model path: the files' sizes and times the content stamp was taken at (so it is not hashed again), the newest
+			// last, a few of them: checkouts that share this Library each have their own files at a path.
+			private readonly Dictionary<string, List<(string Files, string[] Forms)>> stamps = new Dictionary<string, List<(string, string[])>>(StringComparer.OrdinalIgnoreCase);
+			private const int MaxKnownFiles = 8;
+
+			/// <summary>The last column of the index's lines: an earlier engine's have none and are not read.</summary>
+			private const string IndexVersion = "2";
 
 			private bool indexRead;
 			private bool indexDirty;
-
-			// Per model path: its local stamp and the stamp every machine has for it (the library cache server's keys).
-			private readonly Dictionary<string, (string Stamp, string Result)> resultStamps = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
 
 			// The models whose meshes all have their field at the uniform shape (the full import, ModelFieldsCurrent): the
 			// model's stamp then and the field files' names.
@@ -582,7 +587,7 @@ namespace LELEngine.Editor
 				lock (sync)
 				{
 					ReadImported();
-					if (!imported.TryGetValue(modelPath, out record) || record.Stamp != stamp)
+					if (!imported.TryGetValue(modelPath, out record) || !Matches(record.Stamp, stamp))
 					{
 						return false;
 					}
@@ -687,7 +692,7 @@ namespace LELEngine.Editor
 				{
 					lines.Sort(StringComparer.Ordinal);
 					Directory.CreateDirectory(Path.GetDirectoryName(ImportedFile));
-					string temporary = ImportedFile + ".tmp";
+					string temporary = ImportedFile + "." + Environment.ProcessId + ".tmp";
 					File.WriteAllLines(temporary, lines);
 					File.Move(temporary, ImportedFile, true);
 				}
@@ -815,7 +820,7 @@ namespace LELEngine.Editor
 			/// </summary>
 			public LibraryCacheServer.Item PrefetchItem(FieldNeed need)
 			{
-				string key = FieldKey(ResultStampOf(need.ModelPath, need.Stamp), need.MeshName, need.Shape);
+				string key = FieldKey(need.Stamp, need.MeshName, need.Shape);
 				return new LibraryCacheServer.Item(ResultKind, key, downloaded =>
 				{
 					List<KeyValuePair<string, BakedDistanceField>> fields = DistanceFieldFile.Read(downloaded, out _);
@@ -845,12 +850,12 @@ namespace LELEngine.Editor
 				string fetchedFile = file + ".fetched";
 				try
 				{
-					if (!server.TryFetch(ResultKind, FieldKey(ResultStampOf(modelPath, stamp), meshName, shape), fetchedFile))
+					if (!server.TryFetch(ResultKind, FieldKey(stamp, meshName, shape), fetchedFile))
 					{
 						return false;
 					}
 
-					// The stored file holds the stamp of the machine that built it (its meta file's line ends may differ).
+					// The stored file holds the stamp of the machine that built it.
 					List<KeyValuePair<string, BakedDistanceField>> fields = DistanceFieldFile.Read(fetchedFile, out _);
 					if (fields == null || fields.Count != 1 || fields[0].Value?.Voxels == null || fields[0].Value.ShapeKey != shape)
 					{
@@ -890,32 +895,12 @@ namespace LELEngine.Editor
 
 				try
 				{
-					server.Offer(ResultKind, FieldKey(ResultStampOf(modelPath, stamp), meshName, shape), file);
+					server.Offer(ResultKind, FieldKey(stamp, meshName, shape), file);
 				}
 				catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
 				{
 					// The model changed or went meanwhile: its next field is offered.
 				}
-			}
-
-			/// <summary>The model's stamp as every machine has it (<see cref="ResultStamp" />), hashed again only when its local stamp changed.</summary>
-			private string ResultStampOf(string modelPath, string stamp)
-			{
-				lock (sync)
-				{
-					if (resultStamps.TryGetValue(modelPath, out (string Stamp, string Result) known) && known.Stamp == stamp)
-					{
-						return known.Result;
-					}
-				}
-
-				string result = ResultStamp(modelPath);
-				lock (sync)
-				{
-					resultStamps[modelPath] = (stamp, result);
-				}
-
-				return result;
 			}
 
 			private static bool IsStored(Mesh mesh)
@@ -929,24 +914,38 @@ namespace LELEngine.Editor
 				string absolute = AssetDatabase.ToAbsolute(modelPath);
 				var model = new FileInfo(absolute);
 				var meta = new FileInfo(absolute + AssetDatabase.MetaExtension);
-				long length = model.Exists ? model.Length : -1;
-				long ticks = model.Exists ? model.LastWriteTimeUtc.Ticks : 0;
-				long metaLength = meta.Exists ? meta.Length : -1;
-				long metaTicks = meta.Exists ? meta.LastWriteTimeUtc.Ticks : 0;
+				string files = string.Join("\t", model.Exists ? model.Length : -1, model.Exists ? model.LastWriteTimeUtc.Ticks : 0,
+					meta.Exists ? meta.Length : -1, meta.Exists ? meta.LastWriteTimeUtc.Ticks : 0);
 				lock (sync)
 				{
 					ReadIndex();
-					if (stamps.TryGetValue(modelPath, out (long Length, long Ticks, long MetaLength, long MetaTicks, string Stamp) known)
-						&& known.Length == length && known.Ticks == ticks && known.MetaLength == metaLength && known.MetaTicks == metaTicks)
+					if (stamps.TryGetValue(modelPath, out List<(string Files, string[] Forms)> known))
 					{
-						return known.Stamp;
+						foreach ((string knownFiles, string[] forms) in known)
+						{
+							if (knownFiles == files)
+							{
+								return forms[0];
+							}
+						}
 					}
 				}
 
 				string stamp = Stamp(modelPath);
 				lock (sync)
 				{
-					stamps[modelPath] = (length, ticks, metaLength, metaTicks, stamp);
+					if (!stamps.TryGetValue(modelPath, out List<(string Files, string[] Forms)> known))
+					{
+						stamps[modelPath] = known = new List<(string, string[])>();
+					}
+
+					known.RemoveAll(entry => entry.Files == files);
+					known.Add((files, Forms[stamp]));
+					if (known.Count > MaxKnownFiles)
+					{
+						known.RemoveAt(0);
+					}
+
 					if (!indexDirty)
 					{
 						indexDirty = true;
@@ -976,10 +975,17 @@ namespace LELEngine.Editor
 					foreach (string line in File.ReadAllLines(IndexFile))
 					{
 						string[] parts = line.Split('\t');
-						if (parts.Length == 6 && long.TryParse(parts[1], out long length) && long.TryParse(parts[2], out long ticks)
-							&& long.TryParse(parts[3], out long metaLength) && long.TryParse(parts[4], out long metaTicks))
+						// The path, the files, the stamp's forms (a line of an earlier engine has one stamp: taken again).
+						if (parts.Length == 7 && parts[6] == IndexVersion)
 						{
-							stamps[parts[0]] = (length, ticks, metaLength, metaTicks, parts[5]);
+							string[] forms = parts[5].Split(';');
+							Forms[forms[0]] = forms;
+							if (!stamps.TryGetValue(parts[0], out List<(string Files, string[] Forms)> known))
+							{
+								stamps[parts[0]] = known = new List<(string, string[])>();
+							}
+
+							known.Add((string.Join("\t", parts, 1, 4), forms));
 						}
 					}
 				}
@@ -998,15 +1004,17 @@ namespace LELEngine.Editor
 					lock (sync)
 					{
 						indexDirty = false;
-						foreach (KeyValuePair<string, (long Length, long Ticks, long MetaLength, long MetaTicks, string Stamp)> entry in stamps)
+						foreach (KeyValuePair<string, List<(string Files, string[] Forms)>> entry in stamps.OrderBy(entry => entry.Key, StringComparer.Ordinal))
 						{
-							lines.Add(string.Join("\t", entry.Key, entry.Value.Length, entry.Value.Ticks, entry.Value.MetaLength, entry.Value.MetaTicks, entry.Value.Stamp));
+							foreach ((string files, string[] forms) in entry.Value)
+							{
+								lines.Add(string.Join("\t", entry.Key, files, string.Join(";", forms), IndexVersion));
+							}
 						}
 					}
 
-					lines.Sort(StringComparer.Ordinal);
 					Directory.CreateDirectory(Path.GetDirectoryName(IndexFile));
-					string temporary = IndexFile + ".tmp";
+					string temporary = IndexFile + "." + Environment.ProcessId + ".tmp";
 					File.WriteAllLines(temporary, lines);
 					File.Move(temporary, IndexFile, true);
 				}
@@ -1020,36 +1028,41 @@ namespace LELEngine.Editor
 		/// <summary>
 		///     What a field depends on: the model file's content and its import settings, the field layout and this baker.
 		///     Contents, not file times: a fresh checkout (CI) gives every file a new time, which made every cached field
-		///     stale.
+		///     stale. Text (the meta file, a model in a text format) counts with its line ends as LF
+		///     (<see cref="FileContents" />): every machine and every checkout has the same stamp, and the library cache
+		///     server's fields are keyed by it. The stamps the same contents got with other line ends are kept for
+		///     <see cref="Matches" />.
 		/// </summary>
 		private static string Stamp(string modelPath)
 		{
 			string absolute = AssetDatabase.ToAbsolute(modelPath);
 			string meta = absolute + AssetDatabase.MetaExtension;
-			string metaHash = File.Exists(meta) ? Hash(File.ReadAllText(meta)) : "";
-			using FileStream model = File.OpenRead(absolute);
-			string modelHash = Convert.ToHexString(SHA256.HashData(model));
-			return $"{Version}|{DistanceFieldAtlas.TexelsAlongMaxAxis}|{DistanceFieldAtlas.Padding}|{DistanceFieldAtlas.AtlasXY}|{model.Length}|{modelHash}|{metaHash}";
+			string text = File.Exists(meta) ? File.ReadAllText(meta).Replace("\r\n", "\n") : null;
+			string[] metaHashes = text == null ? new[] { "" } : new[] { Hash(text), Hash(text.Replace("\n", "\r\n")) };
+			string layout = $"{Version}|{DistanceFieldAtlas.TexelsAlongMaxAxis}|{DistanceFieldAtlas.Padding}|{DistanceFieldAtlas.AtlasXY}|";
+			var forms = new List<string>();
+			foreach ((long length, string hash) in FileContents.Forms(absolute))
+			{
+				foreach (string metaHash in metaHashes)
+				{
+					forms.Add($"{layout}{length}|{hash}|{metaHash}");
+				}
+			}
+
+			Forms[forms[0]] = forms.ToArray();
+			return forms[0];
 		}
 
-		/// <summary>
-		///     <see cref="Stamp" /> as every machine has it: the meta file hashed with its line ends as LF (a checkout may give
-		///     it CRLF on one machine and LF on another). The library cache server's fields are keyed by it.
-		/// </summary>
-		private static string ResultStamp(string modelPath)
+		/// <summary>A field or a record with the stamp <paramref name="stored" /> is of the contents of <paramref name="stamp" /> (<see cref="Stamp" />), whatever line ends they had.</summary>
+		private static bool Matches(string stored, string stamp)
 		{
-			string absolute = AssetDatabase.ToAbsolute(modelPath);
-			string meta = absolute + AssetDatabase.MetaExtension;
-			string metaHash = File.Exists(meta) ? LibraryCacheServer.TextHash(File.ReadAllBytes(meta)) : "";
-			using FileStream model = File.OpenRead(absolute);
-			string modelHash = Convert.ToHexString(SHA256.HashData(model));
-			return $"{Version}|{DistanceFieldAtlas.TexelsAlongMaxAxis}|{DistanceFieldAtlas.Padding}|{DistanceFieldAtlas.AtlasXY}|{model.Length}|{modelHash}|{metaHash}";
+			return stored == stamp || (Forms.TryGetValue(stamp, out string[] forms) && Array.IndexOf(forms, stored) >= 0);
 		}
 
 		/// <summary>The library cache server's key of one mesh's field at one shape.</summary>
-		private static string FieldKey(string resultStamp, string meshName, Vector3i shape)
+		private static string FieldKey(string stamp, string meshName, Vector3i shape)
 		{
-			return LibraryCacheServer.Key($"distance-field|{resultStamp}|{meshName}|{shape.X},{shape.Y},{shape.Z}");
+			return LibraryCacheServer.Key($"distance-field|{stamp}|{meshName}|{shape.X},{shape.Y},{shape.Z}");
 		}
 
 		private static BakedDistanceField ReadCache(string file, string stamp)
@@ -1062,7 +1075,7 @@ namespace LELEngine.Editor
 			try
 			{
 				List<KeyValuePair<string, BakedDistanceField>> fields = DistanceFieldFile.Read(file, out string cachedStamp);
-				return fields != null && fields.Count == 1 && cachedStamp == stamp ? fields[0].Value : null;
+				return fields != null && fields.Count == 1 && Matches(cachedStamp, stamp) ? fields[0].Value : null;
 			}
 			catch (Exception)
 			{

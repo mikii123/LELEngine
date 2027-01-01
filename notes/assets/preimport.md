@@ -53,3 +53,25 @@
 - Distance fields only for a GI that can read them (2026-12-19): with voxel cone tracing by voxel cones the import makes
   none (`EditorApplication.ImportedFields`, `DistanceFieldBaker.NeededBy` before the project opens); the rule and the
   builds' side: `notes/platform/player-build.md`.
+
+## One Library for several checkouts (2027-01-01)
+
+- The user's report: a worktree whose `Library` is a junction to the main checkout's did not use its caches. The junction was
+  followed, the stamps did not match: git had written the files with CRLF in the worktree and LF in the clone, and every
+  file's time differs between checkouts. Textures counted the meta file's raw bytes, distance fields those and the model's
+  (an .obj is text too), models the source's size and time. Of one project, in the worktree, 619 models, 751 images and the
+  fields of 604 models were to be made again; now none, and none either when the two are opened in turn.
+- What counts is what a file holds (`FileContents`): a text file as its text with LF, a binary one (a zero byte in its first
+  8000, git's rule) as it is. The library cache server's keys come from the same, now for models in text formats too.
+- So that contents are not read at every open, a cache keeps the sizes and times of up to 8 files known to hold them, one
+  for each checkout: lines after the first in `TextureCache/*.ktx.stamp`, `ModelCache/*.lelmodel.stamp` (the source's size and
+  time in the import's own stamp, its contents, then the other files), several lines a model in
+  `DistanceFieldCache/stamps.txt`. Stamps of an earlier engine count with either line ends and are left as they are, so
+  that engine goes on using the same Library.
+- A model imported by an earlier engine has no record of its contents: the checkout it was made in writes it at its next open.
+  A worktree opened before that imports the models once.
+- Still made again when another checkout had the Library last: the scripts (`ScriptAssemblies`, their sources and the engine
+  are the checkout's own), static batches, shader records, thumbnails: seconds. Two branches with different contents under one
+  GUID take turns in its one cache file. Two editors with one Library at the same time were not tried.
+- Checked by counting what the import would do (old and new engine, both checkouts, in turn), with one digit of an .obj changed
+  at the same size and one import setting: exactly those two were found; a batch test run with a shared Library.

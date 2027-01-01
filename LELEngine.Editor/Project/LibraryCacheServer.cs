@@ -445,19 +445,7 @@ namespace LELEngine.Editor
 		/// </summary>
 		public static string TextHash(byte[] bytes)
 		{
-			int length = 0;
-			var normalized = new byte[bytes.Length];
-			for (int i = 0; i < bytes.Length; i++)
-			{
-				if (bytes[i] == (byte)'\r' && i + 1 < bytes.Length && bytes[i + 1] == (byte)'\n')
-				{
-					continue;
-				}
-
-				normalized[length++] = bytes[i];
-			}
-
-			return Convert.ToHexString(SHA256.HashData(normalized.AsSpan(0, length)));
+			return Convert.ToHexString(SHA256.HashData(FileContents.WithLF(bytes)));
 		}
 
 		#endregion

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -89,8 +90,13 @@ namespace LELEngine
 		private static readonly AssetFileStamps meshFileStamps = new AssetFileStamps();
 		private static readonly List<IModelImportBackend> backends = new List<IModelImportBackend> { new ObjModelBackend() };
 
-		// Source files' SHA-256 for ResultKey, with the size and time they were hashed at.
-		private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Length, long Ticks, string Hash)> contentHashes
+		// Beside a cached import: what it was made from and which files hold that (IsCurrent), at most so many: a few
+		// checkouts with one Library.
+		private const string KnownFilesExtension = ".stamp";
+		private const int MaxKnownFiles = 8;
+
+		// Source files' contents (ContentOf), with the size and time they were hashed at.
+		private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Length, long Ticks, string Content)> contentHashes
 			= new System.Collections.Concurrent.ConcurrentDictionary<string, (long, long, string)>(StringComparer.OrdinalIgnoreCase);
 
 		#endregion
@@ -590,7 +596,7 @@ namespace LELEngine
 					using (FileStream stream = File.OpenRead(cacheFile))
 					{
 						ModelData cached = Read(stream, out string cachedStamp);
-						if (cachedStamp == stamp)
+						if (IsCurrent(cacheFile, cachedStamp, file, stamp))
 						{
 							return cached;
 						}
@@ -648,6 +654,7 @@ namespace LELEngine
 						Write(stream, data, stamp);
 					}
 
+					WriteKnownFiles(cacheFile, stamp, file);
 					if (resultKey != null && results.CanOffer)
 					{
 						results.Offer(ResultKind, resultKey, cacheFile);
@@ -955,14 +962,122 @@ namespace LELEngine
 
 		/// <summary>
 		///     Identity of an import: the source file (size, time), its settings and the backend's version. The cache is
-		///     valid while it matches.
+		///     valid while it matches, or while the file holds what the import was made from (<see cref="IsCurrent" />).
 		/// </summary>
 		private static string Stamp(string file, ModelImporter settings, IModelImportBackend backend)
 		{
 			var info = new FileInfo(file);
 			// Extractor layout 3 (2026-10-22): materials and embedded textures next to the model, kept by GUID (older
 			// imports redo once).
-			return $"{info.Length}:{info.LastWriteTimeUtc.Ticks}:{SettingsHash(settings)}:{backend.GetType().Name}:{backend.Version}:{ExtractorLayout}";
+			return $"{SourceOf(info)}:{SettingsHash(settings)}:{backend.GetType().Name}:{backend.Version}:{ExtractorLayout}";
+		}
+
+		// The source file's part of a stamp ("size:ticks") and the rest (settings, backend, layout).
+		private static (string Source, string Import) Split(string stamp)
+		{
+			int end = stamp.IndexOf(':', stamp.IndexOf(':') + 1);
+			return end < 0 ? (stamp, "") : (stamp.Substring(0, end), stamp.Substring(end));
+		}
+
+		/// <summary>
+		///     The cached import, which holds <paramref name="cachedStamp" />, is that of the source file with its settings
+		///     (<paramref name="stamp" />). Another size or time is not another model: a checkout gives both anew, and worktrees
+		///     that share a Library each have their own. Beside the cache file, its ".stamp" says what the import was made from:
+		///     the source's size and time in the import's own stamp, the contents (<see cref="FileContents" />), then the sizes
+		///     and times of files known to hold them, so that they are read once.
+		/// </summary>
+		private static bool IsCurrent(string cacheFile, string cachedStamp, string file, string stamp)
+		{
+			string stampFile = cacheFile + KnownFilesExtension;
+			if (cachedStamp == stamp)
+			{
+				// An import from before there was such a file.
+				if (!File.Exists(stampFile))
+				{
+					WriteKnownFiles(cacheFile, stamp, file);
+				}
+
+				return true;
+			}
+
+			(string cachedSource, string cachedRest) = Split(cachedStamp);
+			(string source, string rest) = Split(stamp);
+			if (cachedRest != rest || !File.Exists(stampFile))
+			{
+				return false;
+			}
+
+			try
+			{
+				string[] lines = File.ReadAllText(stampFile).Split('\n');
+				if (lines.Length < 2 || lines[0] != cachedSource)
+				{
+					return false;
+				}
+
+				if (Array.IndexOf(lines, source, 2) >= 0)
+				{
+					return true;
+				}
+
+				if (lines[1] != ContentOf(file))
+				{
+					return false;
+				}
+
+				// The oldest of a full list goes.
+				IEnumerable<string> known = lines.Skip(Math.Max(2, lines.Length - MaxKnownFiles + 1)).Append(source);
+				WriteReplacing(stampFile, lines[0] + "\n" + lines[1] + "\n" + string.Join("\n", known));
+				return true;
+			}
+			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+			{
+				return false;
+			}
+		}
+
+		/// <summary>Writes what the cached import was made from, beside it (<see cref="IsCurrent" />). Without it only the size and time tell.</summary>
+		private static void WriteKnownFiles(string cacheFile, string stamp, string file)
+		{
+			try
+			{
+				string content = ContentOf(file);
+				// Changed while it was imported: the import's stamp is older than these contents.
+				if (Split(stamp).Source == SourceOf(new FileInfo(file)))
+				{
+					WriteReplacing(cacheFile + KnownFilesExtension, Split(stamp).Source + "\n" + content);
+				}
+			}
+			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+			{
+				// Another process with this Library writes it, or the next look does.
+			}
+		}
+
+		private static void WriteReplacing(string file, string text)
+		{
+			string temporary = file + "." + Environment.ProcessId + "-" + Environment.CurrentManagedThreadId + ".tmp";
+			File.WriteAllText(temporary, text);
+			File.Move(temporary, file, true);
+		}
+
+		private static string SourceOf(FileInfo info) => info.Length + ":" + info.LastWriteTimeUtc.Ticks;
+
+		/// <summary>The source file's contents, "size|hash", the same whatever line ends a checkout gave a text format. Hashed once per size and time.</summary>
+		private static string ContentOf(string file)
+		{
+			var info = new FileInfo(file);
+			long length = info.Length;
+			long ticks = info.LastWriteTimeUtc.Ticks;
+			if (contentHashes.TryGetValue(file, out (long Length, long Ticks, string Content) known) && known.Length == length && known.Ticks == ticks)
+			{
+				return known.Content;
+			}
+
+			(long size, string hash) = FileContents.Forms(file)[0];
+			string content = size + "|" + hash;
+			contentHashes[file] = (length, ticks, content);
+			return content;
 		}
 
 		private static int ExtractorLayout => MaterialExtractor != null ? 3 : 0;
@@ -990,27 +1105,8 @@ namespace LELEngine
 		/// </summary>
 		private static string ResultKey(string assetPath, string file, ModelImporter settings, IModelImportBackend backend)
 		{
-			// Hashed once per file version (size and time): the prefetch and the import after it (a miss) share it.
-			var info = new FileInfo(file);
-			long length = info.Length;
-			long ticks = info.LastWriteTimeUtc.Ticks;
-			string content;
-			if (!contentHashes.TryGetValue(file, out (long Length, long Ticks, string Hash) known) || known.Length != length || known.Ticks != ticks)
-			{
-				using (FileStream stream = File.OpenRead(file))
-				{
-					content = Convert.ToHexString(SHA256.HashData(stream));
-				}
-
-				contentHashes[file] = (length, ticks, content);
-			}
-			else
-			{
-				content = known.Hash;
-			}
-
 			bool namesFiles = settings.importMaterials && MaterialExtractor != null && !AssetDatabase.IsEngineResource(assetPath);
-			string identity = $"model|{FormatVersion}|{length}|{content}|{SettingsHash(settings)}|{backend.GetType().Name}|{backend.Version}|{ExtractorLayout}"
+			string identity = $"model|{FormatVersion}|{ContentOf(file)}|{SettingsHash(settings)}|{backend.GetType().Name}|{backend.Version}|{ExtractorLayout}"
 				+ (namesFiles ? "|" + assetPath.Replace('\\', '/') : "");
 			return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
 		}
@@ -1098,6 +1194,7 @@ namespace LELEngine
 					Write(stream, data, stamp);
 				}
 
+				WriteKnownFiles(cacheFile, stamp, AssetDatabase.ToAbsolute(assetPath));
 				Debug.Log($"[Model] Took the import of {assetPath} from the library cache server: {data.Meshes.Count} meshes, {data.Materials.Count} materials");
 				return data;
 			}
@@ -1136,7 +1233,7 @@ namespace LELEngine
 					}
 
 					ModelImporter settings = AssetDatabase.GetImporter<ModelImporter>(assetPath);
-					if (reader.ReadString() != Stamp(file, settings, backend))
+					if (!IsCurrent(cacheFile, reader.ReadString(), file, Stamp(file, settings, backend)))
 					{
 						return true;
 					}
