@@ -600,9 +600,11 @@ namespace LELEngine
 		{
 			var subtree = new List<GameObject>();
 			CollectSubtree(root, subtree);
+			// The callbacks may add or destroy components of the node: each loop walks a copy of its list.
+			var batch = new List<Behaviour>();
 			foreach (GameObject node in subtree)
 			{
-				foreach (Behaviour component in node.Components)
+				foreach (Behaviour component in Snapshot(node, batch))
 				{
 					// Only a committed play-to-play transfer can keep a complete hierarchy attached.
 					// A pending Start must still be queued in the new scene.
@@ -660,7 +662,7 @@ namespace LELEngine
 			target.dirty = true;
 			foreach (GameObject node in subtree)
 			{
-				foreach (Behaviour component in node.Components)
+				foreach (Behaviour component in Snapshot(node, batch))
 				{
 					target.TryActivate(component);
 				}
@@ -701,10 +703,12 @@ namespace LELEngine
 		{
 			var subtree = new List<GameObject>();
 			CollectSubtree(go, subtree);
+			// Awake / OnEnable / OnDisable may add or destroy components of the node: walk a copy of its list.
+			var batch = new List<Behaviour>();
 			foreach (GameObject node in subtree)
 			{
 				bool active = node.activeInHierarchy;
-				foreach (Behaviour component in node.Components)
+				foreach (Behaviour component in Snapshot(node, batch))
 				{
 					if (active)
 					{
@@ -811,6 +815,14 @@ namespace LELEngine
 		#endregion
 
 		#region PrivateMethods
+
+		// The node's components as they are now, in the caller's list (one per call: the callbacks can re-enter).
+		private static List<Behaviour> Snapshot(GameObject node, List<Behaviour> batch)
+		{
+			batch.Clear();
+			batch.AddRange(node.Components);
+			return batch;
+		}
 
 		private static bool IsRoot(GameObject go)
 		{
@@ -1199,9 +1211,11 @@ namespace LELEngine
 			nodes ??= new List<GameObject>();
 			lone ??= new List<Behaviour>();
 
+			// OnDisable may destroy a sibling component now (DestroyImmediate): walk a copy of each list.
+			var snapshot = new List<Behaviour>();
 			foreach (GameObject node in nodes)
 			{
-				foreach (Behaviour component in node.Components)
+				foreach (Behaviour component in Snapshot(node, snapshot))
 				{
 					TryDeactivate(component);
 				}

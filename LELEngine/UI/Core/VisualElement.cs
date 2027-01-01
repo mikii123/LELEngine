@@ -788,8 +788,9 @@ namespace LELEngine.UIElements
 				get => Quaternion.FromAxisAngle(Vector3.UnitZ, element.computedStyle.rotate.angle.ToDegrees() * (float)(Math.PI / 180.0));
 				set
 				{
-					Vector3 euler = value.ToEulerAngles();
-					element.style.rotate = new Rotate(Angle.Degrees(euler.Z * (float)(180.0 / Math.PI)));
+					// The angle about Z that the getter's rotation has: where the rotation takes the X axis in the XY plane.
+					Vector3 right = value * Vector3.UnitX;
+					element.style.rotate = new Rotate(Angle.Degrees(MathF.Atan2(right.Y, right.X) * (float)(180.0 / Math.PI)));
 				}
 			}
 

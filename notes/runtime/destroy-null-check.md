@@ -37,3 +37,13 @@
   - the marker in a player build's Game.dll.
 - **Benchmark:** `LELEngine.Benchmarks physics2d-scene` fails because `Meshes/cube.obj` is not copied to its output
   folder. That asset is unrelated to destroying.
+
+## Callbacks that add or destroy components during (de)activation (2026-12-31)
+
+- `Scene.OnHierarchyActiveChanged` (SetActive, SetParent), `MoveRootTo` (DontDestroyOnLoad, SetParent across scenes)
+  and the OnDisable pass of `FinishDestroy` walked the object's live component list while calling Awake / OnEnable /
+  OnDisable. An `AddComponent` in Awake of an object activated for the first time, or a `DestroyImmediate` of a sibling
+  in OnDisable, threw "Collection was modified": the rest of the object and its children never got Awake / OnEnable
+  (or, in a destroy at the frame's end, the exception left the game loop). Each loop now walks a copy of the list
+  (`Scene.Snapshot`, one list per call since the callbacks can re-enter). A component added during the loop is
+  activated by `AddComponent` itself, so it is not missed. Not run in a game; verified by the build only.

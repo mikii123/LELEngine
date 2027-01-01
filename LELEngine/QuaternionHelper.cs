@@ -252,54 +252,19 @@ namespace LELEngine
 			return new Vector3((float)(bank * toDegrees), (float)(heading * toDegrees), (float)(attitude * toDegrees));
 		}
 
+		/// <summary>
+		///     The angles of <see cref="ToEulerDegrees" />, each in [0, 360]: <see cref="Euler(float, float, float)" /> of them
+		///     gives the rotation back.
+		/// </summary>
 		public static Vector3 ToEulerAngles(Quaternion q)
 		{
-			// Store the Euler angles in radians
-			Vector3 pitchYawRoll = new Vector3();
-			q.Normalize();
-
-			double sqw = q.W * q.W;
-			double sqx = q.X * q.X;
-			double sqy = q.Y * q.Y;
-			double sqz = q.Z * q.Z;
-
-			// If quaternion is normalised the unit is one, otherwise it is the correction factor
-			double unit = sqx + sqy + sqz + sqw;
-			double test = q.X * q.Y + q.Z * q.W;
-
-			pitchYawRoll.Y = (float)Math.Atan2(2 * q.Y * q.W - 2 * q.X * q.Z, sqx - sqy - sqz + sqw);
-			pitchYawRoll.X = (float)Math.Asin(2f * (q.X * q.Z - q.W * q.Y));
-			pitchYawRoll.Z = (float)Math.Atan2(2 * q.X * q.W - 2 * q.Y * q.Z, -sqx + sqy - sqz + sqw);
-
-			if (test > 0.499f * unit)
-			{
-				// Singularity at north pole
-				pitchYawRoll.Y = 2f * (float)Math.Atan2(q.X, q.W);
-				pitchYawRoll.X = (float)Math.PI * 0.5f;
-				pitchYawRoll.Z = 0f;
-			}
-			else if (test < -0.499f * unit)
-			{
-				// Singularity at south pole
-				pitchYawRoll.Y = -2f * (float)Math.Atan2(q.X, q.W);
-				pitchYawRoll.X = (float)-Math.PI * 0.5f;
-				pitchYawRoll.Z = 0f;
-			}
-
-			return NormalizeAngles(pitchYawRoll * Rad2Deg);
+			Vector3 angles = ToEulerDegrees(q);
+			return new Vector3(NormalizeAngle(angles.X), NormalizeAngle(angles.Y), NormalizeAngle(angles.Z));
 		}
 
 		#endregion
 
 		#region PrivateMethods
-
-		private static Vector3 NormalizeAngles(Vector3 angles)
-		{
-			angles.X = NormalizeAngle(angles.Z);
-			angles.Y = NormalizeAngle(angles.Y);
-			angles.Z = NormalizeAngle(angles.X);
-			return angles;
-		}
 
 		private static float NormalizeAngle(float angle)
 		{

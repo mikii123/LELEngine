@@ -150,6 +150,9 @@ texture read back), see the port's `PORTING.md` "UI".
 - A callback unregistered and registered again inside a dispatch (nightly fix, 2026-12-20): `Unregister` during a
   dispatch only marks the functor, and `Register`'s duplicate check counted the marked one, so the new registration was
   dropped and the callback removed for good when the dispatch ended. Marked functors no longer count as registered.
+- `ITransform.rotation` set (nightly fix, 2027-01-01): the setter took the Z of an Euler conversion whose Z was the
+  rotation about X, so a rotation about Z (what the getter returns) set `rotate` to 0. It now takes the angle the
+  rotation turns the X axis by in the XY plane, so setting what the getter gave keeps the angle.
 
 ## Text fields: an empty field's caret (2026-12-20)
 
