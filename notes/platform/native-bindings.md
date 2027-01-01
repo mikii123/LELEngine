@@ -117,8 +117,18 @@ Windows shaderc about 2 % faster than our first one. The rest was found in the e
   how it allocates. Do not compare sessions recorded before with new ones.
 - Zooms and scrolling follow the wheel's amount (factor ^ amount), not its sign: a touchpad sends a notch in many parts, and
   each was a full step. `ScrollView` takes the horizontal amount too.
-- Left as ideas: a fullscreen resolution chosen with `Screen.SetResolution` does nothing (the window always takes the desktop's
-  mode), newer gamepad mappings (SDL_GameControllerDB), the editor at a display scale over 100 %, VK_EXT_device_fault in the
+- Full screen in a chosen resolution (2027-01-01; before, `Screen.SetResolution` in full screen always ended in the desktop's
+  mode, with the old framework too): `NativeWindow.FullscreenSize` is the mode the window asks for, null the desktop's. GLFW
+  takes the closest mode and, of its refresh rates, the closest to the desktop's. From one mode to another the display changes
+  once. The desktop's mode comes back when the window leaves full screen, is minimized or loses the focus, and when the
+  process ends or is killed.
+  - `PlayerPrefs` keep it apart from the window's size (`Screen.FullScreenWidth` / `FullScreenHeight` beside `Screen.Width` /
+    `Height`): with one size for both, a small window that went full screen would come back as a small display mode at the
+    next start. What was saved before counts as the window's size. The desktop's own size is saved as no choice, so another
+    display is not forced into it. The player opens its window in the mode at once.
+  - Seen on a 3440x1440 display at 95 Hz: 1920x1080, 2560x1440, a size no mode has, Alt+Tab, minimize, a killed process, Vulkan
+    and OpenGL, 95 frames a second under vsync in each. Not tried: several displays, Linux, macOS, AMD and Intel.
+- Left as ideas: newer gamepad mappings (SDL_GameControllerDB), the editor at a display scale over 100 %, VK_EXT_device_fault in the
   message of a lost device, names on Vulkan objects.
 
 ### Verified

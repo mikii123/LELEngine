@@ -127,8 +127,9 @@ namespace LELEngine
 		///     False: the window opens hidden and appears when <see cref="NativeWindow.IsVisible" /> is set, so its first
 		///     image can be drawn before anyone sees it (the player's splash screen). Fullscreen windows open visible.
 		/// </param>
-		/// <param name="fullscreen">Opens fullscreen on the primary monitor, at its current resolution.</param>
-		public Window(int width, int height, string title, Version apiVersion, bool visible, bool fullscreen)
+		/// <param name="fullscreen">Opens fullscreen on the primary monitor.</param>
+		/// <param name="fullscreenSize">The display mode of the window when it is fullscreen, now or later; null: the desktop's own.</param>
+		public Window(int width, int height, string title, Version apiVersion, bool visible, bool fullscreen, Vector2i? fullscreenSize = null)
 			: base(
 				new GameWindowSettings
 				{
@@ -136,7 +137,7 @@ namespace LELEngine
 					// Windows timer and costs frames when a frame takes longer than one period.
 					UpdateFrequency = 0.0
 				},
-				CreateSettings(width, height, title, apiVersion, visible || fullscreen, fullscreen))
+				CreateSettings(width, height, title, apiVersion, visible || fullscreen, fullscreen, fullscreenSize))
 		{
 			// The graphics device was made with this window's context (current since the base constructor made it).
 			DeviceCapabilities capabilities = GraphicsDevice.Current.Capabilities;
@@ -400,7 +401,7 @@ namespace LELEngine
 
 		#region PrivateMethods
 
-		private static NativeWindowSettings CreateSettings(int width, int height, string title, Version apiVersion, bool visible, bool fullscreen)
+		private static NativeWindowSettings CreateSettings(int width, int height, string title, Version apiVersion, bool visible, bool fullscreen, Vector2i? fullscreenSize)
 		{
 			// A hidden window takes the focus when it is shown (GLFW's focus-on-show), unless automated runs turned
 			// that off. Window hints stay set for the windows created later, and no window's creation sets this one.
@@ -416,7 +417,8 @@ namespace LELEngine
 				Flags = ContextFlags.ForwardCompatible,
 				StartVisible = visible && !StartHidden,
 				StartFocused = StartFocused && visible && !StartHidden,
-				WindowState = fullscreen ? WindowState.Fullscreen : WindowState.Normal
+				WindowState = fullscreen ? WindowState.Fullscreen : WindowState.Normal,
+				FullscreenSize = fullscreenSize
 			};
 		}
 

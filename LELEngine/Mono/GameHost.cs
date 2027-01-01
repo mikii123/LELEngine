@@ -37,7 +37,7 @@ namespace LELEngine
 		{ }
 
 		public GameHost(GameWindowOptions options, System.Version apiVersion)
-			: base(options.Width, options.Height, options.Title, apiVersion, options.Visible, options.Fullscreen)
+			: base(options.Width, options.Height, options.Title, apiVersion, options.Visible, options.Fullscreen, options.FullscreenSize)
 		{
 			RenderQueue = RenderQueue.PerShader;
 			Input.Host = this;

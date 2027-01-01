@@ -21,6 +21,10 @@ namespace LELEngine.Windowing
 		private Vector2i cachedClientSize;
 		private Vector2i cachedLocation;
 
+		// The mode its monitor had then: the desktop's, whatever mode the window has given the display since.
+		private GlfwVidMode desktopMode;
+		private Vector2i? fullscreenSize;
+
 		private Vector2 lastReportedMousePosition;
 
 		// Exceptions thrown inside GLFW's callbacks, thrown again once the events are processed (an exception cannot
@@ -197,13 +201,16 @@ namespace LELEngine.Windowing
 
 			cachedLocation = settings.Location ?? new Vector2i(32, 32);
 			cachedClientSize = settings.ClientSize;
+			desktopMode = mode;
+			fullscreenSize = settings.FullscreenSize;
 
 			// Vulkan shares nothing at the window's level: every window of the process draws with the one device.
 			GlfwWindow share = vulkan ? default : settings.SharedContext?.Window ?? default;
 			if (settings.WindowState == WindowState.Fullscreen && isVisible && display)
 			{
 				windowState = WindowState.Fullscreen;
-				Handle = Glfw.CreateWindow(mode.Width, mode.Height, title, monitor, share);
+				Vector2i size = fullscreenSize ?? new Vector2i(mode.Width, mode.Height);
+				Handle = Glfw.CreateWindow(size.X, size.Y, title, monitor, share);
 			}
 			else
 			{
@@ -394,21 +401,57 @@ namespace LELEngine.Windowing
 						Glfw.MaximizeWindow(Handle);
 						break;
 					case WindowState.Fullscreen:
-						if (previous != WindowState.Fullscreen)
-						{
-							cachedClientSize = ClientSize;
-							cachedLocation = ClientLocation;
-						}
-
-						GlfwMonitor monitor = CurrentMonitor.Handle;
-						GlfwVidMode mode = Glfw.GetVideoMode(monitor);
-						Glfw.SetWindowMonitor(Handle, monitor, 0, 0, mode.Width, mode.Height, mode.RefreshRate);
+						CoverMonitor();
 						break;
 				}
 			}
 		}
 
 		public bool IsFullscreen => WindowState == WindowState.Fullscreen;
+
+		/// <summary>
+		///     The display mode the window asks for while it is fullscreen; null: the desktop's own. The display changes to
+		///     the mode closest to this size, at the refresh rate closest to the desktop's, and back to the desktop's when the
+		///     window leaves fullscreen, is minimized or goes away (not on Wayland, where a program cannot change it).
+		///     Setting it changes the mode of a fullscreen window at once.
+		/// </summary>
+		public Vector2i? FullscreenSize
+		{
+			get => fullscreenSize;
+			set
+			{
+				if (value == fullscreenSize)
+				{
+					return;
+				}
+
+				fullscreenSize = value;
+				if (windowState == WindowState.Fullscreen)
+				{
+					CoverMonitor();
+				}
+			}
+		}
+
+		/// <summary>The size of the desktop on the window's monitor, also while the window has the display in another mode; the window's own without a monitor.</summary>
+		public Vector2i DesktopSize
+		{
+			get
+			{
+				if (!Glfw.GetWindowMonitor(Handle).IsNull)
+				{
+					return new Vector2i(desktopMode.Width, desktopMode.Height);
+				}
+
+				if (Glfw.GetPrimaryMonitor().IsNull)
+				{
+					return ClientSize;
+				}
+
+				VideoMode mode = CurrentMonitor.CurrentVideoMode;
+				return new Vector2i(mode.Width, mode.Height);
+			}
+		}
 
 		public WindowBorder WindowBorder
 		{
@@ -819,6 +862,23 @@ namespace LELEngine.Windowing
 		#endregion
 
 		#region Callbacks
+
+		// Fullscreen on the monitor the window is on, in the mode asked for. From one mode to another the window stays
+		// fullscreen: the display changes once.
+		private void CoverMonitor()
+		{
+			GlfwMonitor monitor = Glfw.GetWindowMonitor(Handle);
+			if (monitor.IsNull)
+			{
+				monitor = CurrentMonitor.Handle;
+				desktopMode = Glfw.GetVideoMode(monitor);
+				cachedClientSize = ClientSize;
+				cachedLocation = ClientLocation;
+			}
+
+			Vector2i size = fullscreenSize ?? new Vector2i(desktopMode.Width, desktopMode.Height);
+			Glfw.SetWindowMonitor(Handle, monitor, 0, 0, size.X, size.Y, desktopMode.RefreshRate);
+		}
 
 		private WindowState StateFromGlfw()
 		{

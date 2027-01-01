@@ -287,6 +287,9 @@ namespace LELEngine.Windowing
 		/// <summary>Showing the window later gives it the keyboard focus (GLFW's default).</summary>
 		public bool FocusOnShow { get; set; } = true;
 		public WindowState WindowState { get; set; } = WindowState.Normal;
+
+		/// <summary>The display mode it asks for when fullscreen (<see cref="NativeWindow.FullscreenSize" />); null: the desktop's.</summary>
+		public Vector2i? FullscreenSize { get; set; }
 		public WindowBorder WindowBorder { get; set; } = WindowBorder.Resizable;
 
 		/// <summary>Where the window's frame starts on the desktop; null leaves it to the system.</summary>

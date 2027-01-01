@@ -51,8 +51,11 @@ namespace LELEngine
 		public int Height = 720;
 		public string Title = "LELEngine";
 
-		/// <summary>Opens fullscreen on the primary monitor, at its current resolution.</summary>
+		/// <summary>Opens fullscreen on the primary monitor, in the mode of <see cref="FullscreenSize" />.</summary>
 		public bool Fullscreen;
+
+		/// <summary>The display mode of the window when it is fullscreen, now or later; null: the desktop's own.</summary>
+		public Mathematics.Vector2i? FullscreenSize;
 
 		/// <summary>
 		///     False: the window opens hidden and appears when <c>IsVisible</c> is set, so its first image can be drawn

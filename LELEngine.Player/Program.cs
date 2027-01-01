@@ -160,7 +160,10 @@ namespace LELEngine.Player
 			int height = savedSize ? Math.Max(16, PlayerPrefs.GetInt(Screen.HeightKey)) : boot.Height;
 			bool savedMode = PlayerPrefs.HasKey(Screen.FullScreenKey);
 			bool full = fullscreen != null ? fullscreen == "1" : savedMode ? PlayerPrefs.GetInt(Screen.FullScreenKey) != 0 : boot.Fullscreen;
-			Log($"Window {width}x{height} {(full ? "full screen" : "windowed")}" + (fullscreen != null ? " (command line)" : savedSize || savedMode ? " (the game's last choice, PlayerPrefs)" : ""));
+			// Full screen has a size of its own: the display mode chosen for it, else the desktop's.
+			Mathematics.Vector2i? fullSize = Screen.SavedFullScreenSize();
+			string window = !full ? $"{width}x{height} windowed" : fullSize.HasValue ? $"full screen at {fullSize.Value.X}x{fullSize.Value.Y}" : "full screen at the desktop's size";
+			Log($"Window {window}" + (fullscreen != null ? " (command line)" : savedSize || savedMode ? " (the game's last choice, PlayerPrefs)" : ""));
 
 			// The graphics API the game was built for (Project Settings > Graphics, in boot.json: the window comes before
 			// the project settings are read); graphics=opengl / vulkan wins.
@@ -192,22 +195,13 @@ namespace LELEngine.Player
 				Height = height,
 				Title = boot.Title,
 				Fullscreen = full,
+				FullscreenSize = fullSize,
 				Visible = false,
 				CreateRenderer = false
 			});
 			GameHost host = Game.Mono;
 			Log("Graphics API " + Graphics.GraphicsDevice.CurrentApi + (graphics != null ? " (command line)" : "")
 				+ (Graphics.GraphicsDevice.FellBackFrom.HasValue ? $" ({Graphics.GraphicsDevice.FellBackFrom} is not available on this machine)" : ""));
-
-			// Full screen opens at the display's own mode: a smaller mode the game chose is set again.
-			if (full && savedSize)
-			{
-				Resolution display = Screen.currentResolution;
-				if (display.width != width || display.height != height)
-				{
-					Screen.SetResolution(width, height, true);
-				}
-			}
 
 			host.RunInBackground = boot.RunInBackground;
 			Action<FramebufferResizeEventArgs> resized = e => loader.RequestSplashRedraw(e.Width, e.Height);
