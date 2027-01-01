@@ -3,7 +3,8 @@ LELEngine
 
 The engine and every game built with it carry the components named below. The files of this folder are copied into the
 editor's output and into the players. A game build gets those its licenses ask for: all but this list, and GLFW.txt only
-in a game for Linux.
+in a game for Linux. One that ships the .NET runtime also gets the runtime's own list, out of its package
+(DotNet-THIRD-PARTY-NOTICES.txt, the player's project adds it).
 
 ==============================================================================
 GLFW
@@ -72,3 +73,56 @@ Open Toolkit (OpenTK)
               removed); the names of the graphics enumerations (LELEngine.Graphics) follow OpenTK's OpenGL bindings.
   Upstream    https://github.com/opentk/opentk
   License     MIT: OpenTK-LICENSE.txt
+
+==============================================================================
+Managed libraries and .NET
+==============================================================================
+
+  Name        Box2D.NET 3.1.654, Copyright (c) 2022 Erin Catto, Copyright (c) 2025 Choi Ikpil
+  Used for    2D physics
+  Upstream    https://github.com/ikpil/Box2D.NET
+  License     MIT: MIT.txt
+
+  Name        NVorbis 0.10.5, Copyright (c) 2020 Andrew Ward
+  Used for    decoding Ogg Vorbis
+  Upstream    https://github.com/NVorbis/NVorbis
+  License     MIT: MIT.txt
+
+  Name        NLayer 1.16.0, Copyright (c) 2018 Mark Heath, Andrew Ward & Contributors
+  Used for    decoding MP3
+  Upstream    https://github.com/naudio/NLayer
+  License     MIT: MIT.txt
+
+  Name        StbImageSharp 2.30.16
+  Used for    decoding images
+  Upstream    https://github.com/StbSharp/StbImageSharp
+  License     Unlicense OR MIT, used under the Unlicense: asks for nothing
+
+  Name        .NET, Copyright (c) .NET Foundation and Contributors
+  Used for    every game's executable (the app host), the runtime in a self-contained game
+  Upstream    https://github.com/dotnet/runtime
+  License     MIT: MIT.txt; the third-party code in the runtime: DotNet-THIRD-PARTY-NOTICES.txt
+
+==============================================================================
+Code the engine's own sources were made from
+==============================================================================
+
+  Name        Yoga, Copyright (c) Facebook, Inc. and its affiliates.
+  Used for    the UI's layout (LELEngine.UIElements.FlexLayout)
+  Upstream    https://github.com/facebook/yoga
+  License     MIT: MIT.txt
+
+  Name        webgl-noise, Copyright (C) 2011 Ashima Arts, Copyright (C) 2011-2016 Stefan Gustavson
+  Used for    the Perlin noise of the particle effects (ShaderLibrary/Engine/VFX/VfxNoise.glsl)
+  Upstream    https://github.com/stegu/webgl-noise
+  License     MIT: MIT.txt
+
+  Name        Distance to a triangle, Copyright (c) Inigo Quilez
+  Used for    the distance fields of meshes (ShaderLibrary/Engine/SdfBuild.shader)
+  Upstream    https://iquilezles.org/articles/triangledistance (the license: https://iquilezles.org/articles)
+  License     MIT: MIT.txt
+
+  Name        Recast and Detour, Copyright (c) 2009 Mikko Mononen memon@inside.org
+  Used for    the navigation (LELEngine.Navigation) follows their algorithms
+  Upstream    https://github.com/recastnavigation/recastnavigation
+  License     zlib: asks for its text with the sources only

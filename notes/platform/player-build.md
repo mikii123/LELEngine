@@ -28,22 +28,28 @@ to the executable.
 
 ## Notices in a build (2027-01-01)
 
-The user's ask: builds must not add licenses and notices nobody needs.
+The user's ask: builds must not add licenses and notices nobody needs; then: add those that are needed and were missing.
 
 - A build ships from the engine's `Licenses/` only what a license asks for in a distributed program
   (`PlayerFiles.UnneededNotices` names the rest, by the player's platform):
   - shipped: `Apache-2.0.txt` (shaderc, SPIRV-Tools, the Khronos registries), `glslang.txt`, `SPIRV-Headers.txt`,
-    `VulkanMemoryAllocator.txt`, `OpenTK-LICENSE.txt` (the math types);
+    `VulkanMemoryAllocator.txt`, `OpenTK-LICENSE.txt` (the math types), `MIT.txt` (one text for Box2D.NET, NVorbis, NLayer,
+    .NET and the code the engine's own sources were made from: Yoga in `FlexLayout`, webgl-noise in `VfxNoise.glsl`, Inigo
+    Quilez' distance to a triangle in `SdfBuild.shader`);
+  - with the .NET runtime only: `DotNet-THIRD-PARTY-NOTICES.txt`, copied from the runtime pack the player is published with
+    (`AddRuntimeNotices` in `LELEngine.Player.csproj`; the publish fails when the pack has none);
   - left out: `THIRD-PARTY-NOTICES.txt` (the folder's table of contents), and `GLFW.txt` on Windows and macOS (zlib: it has to
     go with the sources only). A Linux game ships `GLFW.txt`: that library holds code made from the Wayland protocols (MIT).
+- Asking for nothing in a game: StbImageSharp (taken under the Unlicense), Recast and Detour (zlib; the navigation follows
+  them). `THIRD-PARTY-NOTICES.txt` lists every component with its license: a new package, or code taken from somewhere, gets its
+  entry there, and its copyright line in `MIT.txt` when it is under that license.
 - The editor and the players next to it keep the whole folder. A new file in `Licenses/` ships in builds unless it is named
-  there.
+  in `UnneededNotices`. The editor's own packages (ImGui, Assimp, BCnEncoder, Mono.Cecil, ClrMD) are not listed: they are in no game.
 - A build into an existing folder deletes those an earlier build left (`RemoveStaleNotices`), by name: a game's own files in
   `Licenses/` stay, and its own `NOTICE.txt`.
 - Checked on a scratch project: framework-dependent over a folder with an older engine's notices and a file of the game's in
-  it, self-contained into a new folder, and a player whose deps file was changed to say linux-x64 (no real Linux build).
-- Missing, found on the way and not added: the MIT notices of NVorbis and NLayer, of Box2D.NET (its package names no license)
-  and, in a self-contained build, of the .NET runtime (`LICENSE.TXT`, `THIRD-PARTY-NOTICES.TXT` of its runtime pack).
+  it; self-contained, framework-dependent and self-contained again into one folder; a self-contained Linux game built on Windows
+  (not run).
 
 ## Player build output
 

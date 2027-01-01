@@ -1,0 +1,52 @@
+Parts of this program under the MIT License, whose text is below.
+
+Box2D.NET
+https://github.com/ikpil/Box2D.NET
+Copyright (c) 2022 Erin Catto
+Copyright (c) 2025 Choi Ikpil
+
+NVorbis
+https://github.com/NVorbis/NVorbis
+Copyright (c) 2020 Andrew Ward
+
+NLayer
+https://github.com/naudio/NLayer
+Copyright (c) 2018 Mark Heath, Andrew Ward & Contributors
+
+.NET
+https://github.com/dotnet/runtime
+Copyright (c) .NET Foundation and Contributors
+All rights reserved.
+
+Yoga
+https://github.com/facebook/yoga
+Copyright (c) Facebook, Inc. and its affiliates.
+
+webgl-noise
+https://github.com/stegu/webgl-noise
+Copyright (C) 2011 by Ashima Arts (Simplex noise)
+Copyright (C) 2011-2016 by Stefan Gustavson (Classic noise and others)
+
+Distance to a triangle
+https://iquilezles.org/articles/triangledistance
+Copyright (c) Inigo Quilez
+
+================================================================================
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

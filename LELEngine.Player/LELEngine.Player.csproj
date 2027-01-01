@@ -44,4 +44,16 @@
     </ItemGroup>
   </Target>
 
+  <!-- The notices of the third-party code in the .NET runtime go with the runtime, from the very package it comes from (its
+       own license, MIT, is in the engine's Licenses/MIT.txt). -->
+  <Target Name="AddRuntimeNotices" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <!-- The SDK lists the packages of the desktop and ASP.NET runtimes too; the player has neither. -->
+      <NetRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <RuntimeNotices Include="@(NetRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" />
+      <ResolvedFileToPublish Include="@(RuntimeNotices)" RelativePath="Licenses/DotNet-THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <Error Condition="'@(RuntimeNotices)' == '' Or !Exists('@(RuntimeNotices)')" Text="The .NET runtime's package has no THIRD-PARTY-NOTICES.TXT (@(RuntimeNotices)): a self-contained player must not ship without it." />
+  </Target>
+
 </Project>

@@ -62,6 +62,9 @@ namespace LELEngine.Editor
 
 		private const string NoticesFolder = "Licenses";
 
+		/// <summary>The .NET runtime's list of its third-party code, in the self-contained player (LELEngine.Player.csproj adds it).</summary>
+		private const string RuntimeNotices = "DotNet-THIRD-PARTY-NOTICES.txt";
+
 		/// <summary>The license of a library the engine no longer carries: a build that has it is an earlier engine's.</summary>
 		private const string FormerLicense = "BRUTAL-LICENSE.txt";
 
@@ -249,7 +252,7 @@ namespace LELEngine.Editor
 
 		/// <summary>
 		///     The files of the engine's Licenses/ a game built from <paramref name="player" /> does not ship, relative to the
-		///     player: those no license asks for in a game.
+		///     player: those no license asks for in a game, and the .NET runtime's when the runtime is not in it.
 		/// </summary>
 		public static IReadOnlySet<string> UnneededNotices(string player)
 		{
@@ -261,6 +264,12 @@ namespace LELEngine.Editor
 			if (platform.StartsWith("win", StringComparison.OrdinalIgnoreCase) || platform.StartsWith("osx", StringComparison.OrdinalIgnoreCase))
 			{
 				notices.Add(Path.Combine(NoticesFolder, "GLFW.txt"));
+			}
+
+			string runtimeNotices = Path.Combine(NoticesFolder, RuntimeNotices);
+			if (!File.Exists(Path.Combine(player, runtimeNotices)))
+			{
+				notices.Add(runtimeNotices);
 			}
 
 			return notices;
