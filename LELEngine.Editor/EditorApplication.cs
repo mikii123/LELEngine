@@ -578,7 +578,7 @@ namespace LELEngine.Editor
 			Scripts?.Update(!ImportsPaused);
 			// A tests-only build leaves the current UI alive. A game build consumes the
 			// pending UI changes during the domain swap, before the scene is restored.
-			if (uiReloadPending && !ImportsPaused && Scripts is { IsIdle: true, HasErrors: false })
+			if (!ImportsPaused && UIReloadReady)
 			{
 				ReloadUI();
 				NotifySceneChanged();
@@ -1008,7 +1008,7 @@ namespace LELEngine.Editor
 		/// </summary>
 		/// <remarks>Changes on disk waiting for the editor to come to the front (<see cref="ImportsPaused" />) are not work in flight.</remarks>
 		public bool IsBusy => Project != null && (projectLoad != null || reserializer != null || Scripts != null && (Scripts.HasWorkInFlight || !ImportsPaused && Scripts.WaitsForBuild)
-			|| !ImportsPaused && (assetsChanged || settingsChanged || SceneReloadWaiting) || restoreWindowsPending || SceneManager.PendingLoads.Count > 0 || Tests.IsRunning);
+			|| !ImportsPaused && (assetsChanged || settingsChanged || SceneReloadWaiting || UIReloadReady) || restoreWindowsPending || SceneManager.PendingLoads.Count > 0 || Tests.IsRunning);
 
 		/// <summary>A project is opening: its windows stand empty until the load's steps are done (see <see cref="OpenProject" />).</summary>
 		public bool IsLoadingProject => projectLoad != null;
@@ -3946,13 +3946,19 @@ namespace LELEngine.Editor
 		}
 
 		/// <summary>Files changed on disk the editor has noted and not imported yet.</summary>
-		private bool ChangesWaiting => assetsChanged || settingsChanged || sceneChangedOnDisk || Scripts != null && Scripts.WaitsForBuild;
+		private bool ChangesWaiting => assetsChanged || settingsChanged || sceneChangedOnDisk || Scripts != null && Scripts.WaitsForBuild || UIReloadReady;
+
+		/// <summary>
+		///     UI files changed while a script build ran, failed or waited, and that build is now done: their reload is due. It
+		///     is import work like the rest, so an editor that is not in front (an automated one) runs it at the next command.
+		/// </summary>
+		private bool UIReloadReady => uiReloadPending && Scripts is { IsIdle: true, HasErrors: false };
 
 		/// <summary>The open scene's file changed on disk and its reload waits only for its moment (not for play or prefab mode, or a merge).</summary>
 		private bool SceneReloadWaiting => sceneChangedOnDisk && !IsPlaying && Stage == null && pendingMerge == null;
 
 		/// <summary>An import has work left: changes noted, a build running or waiting, the scene's reload.</summary>
-		private bool ImportWorkLeft => assetsChanged || settingsChanged || Scripts != null && Scripts.IsCompiling || SceneReloadWaiting;
+		private bool ImportWorkLeft => assetsChanged || settingsChanged || Scripts != null && Scripts.IsCompiling || SceneReloadWaiting || UIReloadReady;
 
 		/// <summary>
 		///     A command of the automation comes (CLI, <c>-script</c>): it is the automation coming back to the editor, as the user

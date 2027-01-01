@@ -643,7 +643,15 @@ namespace LELEngine.Volumetrics
 		{
 			if (firstVolume && programsStarted == 0)
 			{
-				view.Defer(() => view.Track(DetailProgram.Program));
+				// Checked when it runs: a volume registered meanwhile made the texture and deleted its program, and
+				// reading DetailProgram again would make a new one nothing uses or frees.
+				view.Defer(() =>
+				{
+					if (detailTexture == null)
+					{
+						view.Track(DetailProgram.Program);
+					}
+				});
 				view.Defer(() => view.Track(Generate.Program));
 				view.Defer(() => view.Track(GeneratePoints.Program));
 				view.Defer(() => view.Track(Light.Program));
