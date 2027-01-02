@@ -1,5 +1,14 @@
 ## Editor scripts (custom inspectors, editor windows, menu items)
 
+- An editor-only `[ExecuteAlways]` component can implement `IViewPreview` to change values temporarily
+  while the Scene and Game views render. `ViewRenderer` calls BeginViewPreview before lighting and
+  material collection and EndViewPreview in reverse order in a finally block. Restore any affected
+  settings in EndViewPreview, including when a begin callback fails. Keep the scene hierarchy stable
+  during these calls. The renderers discover previews once per active behaviour list and cache them
+  weakly. Play mode bypasses the callbacks. Request repaint on a change only. See
+  `notes/editor/views-render-on-demand.md`. Verified in a batch editor by switching lighting and UI
+  from a custom inspector and comparing scene snapshots before and after each view.
+
 - Public API in `LELEngine.Editor/Extensions`: `Editor` + `[CustomEditor]`, `EditorWindow`, `[MenuItem]`,
   `EditorGUILayout`, `Undo`, `Selection`; the internal host is `EditorExtensions` (`EditorApplication.Extensions`).
 - `Undo.RecordObject(ScriptableObject asset, name)` (2026-11-27, Unity's RecordObject on an asset; a game's editor
