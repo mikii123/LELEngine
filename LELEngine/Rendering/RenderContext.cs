@@ -151,6 +151,9 @@ namespace LELEngine.Rendering
 		/// </summary>
 		public RenderTexture Motion;
 
+		/// <summary>The rendered base camera's component that draws the picture with characters (the final passes' context); null: none.</summary>
+		internal AsciiRenderer Ascii;
+
 		#endregion
 	}
 }

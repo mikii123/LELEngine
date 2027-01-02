@@ -18,7 +18,7 @@ bindings of GLFW, OpenGL and Vulkan; renders on OpenGL 4.3+ or Vulkan 1.3.
   with a logic track, procedural camera shake.
 - **Rendering**: GPU-driven geometry (compute culling, multi-draw indirect), cascaded shadows for several directional
   lights, camera stacking, PBR, transparency with translucent shadows, refraction, shader variants from material
-  keywords, LOD groups, impostors, trails, custom renderers.
+  keywords, LOD groups, impostors, trails, custom renderers, an optional ASCII picture (text characters picked by shape).
 - **Global illumination**: voxel cone tracing or a Lumen-style mode (distance fields, surface cache, radiance cache,
   screen probes). On Vulkan with ray queries, hardware ray tracing for the GI's rays, shadows and reflections.
 - **GPU particles**: VFX Graph-style graphs compiled to compute shaders, GPU events between systems; a million

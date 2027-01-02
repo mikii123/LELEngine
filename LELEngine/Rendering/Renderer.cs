@@ -510,6 +510,7 @@ namespace LELEngine.Rendering
 			}
 
 			RenderContext lightingContext = contexts[lightingIndex];
+			lightingContext.Ascii = AsciiRenderer.Of(camera);
 			if (lods && Settings.DepthPrepass && (Lighting.RayTracedDirectionalShadows && DirectionalLightBuffer.ShadowedCount > 0
 				|| Lighting.RayTracedLocalShadows && LightBuffer.ShadowSlotCount > 0)
 				&& GetPass<RayTracedShadowPass>()?.Enabled == true && GetPass<GeometryPrepass>()?.Enabled == true)

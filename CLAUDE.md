@@ -166,6 +166,7 @@
 - `notes/rendering/static-batching.md`: the Static flag, static batching.
 - `notes/rendering/frustum-culling.md`: `ViewCulling` of what draws one by one; the bounds an `ICustomRenderer` gives.
 - `notes/rendering/super-sampling.md`: super sampling (SSAA) and its factors.
+- `notes/rendering/ascii.md`: `AsciiRenderer`: a camera's picture drawn with text characters, picked by their shape.
 
 ### lighting: GI, ray tracing, lights
 

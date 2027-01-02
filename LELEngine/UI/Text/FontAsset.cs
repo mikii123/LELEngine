@@ -405,6 +405,92 @@ namespace LELEngine.UIElements
 			};
 		}
 
+		/// <summary>The widest advance of the characters (this font's, else its fallbacks'), in ems; 0 when none has any.</summary>
+		internal float WidestAdvance(IEnumerable<int> codepoints)
+		{
+			float widest = 0f;
+			foreach (int codepoint in codepoints)
+			{
+				FontAsset owner = OwnerOf(codepoint, out int index);
+				if (owner != null)
+				{
+					lock (owner.sync)
+					{
+						widest = Math.Max(widest, owner.font.GetAdvance(index) / (float)owner.font.UnitsPerEm);
+					}
+				}
+			}
+
+			return widest;
+		}
+
+		/// <summary>
+		///     Draws a character (this font's, else a fallback's) into a cell of whole pixels, its advance centred in the
+		///     cell's width and the baseline <paramref name="baseline" /> pixels under the cell's top: the share of every
+		///     pixel the glyph covers (0..1), rows from the top; what reaches past the cell is cut. For grids of characters
+		///     drawn pixel for pixel, where the atlas' distance fields would blur. False when no font has the character.
+		///     Any thread.
+		/// </summary>
+		internal bool RenderCell(int codepoint, float pixelsPerEm, int width, int height, float baseline, Span<float> coverage)
+		{
+			coverage.Clear();
+			FontAsset owner = OwnerOf(codepoint, out int index);
+			if (owner == null)
+			{
+				return false;
+			}
+
+			List<GlyphContour> contours = contourBuffer ??= new List<GlyphContour>();
+			if (!owner.font.GetGlyphOutline(index, contours, out _))
+			{
+				// Nothing to draw (a space).
+				return true;
+			}
+
+			int advance;
+			lock (owner.sync)
+			{
+				advance = owner.font.GetAdvance(index);
+			}
+
+			// The distance field at four times the resolution, its edge a subpixel wide, averaged per pixel.
+			const int sub = 4;
+			float scale = pixelsPerEm / owner.font.UnitsPerEm;
+			float pen = (width - advance * scale) * 0.5f;
+			ushort[] field = GlyphSdf.Render(contours, scale * sub, -pen * sub, baseline * sub, width * sub, height * sub, 1f);
+			for (int y = 0; y < height * sub; y++)
+			{
+				for (int x = 0; x < width * sub; x++)
+				{
+					float distance = field[y * width * sub + x] / 65535f * 2f - 1f;
+					coverage[y / sub * width + x / sub] += Math.Clamp(0.5f + distance, 0f, 1f) / (sub * sub);
+				}
+			}
+
+			return true;
+		}
+
+		/// <summary>The font that has the character, this one first, and its glyph there; null when none has it.</summary>
+		private FontAsset OwnerOf(int codepoint, out int glyphIndex)
+		{
+			glyphIndex = GlyphIndexOf(codepoint);
+			if (glyphIndex != 0)
+			{
+				return this;
+			}
+
+			foreach (FontAsset fallback in fallbacks)
+			{
+				glyphIndex = fallback == null || fallback == this ? 0 : fallback.GlyphIndexOf(codepoint);
+				if (glyphIndex != 0)
+				{
+					return fallback;
+				}
+			}
+
+			return null;
+		}
+
 		/// <summary>Copies a rasterized glyph into the atlas (under <see cref="sync" />).</summary>
 		private void Place(ref GlyphInfo info, GlyphBitmap bitmap)
 		{
