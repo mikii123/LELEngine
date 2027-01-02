@@ -22,17 +22,25 @@ namespace LELEngine
 		public static List<(long Length, string Hash)> Forms(string file)
 		{
 			using FileStream stream = File.OpenRead(file);
-			var start = new byte[(int)Math.Min(stream.Length, 8000)];
-			stream.ReadExactly(start);
-			stream.Position = 0;
-			if (Array.IndexOf(start, (byte)0) >= 0)
+			byte[] text = ReadText(stream);
+			return text != null ? Forms(text) : new List<(long, string)> { (stream.Length, Convert.ToHexString(SHA256.HashData(stream))) };
+		}
+
+		/// <summary>
+		///     The first of <see cref="Forms(string)" /> alone, the one that counts: a text file is hashed once (with LF), not
+		///     with every line end it might have had.
+		/// </summary>
+		public static (long Length, string Hash) Content(string file)
+		{
+			using FileStream stream = File.OpenRead(file);
+			byte[] text = ReadText(stream);
+			if (text == null)
 			{
-				return new List<(long, string)> { (stream.Length, Convert.ToHexString(SHA256.HashData(stream))) };
+				return (stream.Length, Convert.ToHexString(SHA256.HashData(stream)));
 			}
 
-			var bytes = new byte[stream.Length];
-			stream.ReadExactly(bytes);
-			return Forms(bytes);
+			byte[] unix = WithLF(text);
+			return (unix.Length, Convert.ToHexString(SHA256.HashData(unix)));
 		}
 
 		/// <summary><see cref="Forms(string)" /> of a text file's bytes.</summary>
@@ -74,6 +82,22 @@ namespace LELEngine
 		#endregion
 
 		#region PrivateMethods
+
+		/// <summary>A text file's bytes; null for a binary file (a zero byte among the first 8000), the stream at its start again.</summary>
+		private static byte[] ReadText(FileStream stream)
+		{
+			var start = new byte[(int)Math.Min(stream.Length, 8000)];
+			stream.ReadExactly(start);
+			stream.Position = 0;
+			if (Array.IndexOf(start, (byte)0) >= 0)
+			{
+				return null;
+			}
+
+			var bytes = new byte[stream.Length];
+			stream.ReadExactly(bytes);
+			return bytes;
+		}
 
 		private static byte[] WithCRLF(byte[] unix)
 		{

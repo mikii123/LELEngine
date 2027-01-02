@@ -1074,7 +1074,7 @@ namespace LELEngine
 				return known.Content;
 			}
 
-			(long size, string hash) = FileContents.Forms(file)[0];
+			(long size, string hash) = FileContents.Content(file);
 			string content = size + "|" + hash;
 			contentHashes[file] = (length, ticks, content);
 			return content;
