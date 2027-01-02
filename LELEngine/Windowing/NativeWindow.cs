@@ -749,6 +749,13 @@ namespace LELEngine.Windowing
 				Context?.Dispose();
 				Glfw.DestroyWindow(Handle);
 				Handle = default;
+				if (!glfwCursor.IsNull)
+				{
+					// The window's own cursor object: GLFW keeps cursors apart from windows, until it ends.
+					Glfw.DestroyCursor(glfwCursor);
+					glfwCursor = default;
+				}
+
 				Context?.ForgetWindow();
 				if (self.IsAllocated)
 				{
